@@ -149,7 +149,7 @@ function sync() {
   }
   const btn = ensureBtn();
   const full = document.querySelector('.zg, .sg');
-  const tools = document.querySelector('.gm-bar .g-tools, [data-k-rot]');
+  const tools = document.querySelector('.gm-bar .g-tools, .g-hero .g-tools, [data-k-rot]');
   const pg = document.querySelector('.pg-top');
   const kqBar = document.querySelector('.kq-bar');
   const tb = shortLand() ? document.querySelector('.zg-tb, .sg-tb') : null;
