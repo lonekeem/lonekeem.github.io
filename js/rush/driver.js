@@ -9,7 +9,7 @@ export function snap(p) { if (!p || !p.species) return null; const o = { ...(p.o
 
 const W = 560, H = 600, FEET = 580, SIZE = 200;
 function render(pal, mode) {
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', { willReadFrequently: true });
   try { drawPal(c, W / 2, FEET, SIZE, pal, { t: mode === 'happy' ? 6 : mode === 'shake' ? 3 : 37, mode, flat: true }); } catch { drawPal(c, W / 2, FEET, SIZE, KEMY, { t: 0, mode, flat: true }); }
   const d = c.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = 0, y1 = 0;
   for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 90) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }

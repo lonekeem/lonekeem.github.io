@@ -61,7 +61,12 @@ export async function startRun(opts) {
       y0: Math.min(...hy, def.seat.top - 0.35, drv.head.y - drv.head.r) - M, y1: Math.max(...hy, ...def.wheels.map((w) => w.y + w.r)) + 0.3 };
     return { car, def, drv, box, lean: 0, bob: 0, pitch: 0, pvx: 0, axf: 0, mood: 'idle', moodT: 0, best: 0, fin: false, ft: 0, deadT: 0, stillT: 0, crashed: false, wa: def.wheels.map(() => 0), prev: null }; };
   const me = mkCar(opts.vid, opts.ups, opts.pal, 4); me.name = opts.name || 'You'; me.me = true;
-  const bots = (opts.bots || []).map((b, i) => { const r = mkCar(b.vid, b.ups, b.pal, 4); r.name = b.name; r.skill = b.skill ?? 0.7; r.car.pace = b.pace || 1; r.tag = TAGC[(i + 1) % 4]; r.bot = true; return r; });
+  const span = (def) => { const xs = def.hull.map((v) => v[0]); return Math.max(...xs) - Math.min(...xs); };
+  let behind = 4;
+  const bots = (opts.bots || []).map((b, i) => {
+    behind -= (span(me.def) + span(tuned(b.vid, b.ups || {}))) / 2 + 0.85;
+    const r = mkCar(b.vid, b.ups, b.pal, behind); r.name = b.name; r.skill = b.skill ?? 0.7; r.car.pace = b.pace || 1; r.tag = TAGC[(i + 1) % 4]; r.bot = true; return r;
+  });
   const remotes = new Map(); // uid -> { name, def, drv, samples:[], d, fin, ft, tag }
   // ---------- run state
   const S = { fuel: me.def.fuel, stars: 0, dias: 0, flips: 0, airBest: 0, checks: 0, t: 0, raceT: 0, over: false, paused: false, reason: '', place: 0 };

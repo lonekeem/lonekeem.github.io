@@ -1,5 +1,5 @@
 /* Lone Keem Studios Games (js/games/*). Loaded on demand by js/games/index.js. */
-.gm-wrap { --gold: #ffc83d; --gold-2: #f2a900; --pl: #b57bff; position: relative; touch-action: manipulation; }
+.gm-wrap { --gold: #ffc83d; --gold-2: #f2a900; --pl: #b57bff; position: relative; touch-action: manipulation; padding-bottom: 72px; }
 .gm-wrap button, .gm-wrap a { -webkit-tap-highlight-color: transparent; }
 .gstar { width: 1em; height: 1em; fill: var(--gold, #ffc83d); filter: drop-shadow(0 0 4px rgba(138,43,226,.7)); vertical-align: -.12em; }
 .gm-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
@@ -300,6 +300,7 @@
 .g-promo small { color: var(--muted); font-size: .82rem; }
 .g-promo > span:last-child { flex: 0; font-size: 1.6rem; color: var(--purple-light); }
 .icon-btn .ki-games .kf { fill: #ffc83d; }
+#g-all { scroll-margin-top: calc(var(--header-h, 64px) + 16px); }
 .g-stage { width: 100%; grid-template-columns: minmax(0, 1fr); }
 .g-stage #g-board { width: 100%; min-width: 0; display: flex; justify-content: center; }
 .kl-ult, .kl-sub, .kl-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }

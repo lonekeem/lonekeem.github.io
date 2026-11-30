@@ -24,7 +24,7 @@ export function createGames(ctx) {
   const joinCodes = (root, needAuth) => wireCodeForms(root, { db, getDoc: (r) => net.fs.getDoc(r), doc: (...a) => net.fs.doc(...a), uid: () => (S.user ? S.user.uid : ''), toast, needAuth: needAuth ? () => requireAuth() : null });
   bindProfiles(ctx.getProfile);
   if (!document.getElementById('games-css')) {
-    const l = document.createElement('link'); l.id = 'games-css'; l.rel = 'stylesheet'; l.href = 'css/games.css?v=9'; document.head.appendChild(l);
+    const l = document.createElement('link'); l.id = 'games-css'; l.rel = 'stylesheet'; l.href = 'css/games.css?v=11'; document.head.appendChild(l);
   }
   const net = createNet({ db, S });
   const signedIn = () => !!(S.user && S.profile);
@@ -47,10 +47,10 @@ export function createGames(ctx) {
   }
   function shell(title, body, back = '#/games') {
     main.innerHTML = `<section class="gm-wrap">
-      <nav class="g-top-pick" aria-label="Where to play" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px"><a class="g-qbtn" href="#/park" style="flex-direction:column;padding:12px 6px;font-weight:700">🌳<span>Pal Park</span></a><a class="g-qbtn" href="#/arcade" style="flex-direction:column;padding:12px 6px;font-weight:700">🕹️<span>Arcade</span></a><a class="g-qbtn" href="#g-all" data-jump-all style="flex-direction:column;padding:12px 6px;font-weight:700">🎲<span>All games</span></a></nav>
+      <nav class="g-top-pick" aria-label="Where to play" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px"><a class="g-qbtn" href="#/park" style="flex-direction:column;padding:12px 6px;font-weight:700">🌳<span>Pal Park</span></a><a class="g-qbtn" href="#/arcade" style="flex-direction:column;padding:12px 6px;font-weight:700">🕹️<span>Arcade</span></a><a class="g-qbtn" href="#/games?all=1" data-jump-all style="flex-direction:column;padding:12px 6px;font-weight:700">🎲<span>All games</span></a></nav>
       <div class="gm-bar"><a class="g-icon" href="${back}" aria-label="Back">←</a><h1>${title}</h1><div class="g-tools"><span class="k-link-slot"></span>${muteBtn()}${gearBtn()}</div></div>${body}</section>`;
     wireMute(main);
-    main.querySelector('[data-jump-all]')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('g-all')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    main.querySelector('[data-jump-all]')?.addEventListener('click', (e) => { const target = document.getElementById('g-all'); if (!target) return; e.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     net.link.mount(main.querySelector('.k-link-slot'));
   }
   function burst(host, n = 14) {
@@ -126,7 +126,7 @@ export function createGames(ctx) {
   const ludo = createLudo({ ...ctx, ui });
 
   // ------------------------------------------------------------ hub
-  async function hub(token) {
+  async function hub(token, params) {
     const rec = cpuRec();
     main.innerHTML = `<section class="gm-wrap">
       <a class="wn-hub" href="#/updates"><span aria-hidden="true">✨</span><span><b>What's New</b><small>See everything new in Kemy</small></span><span class="wn-dot" data-wn-dot hidden></span></a>
@@ -156,6 +156,7 @@ export function createGames(ctx) {
       <div class="card" id="g-lb"><div class="spinner"></div></div>
     </section>`;
     import('../updates.js').then((m) => m.paintDots()).catch(() => {});
+    if (params && params.all) requestAnimationFrame(() => document.getElementById('g-all')?.scrollIntoView({ block: 'start' }));
     wireMute(main);
     joinCodes(main, false);
     const recRow = (id, on, off) => `<div class="g-rec-row"><b>${esc(gameName(id))}</b><span>${on ? `<i class="w">${on.w}W</i> <i class="l">${on.l}L</i>${on.d ? ` <i>${on.d}D</i>` : ''}` : '<span class="muted">-</span>'}</span><span class="muted small">${off ? `vs computer ${off.w}-${off.l}${off.d ? '-' + off.d : ''}` : ''}</span></div>`;
@@ -530,7 +531,7 @@ export function createGames(ctx) {
   async function page(a, b, q, token) {
     const params = qs(q);
     curType = ''; curPlayers = null; curGid = '';
-    if (!a) return hub(token);
+    if (!a) return hub(token, params);
     if (b === 'cpu' || b === 'local' || params.cpu) curType = a;
     if (a === 'pick') return pick(b);
     if (a === 'rush') return import('../rush/index.js').then((m) => m.page({ ...ctx, ui }, b, params, token));

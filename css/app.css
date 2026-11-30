@@ -1683,6 +1683,16 @@ body.feed-mode #mod-fab { display: inline-flex; position: fixed; z-index: 60; to
 .kind-hint mark { background: #ffe066; color: #2a0f3d; border-radius: 4px; padding: 0 3px; font-weight: 800; }
 .ai-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: .68rem; font-weight: 800; vertical-align: 1px; color: #2a0f3d; background: #c9f2ff; white-space: nowrap; }
 
+/* Explore promo cards. These sit on the Explore page before the games stylesheet loads. */
+.g-promo { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin: 0 0 16px; border-radius: 18px; text-decoration: none; color: var(--text);
+  background: linear-gradient(120deg, rgba(138,43,226,.35), rgba(20,10,36,.95) 70%); border: 1px solid rgba(181,123,255,.4); box-shadow: 0 8px 26px rgba(138,43,226,.2); }
+.g-promo > svg { width: 36px; height: 36px; flex-shrink: 0; stroke: url(#lks-g); filter: drop-shadow(0 0 8px rgba(138,43,226,.8)); }
+.g-promo > svg .kf, .g-promo > svg .ks { fill: #ffc83d; stroke: none; }
+.g-promo span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.g-promo small { color: var(--muted); font-size: .82rem; }
+.g-promo > span:last-child { flex: 0; font-size: 1.6rem; color: var(--purple-light); }
+.zf-mini { flex: 0 0 36px; font-size: 1.8rem; font-style: normal; text-align: center; }
+
 /* Pal Park quick access (home feed + Explore) */
 .pk-quick{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border-radius:18px;text-decoration:none;color:#0b1a10;background:linear-gradient(135deg,#eaffd9,#c9f1ff);border:1px solid #9bd77a;box-shadow:0 4px 14px rgba(60,140,80,.25)}
 .pk-quick b{display:block;color:#0b1a10;font-size:1rem}.pk-quick small{display:block;color:#24412c;font-size:.8rem}

@@ -1,5 +1,8 @@
 /* In-game music player */
 .gm { position: fixed; z-index: 260; left: 10px; bottom: calc(var(--bottom-h, 0px) + 12px + env(safe-area-inset-bottom)); font: 14px Inter, system-ui, sans-serif; color: #fff; }
+@media (min-width: 761px) and (min-height: 501px) {
+  .gm:not(.top-right) { bottom: 12px; }
+}
 .gm[hidden] { display: none; }
 .gm-fab { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(27,20,40,.9); color: #fff; font-size: 20px; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .gm.playing .gm-fab { background: linear-gradient(135deg,#7c3aed,#c026d3); animation: gmpulse 1.6s ease-in-out infinite; }

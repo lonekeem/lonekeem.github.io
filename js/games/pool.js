@@ -94,8 +94,9 @@ export function createPool(ctx) {
       const em = document.querySelector('.g-emotes'), act = document.querySelector('#g-actions');
       const tail = short ? 0 : (em ? em.offsetHeight : 0) + (act ? act.offsetHeight : 0) + 8;
       const top = board ? Math.max(0, board.getBoundingClientRect().top) : 100;
-      const room = Math.max(90, window.innerHeight - top - below - tail - 8);
-      const availH = short ? room : Math.max(220, room);
+      const dock = !short && window.innerWidth <= 760 ? 168 : 0;
+      const room = Math.max(90, window.innerHeight - top - below - tail - dock - 8);
+      const availH = short ? room : Math.max(dock ? 150 : 220, room);
       V.rot = short || (availW > availH * 1.25 && availW > 680);
       const tw = V.rot ? P.H : 1, th = V.rot ? 1 : P.H;
       V.s = Math.max(48, Math.min(availW / (tw + RAIL * 2), availH / (th + RAIL * 2)));
