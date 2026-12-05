@@ -336,6 +336,10 @@
         .ctile .gt { padding: 10px; text-align: center; font-weight: 800; }
         .crow-cta { font-size: .9rem; margin: 6px 0 0; }
         .hero-actions { margin-top: 36px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+        .hero-stores { margin-top: 16px; display: flex; justify-content: center; align-items: center; }
+        .play-badge { display: inline-block; line-height: 0; }
+        .play-badge img { height: 64px; width: auto; display: block; }
+        .hero-stores + .hero-actions { margin-top: 18px; }
 
         /* Buttons */
         .btn {
@@ -532,7 +536,12 @@ function ready(){var m=document.getElementById('main');if(false){return m&&m.chi
             <div class="container">
                 <span class="eyebrow">Create it. Go live. Play together. Shine.</span>
                 <h1 id="hero-title">Lone Keem Studios</h1>
-                <p>Kemy is the free app from Lone Keem Studios, where AI movies, original music and funny videos meet a community that creates. Swipe through new drops and laugh-out-loud clips, film with face filters and effects, go live and catch gold stars from your fans, then play your friends in Star Pool, checkers, Star Drop, trivia and more. Free on any phone, no app store needed.</p>
+                <p>Kemy is the free app from Lone Keem Studios, where AI movies, original music and funny videos meet a community that creates. Swipe through new drops and laugh-out-loud clips, film with face filters and effects, go live and catch gold stars from your fans, then play your friends in Star Pool, checkers, Star Drop, trivia and more. Play it free in your browser, or get it on Google Play.</p>
+                <div class="hero-stores">
+                    <a class="play-badge" href="https://play.google.com/store/apps/details?id=com.lonekeemstudios.kemy" target="_blank" rel="noopener noreferrer">
+                        <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="64" width="165">
+                    </a>
+                </div>
                 <div class="hero-actions">
                     <button class="btn" type="button" id="get-app">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
