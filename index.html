@@ -7,8 +7,8 @@
     <meta name="description" content="Kemy by Lone Keem Studios, created by Lone Keem (Kemoy Lilly), is a free, kid-safe app with no ads: raise virtual Kemy Pals, explore the 3D Pal Park, play a zombie game, chess, pool and trivia, and watch Lone Keem Studios Originals.">
     <meta name="author" content="Lone Keem (Kemoy Lilly), Lone Keem Studios">
     <meta name="keywords" content="Kemy, Kemy app, Lone Keem, Lone Keem Studios, Kemoy Lilly, Kemy Pals, Pal Park">
-    <script>/* Visitors land straight in the Kemy app. The studio page stays at /?home (and any #section link). Search crawlers still read this page. */
-(function(){try{var q=location.search,h=location.hash,ua=navigator.userAgent||'';if(!h&&!/[?&]home\b/.test(q)&&!/bot|crawl|spider|slurp|lighthouse|preview/i.test(ua)){location.replace('app.html'+q);}}catch(e){}})();</script>
+    <script>/* First-time visitors stay on this page to see the Get Kemy prompt. After they dismiss it (and for the installed app / TWA), they land in the Kemy app. The studio page stays at /?home (and any #section link). Search crawlers still read this page. */
+(function(){try{var q=location.search,h=location.hash,ua=navigator.userAgent||'';if(h||/[?&]home\b/.test(q)||/bot|crawl|spider|slurp|lighthouse|preview/i.test(ua))return;var stand=false;try{stand=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true||/^android-app:\/\//i.test(document.referrer);}catch(e2){}var seen=false;try{var t=+localStorage.getItem('kemy-install-sheet');seen=t&&(Date.now()-t)<7*24*60*60*1000;}catch(e3){}if(stand||seen)location.replace('app.html'+q);}catch(e){}})();</script>
     <link rel="canonical" href="https://lonekeem.github.io/">
     <link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml">
     <!-- ===== GOOGLE SEARCH CONSOLE VERIFICATION: START =====
@@ -314,9 +314,15 @@
         @media (max-width: 860px) { .features { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 72%; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; } .features li { scroll-snap-align: start; } }
         .install-sheet { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.7); display: grid; place-items: end center; }
         .install-sheet[hidden] { display: none; }
-        .install-card { width: min(100%, 460px); background: #0e0b16; border: 1px solid rgba(160,110,255,.3); border-radius: 22px 22px 0 0; padding: 22px 20px calc(env(safe-area-inset-bottom) + 20px); text-align: left; }
-        .install-card img { border-radius: 16px; }
-        .install-card h2 { font-size: 1.15rem; margin: 12px 0; }
+        .install-sheet [hidden] { display: none !important; }
+        .install-card { position: relative; width: min(100%, 460px); background: #0e0b16; border: 1px solid rgba(160,110,255,.3); border-radius: 22px 22px 0 0; padding: 22px 20px calc(env(safe-area-inset-bottom) + 20px); text-align: left; }
+        .install-card > img { border-radius: 16px; }
+        .install-card h2 { font-size: 1.15rem; margin: 12px 0; padding-right: 36px; }
+        .install-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #e3d2ff; font-size: 1.6rem; line-height: 1; cursor: pointer; }
+        .install-x:hover, .install-x:focus-visible { background: rgba(255,255,255,.08); outline: none; }
+        .install-android { margin: 4px 0 8px; }
+        .install-android .play-badge img, .install-play-option .play-badge img { height: 64px; width: auto; border-radius: 0; }
+        .install-play-option { margin-top: 12px; }
         .ios-steps { padding-left: 20px; line-height: 1.6; }
         .install-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
         .sub-h { font-size: 1.05rem; margin: 0 0 14px; color: #e3d2ff; letter-spacing: .02em; }
@@ -574,12 +580,25 @@ function ready(){var m=document.getElementById('main');if(false){return m&&m.chi
                 </div>
                 <div class="install-sheet" id="install-sheet" role="dialog" aria-modal="true" aria-labelledby="install-title" hidden>
                     <div class="install-card">
+                        <button class="install-x" type="button" id="install-x" aria-label="Close">&times;</button>
                         <img src="icon-192.png" alt="" width="64" height="64">
                         <h2 id="install-title">Add Kemy to your home screen: full screen, fast, and free.</h2>
+                        <div id="install-android" hidden>
+                            <p>Get the official app on Google Play. It’s free.</p>
+                            <a class="play-badge" href="https://play.google.com/store/apps/details?id=com.lonekeemstudios.kemy" target="_blank" rel="noopener noreferrer">
+                                <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="64" width="165">
+                            </a>
+                        </div>
                         <ol class="ios-steps" id="install-ios" hidden><li>In <b>Safari</b>, tap the <b>Share</b> button <span aria-hidden="true">⬆️</span> at the bottom of the screen.</li><li>Scroll and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Kemy opens full screen from your home screen.</li></ol>
                         <p class="small" id="install-ios-note" hidden>On iPhone, open this page in Safari first (other browsers can’t add apps).</p>
                         <p id="install-other" hidden>Open your browser menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>
-                        <div class="install-btns"><button class="btn" type="button" id="install-go" hidden>Install</button><a class="btn btn-ghost" href="app.html">Open Kemy</a><button class="btn btn-ghost" type="button" id="install-close">Not now</button></div>
+                        <div id="install-play-option" hidden>
+                            <p class="small">Or get the official app on Google Play:</p>
+                            <a class="play-badge" href="https://play.google.com/store/apps/details?id=com.lonekeemstudios.kemy" target="_blank" rel="noopener noreferrer">
+                                <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="64" width="165">
+                            </a>
+                        </div>
+                        <div class="install-btns"><button class="btn" type="button" id="install-go" hidden>Install</button><a class="btn btn-ghost" href="app.html" id="install-open-browser">Open Kemy</a><button class="btn btn-ghost" type="button" id="install-close">Not now</button></div>
                     </div>
                 </div>
             </div>
@@ -931,21 +950,84 @@ function ready(){var m=document.getElementById('main');if(false){return m&&m.chi
     </script>
 <script>
 (() => {
+  if (/\/app\.html$/i.test(location.pathname)) return;
   let deferred = null;
-  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });
   const $ = (id) => document.getElementById(id), sheet = $('install-sheet');
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const safari = ios && !/crios|fxios|edgios|gsa/i.test(navigator.userAgent);
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  $('get-app').addEventListener('click', async () => {
+  const android = /android/i.test(navigator.userAgent);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || /^android-app:\/\//i.test(document.referrer);
+  const LS_KEY = 'kemy-install-sheet';
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; if (!sheet.hidden) paint(); });
+
+  const seenRecently = () => { try { const t = +localStorage.getItem(LS_KEY); return t && (Date.now() - t) < WEEK; } catch (e) { return false; } };
+  const markSeen = () => { try { localStorage.setItem(LS_KEY, String(Date.now())); } catch (e) {} };
+  const welcomeOpen = () => !!document.getElementById('kw-ov');
+
+  const paint = () => {
+    $('install-title').textContent = ios
+      ? 'Add Kemy to your home screen: full screen, fast, and free.'
+      : android ? 'Get Kemy on Google Play, it’s free.' : 'Get Kemy, it’s free.';
+    $('install-android').hidden = !android;
+    $('install-ios').hidden = !ios;
+    $('install-ios-note').hidden = !ios || safari;
+    $('install-other').hidden = ios || android || !!deferred;
+    $('install-play-option').hidden = ios || android;
+    $('install-go').hidden = ios || android || !deferred;
+    $('install-open-browser').textContent = android ? 'Open Kemy in browser' : 'Open Kemy';
+  };
+
+  const openSheet = () => {
+    if (standalone || !sheet.hidden) return;
+    paint();
+    sheet.hidden = false;
+    ($('install-x') || $('install-close')).focus({ preventScroll: true });
+  };
+
+  const closeSheet = () => {
+    if (sheet.hidden) return;
+    sheet.hidden = true;
+    markSeen();
+  };
+
+  $('get-app').addEventListener('click', () => {
     if (standalone) { location.href = 'app.html'; return; }
-    if (deferred) { deferred.prompt(); const r = await deferred.userChoice.catch(() => null); deferred = null; if (r && r.outcome === 'accepted') return; }
-    $('install-ios').hidden = !ios; $('install-ios-note').hidden = !ios || safari; $('install-other').hidden = ios;
-    sheet.hidden = false; $('install-close').focus();
+    if (deferred && !ios && !android) {
+      deferred.prompt();
+      deferred.userChoice.then((r) => { deferred = null; if (r && r.outcome === 'accepted') { markSeen(); return; } openSheet(); }).catch(() => openSheet());
+      return;
+    }
+    openSheet();
   });
-  $('install-close').addEventListener('click', () => (sheet.hidden = true));
-  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.hidden = true; });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') sheet.hidden = true; });
+  $('install-go').addEventListener('click', () => {
+    if (!deferred) return;
+    deferred.prompt();
+    deferred.userChoice.then((r) => { deferred = null; paint(); if (r && r.outcome === 'accepted') closeSheet(); }).catch(() => { deferred = null; paint(); });
+  });
+  $('install-close').addEventListener('click', closeSheet);
+  $('install-x').addEventListener('click', closeSheet);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
+  if (standalone) return;
+  const tryAuto = () => {
+    if (standalone || seenRecently() || !sheet.hidden) return;
+    if (welcomeOpen()) {
+      const mo = new MutationObserver(() => {
+        if (welcomeOpen()) return;
+        mo.disconnect();
+        setTimeout(tryAuto, 600);
+      });
+      mo.observe(document.body, { childList: true });
+      return;
+    }
+    openSheet();
+  };
+  const start = () => setTimeout(tryAuto, 1500);
+  if (document.readyState === 'complete') start();
+  else addEventListener('load', start, { once: true });
 })();
 </script>
 </body>
