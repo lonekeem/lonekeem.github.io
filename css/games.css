@@ -636,3 +636,22 @@
 .lm-rooms { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
 .lm-rooms span { flex-basis: 100%; text-align: center; font-weight: 700; font-size: .9rem; }
 .lm-online .g-joincode { margin: 4px 0 0; justify-content: center; }
+
+/* "All games" cards: featured look (.zf-hero + .cxh-hero) themed per game with CSS variables. --a/--b/--c/--d = background, --bd = border, --ts = title shadow, --p1/--p2/--ps/--pt = Play button */
+.gx-list{display:grid;gap:4px}
+.gx-hero{background:radial-gradient(120% 100% at 85% 15%,var(--a) 0,var(--b) 35%,var(--c) 70%,var(--d) 100%);border-color:var(--bd)}
+.gx-hero::after{background:var(--strip);opacity:.5;height:12px}
+.gx-hero .zf-txt b{text-shadow:0 2px 0 var(--ts),0 0 12px var(--glow)}
+.gx-hero .zf-txt small{text-shadow:0 1px 2px rgba(0,0,0,.55);opacity:1}
+.gx-hero .cxh-art{border-color:var(--bd);background:var(--c)}
+.gx-hero:nth-child(even) .cxh-art{transform:translateY(-50%) rotate(-2deg)}
+.gx-play{background:linear-gradient(var(--p1),var(--p2))!important;color:var(--pt)!important;box-shadow:0 4px 0 var(--ps),0 6px 14px rgba(0,0,0,.4)!important}
+.gx-hero:active .gx-play{transform:translateY(3px);box-shadow:0 1px 0 var(--ps)!important}
+.gx-sd{--a:#6f8cff;--b:#3550d8;--c:#1c2a8a;--d:#0a1040;--bd:rgba(255,214,90,.75);--ts:#0a1550;--glow:rgba(255,214,90,.6);--p1:#ffe27a;--p2:#f4b400;--ps:#8a5a00;--pt:#3a2300;--strip:repeating-radial-gradient(circle at 10px 0,#ffc83d 0 6px,#7a4fe0 6px 18px)}
+.gx-sc{--a:#ff9ccf;--b:#ee3d9a;--c:#a8176a;--d:#4a0a3a;--bd:rgba(255,200,230,.8);--ts:#6a0a46;--glow:rgba(255,190,225,.7);--p1:#fff0a8;--p2:#ffc83d;--ps:#9a5a00;--pt:#5a1040;--strip:repeating-linear-gradient(135deg,#fff 0 10px,#ff6fb3 10px 20px)}
+.gx-pl{--a:#58d98e;--b:#1fa05e;--c:#0f6a3c;--d:#06301c;--bd:rgba(255,210,100,.75);--ts:#043a1e;--glow:rgba(150,255,190,.55);--p1:#ffe27a;--p2:#e8a800;--ps:#7a5200;--pt:#3a2400;--strip:repeating-linear-gradient(90deg,#e9b44c 0 22px,#7a4a1a 22px 28px)}
+.gx-tv{--a:#ffc873;--b:#ff8a2a;--c:#d4531a;--d:#6a1f0a;--bd:rgba(255,230,150,.8);--ts:#7a2a08;--glow:rgba(255,230,140,.65);--p1:#8fe6ff;--p2:#2aa8e8;--ps:#14588a;--pt:#052a44;--strip:repeating-linear-gradient(90deg,#ffe066 0 18px,#ff6b3d 18px 36px)}
+.gx-kl{--a:#fff08a;--b:#ffc93a;--c:#e08a14;--d:#7a3d08;--bd:rgba(255,245,170,.85);--ts:#7a3a00;--glow:rgba(255,250,170,.7);--p1:#ff9ccf;--p2:#ee3d9a;--ps:#8a1a5a;--pt:#fff;--strip:repeating-linear-gradient(90deg,#ff7ab8 0 18px,#6cc4ff 18px 36px)}
+.gx-ck{--a:#ff7a7a;--b:#d82a3a;--c:#8a0f26;--d:#3a0612;--bd:rgba(255,220,150,.75);--ts:#4a0814;--glow:rgba(255,190,150,.6);--p1:#ffe9b8;--p2:#f2c46a;--ps:#8a5a1a;--pt:#4a0814;--strip:repeating-linear-gradient(90deg,#f6e7c8 0 18px,#8a0f26 18px 36px)}
+.gx-bq{--a:#9be7ff;--b:#2cc0e0;--c:#1479c4;--d:#0a3a7a;--bd:rgba(200,245,255,.85);--ts:#0a3a6e;--glow:rgba(170,240,255,.7);--p1:#ffb8e0;--p2:#ee6fb3;--ps:#8a2a6a;--pt:#4a0a3a;--strip:repeating-radial-gradient(circle at 12px 100%,#b8f0ff 0 7px,#2cc0e0 7px 24px)}
+@media (max-width:380px){.gx-hero .zf-txt small{font-size:.76rem}}

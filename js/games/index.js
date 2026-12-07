@@ -125,6 +125,17 @@ export function createGames(ctx) {
   const chess = createChess({ ...ctx, ui });
   const ludo = createLudo({ ...ctx, ui });
 
+  // "All games" cards: same big featured-card look as Pal Ludo / Capy Chess / Hill Rush (art in assets/featured, lazy-loaded webp).
+  // Pal Ludo, Chess, Hill Rush and Pal Bingo already have their own featured card above, so they are not repeated here.
+  const CARD_SKIP = new Set(['ludo', 'chess', 'rush']);
+  const CARD_DEF = {
+    stardrop: { cls: 'gx-sd', ic: '⭐', img: 'stardrop' }, starcards: { cls: 'gx-sc', ic: '🃏', img: 'starcards' }, pool: { cls: 'gx-pl', ic: '🎱', img: 'starpool' },
+    trivia: { cls: 'gx-tv', ic: '🧠', img: 'trivia' }, klgrid: { cls: 'gx-kl', ic: '🎯', img: 'klgrid' }, checkers: { cls: 'gx-ck', ic: '🔴', img: 'checkers' }
+  };
+  const gameCard = ({ href, cls, ic, img, name, blurb, players, label, extra = '' }) => `<a class="zf-hero cxh-hero gx-hero ${cls}" href="${href}" ${extra} aria-label="Play ${esc(name)}: ${esc(players)}"><span class="zf-badge">${ic} ${esc(players)}</span><img class="cxh-art" src="assets/featured/${img}.webp" alt="" width="520" height="390" loading="lazy" decoding="async"><span class="zf-txt"><b>${esc(name)}</b><small>${esc(blurb)}</small><span class="zf-play gx-play">▶ ${label || 'Play'}</span></span></a>`;
+  const gameCards = () => GAMES.filter((g) => CARD_DEF[g.id] && !CARD_SKIP.has(g.id)).map((g) => gameCard({ href: '#/games/' + g.id, ...CARD_DEF[g.id], name: g.name, blurb: g.blurb, players: g.players })).join('')
+    + gameCard({ href: 'kemy-quest.html', cls: 'gx-bq', ic: '🫧', img: 'bubblequest', name: "Kemy's Bubble Quest", blurb: 'Hop, swim and blow bubbles with Kemy the axolotl.', players: '1 player', extra: 'data-game="kemy-quest"' });
+
   // ------------------------------------------------------------ hub
   async function hub(token, params) {
     const rec = cpuRec();
@@ -148,7 +159,7 @@ export function createGames(ctx) {
       <form class="g-code" id="g-code" data-joincode><label for="g-code-in" class="sr-only">Room code</label><input id="g-code-in" maxlength="7" placeholder="Have a room code? Join with code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn btn-sm" type="submit">Join</button></form>
       <a class="g-palgames" href="#/games/pals"><span>🐾</span><div><b>Pal Games</b><small>Your Pal vs friends in real time: Pal Race, Bubble Pop Battle, Star Catch and Dance-Off</small></div><span class="g-tag">New</span></a>
       <h2 class="g-h2" id="g-all">All games</h2>
-      <div class="g-cards"><a class="g-card" href="#/arcade/bingo"><span class="g-thumb"><img class="gcover" src="assets/bingo-cover.svg" alt="" width="120" height="80"><i class="g-new">NEW</i></span><div class="g-card-t"><b>Pal Bingo</b><span class="muted small">Call, tap and shout BINGO with friends. ⭐ prizes, never a bet.</span><span class="g-tag">Up to 20</span></div></a>${GAMES.map((g) => `<a class="g-card" href="#/games/${g.id}">${COVERS[g.id]}<div class="g-card-t"><b>${esc(g.name)}</b><span class="muted small">${esc(g.blurb)}</span><span class="g-tag">${esc(g.players)}</span></div></a>`).join('')}<a class="g-card" href="kemy-quest.html" data-game="kemy-quest"><img src="assets/kemy-quest/cover.svg" alt="" width="120" height="90" style="width:100%;height:auto;border-radius:14px"><div class="g-card-t"><b>Kemy's Bubble Quest</b><span class="muted small">Hop, swim and blow bubbles with Kemy the axolotl.</span><span class="g-tag">1 player</span></div></a></div>
+      <div class="gx-list">${gameCards()}</div>
       <h2 class="g-h2">Your record</h2>
       <div class="card g-record" id="g-record">${signedIn() ? '<div class="spinner"></div>' : '<p class="muted small" style="margin:0">Your vs-computer record is saved on this device. <a href="#/login?next=%23%2Fgames">Sign in</a> to play online and get on the leaderboard.</p>'}</div>
       <h2 class="g-h2">Top players</h2>
