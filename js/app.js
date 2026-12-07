@@ -801,7 +801,7 @@ async function route() {
       { const pb = parental.routeBlock(hash); if (pb) { main.innerHTML = pb; document.body.classList.remove('feed-mode', 'game-mode'); return; } }
       const gName = gameLoadName(hash); if (gName) loadScreen.show(gName); else loadScreen.hide();
       try { await fn(...m.slice(1), token); }
-      catch (e) { console.error(e); if (token === routeToken) main.innerHTML = `<div class="empty">${esc(friendlyError(e))}</div>`; }
+      catch (e) { console.error(e); if (window.__kemyHeal && window.__kemyHeal(e)) return; if (token === routeToken) main.innerHTML = /Importing a module script failed|dynamically imported module/i.test((e && e.message) || '') ? '<div class="empty">This screen didn’t load. Check your connection, then tap Refresh.<br><br><button class="btn" type="button" onclick="window.__kemyReload ? window.__kemyReload() : location.reload()">Refresh</button></div>' : `<div class="empty">${esc(friendlyError(e))}</div>`; }
       finally { if (gName && token === routeToken) requestAnimationFrame(() => requestAnimationFrame(() => loadScreen.hide())); }
       if (token === routeToken && S.profile && S.profile.welcomed === false && !/onboard|login|signup/.test(hash)) showWelcome();
       else if (token === routeToken) palsOnRoute(hash);
