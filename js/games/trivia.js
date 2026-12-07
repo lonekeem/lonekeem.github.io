@@ -19,96 +19,202 @@ const pointsFor = (ms) => 500 + Math.max(0, Math.round(500 * (1 - ms / (ROUND_S 
 export function createTrivia(ctx) {
   const { S, db, main, esc, $, toast, friendlyError, requireAuth, stale, ui } = ctx;
   const { net } = ui;
+  let cssP = null;
 
+  // The game-show look lives in css/trivia.css. It loads only when a quiz opens (not at app start),
+  // and the quiz waits for it so the first question never flashes unstyled.
+  function loadCss() {
+    if (cssP) return cssP;
+    cssP = new Promise((res) => {
+      if (document.getElementById('trivia-css')) return res();
+      const l = document.createElement('link'); l.id = 'trivia-css'; l.rel = 'stylesheet'; l.href = 'css/trivia.css?v=1';
+      l.onload = l.onerror = () => res(); setTimeout(res, 2500); document.head.appendChild(l);
+    });
+    return cssP;
+  }
   function frame(title, back) {
-    ui.shell(esc(title), `<div class="tv" id="tv"><div class="g-fx"></div><div id="tv-body"></div></div>${ui.emoteBar()}<div class="g-actions" id="g-actions"></div>`, back);
+    reset();
+    ui.shell(esc(title), `<div class="tg-wrap"><div class="tv tg" id="tv"><div class="g-fx"></div><div id="tv-body"></div></div><div class="tg-dock">${ui.emoteBar()}<div class="g-actions" id="g-actions"></div></div></div>`, back);
   }
   const letters = ['A', 'B', 'C', 'D'];
+  const CATS = { Movies: ['🎬', 'movies'], Music: ['🎵', 'music'], General: ['🌟', 'general'] };
+  const catOf = (c) => CATS[c] || ['❓', 'general'];
+  const rankOf = (players, scores, gained = {}) => players.map((p, i) => ({ ...p, i, s: scores[p.uid] || 0, g: gained[p.uid] || 0 })).sort((a, b) => b.s - a.s || a.i - b.i);
+  const isMine = (r) => r.uid === ui.myUid() || r.me;
   function scoreList(players, scores, gained = {}) {
-    const rows = players.map((p) => ({ ...p, s: scores[p.uid] || 0, g: gained[p.uid] || 0 })).sort((a, b) => b.s - a.s);
-    return `<ol class="tv-scores">${rows.map((r, i) => `<li class="${r.uid === ui.myUid() || r.me ? 'me' : ''}"><span class="tv-rank">${i + 1}</span>${ui.chip(r)}<span class="tv-pts"><b>${r.s}</b>${r.g ? `<i>+${r.g}</i>` : ''}</span></li>`).join('')}</ol>`;
+    return `<ol class="tg-list">${rankOf(players, scores, gained).map((r, i) => `<li class="${isMine(r) ? 'me' : ''}"><span class="tg-rk r${i}">${i + 1}</span>${ui.chip(r)}<span class="tg-pts"><b>${r.s}</b>${r.g ? `<i>+${r.g}</i>` : ''}</span></li>`).join('')}</ol>`;
   }
-  // Renders one state of the quiz. The question card is rebuilt when the question changes.
-  // Player chips and the score rows stay put and only change the number that moved.
-  let quiz = null, clockRaf = 0;
+
+  // One run of the quiz on this screen: streak, results so far, the live scoreboard and its timers.
+  let quiz = null, run = null;
+  function reset() {
+    if (run) { clearInterval(run.clockT); clearTimeout(run.flashT); run.tw.forEach((t) => cancelAnimationFrame(t)); }
+    run = { streak: 0, best: 0, right: 0, hist: [], settled: -1, tick: '', clockT: 0, flashT: 0, els: {}, shown: {}, tw: new Map() };
+    quiz = null;
+  }
+  const sec = (v) => Math.max(0, Math.ceil((v.deadline - Date.now()) / 1000));
+  // Big circular timer: green, then amber, then red with a pulse and a tick in the last 5 seconds.
   function tickClock() {
-    cancelAnimationFrame(clockRaf);
-    const run = () => {
-      const clock = $('#tv-clock'), bar = $('#tv-bar');
-      if (!clock || !clock.isConnected || !quiz) return;
-      const v = quiz, reveal = v.phase === 'reveal';
-      const left = Math.max(0, v.deadline - Date.now());
-      const label = reveal ? '' : Math.ceil(left / 1000) + 's';
-      if (clock.textContent !== label) clock.textContent = label;
-      const w = reveal ? '0%' : (left / (ROUND_S * 1000)) * 100 + '%';
-      if (bar && bar.style.width !== w) bar.style.width = w;
-      if (bar) bar.classList.toggle('low', !reveal && left < 5000);
-      if (!reveal && left > 0) clockRaf = requestAnimationFrame(run);
+    clearInterval(run.clockT);
+    const step = () => {
+      const clock = $('#tv-clock'), tm = $('#tg-timer');
+      if (!clock || !clock.isConnected || !quiz || quiz.phase === 'reveal') { clearInterval(run.clockT); return; }
+      const v = quiz, left = Math.max(0, v.deadline - Date.now()), s = Math.ceil(left / 1000);
+      const label = String(s); if (clock.textContent !== label) clock.textContent = label;
+      const st = s <= 5 ? 'low' : s <= 10 ? 'mid' : 'ok';
+      if (tm.dataset.t !== st) tm.dataset.t = st;
+      const tk = v.round + ':' + s;
+      if (s <= 5 && s > 0 && v.picked == null && run.tick !== tk) { run.tick = tk; ui.sfx.play('tick'); }
+      if (left <= 0) clearInterval(run.clockT);
     };
-    run();
+    step(); run.clockT = setInterval(step, 200);
   }
+  // Scoreboard: avatars with scores that count up, and a short slide when the ranking changes.
+  function tween(el, from, to) {
+    const old = run.tw.get(el); if (old) cancelAnimationFrame(old);
+    const t0 = performance.now(), dur = 650;
+    const f = (t) => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = String(Math.round(from + (to - from) * e));
+      if (k < 1 && el.isConnected) run.tw.set(el, requestAnimationFrame(f)); else { el.textContent = String(to); run.tw.delete(el); }
+    };
+    run.tw.set(el, requestAnimationFrame(f));
+  }
+  function board(v, reveal) {
+    const host = $('#tv-plates'); if (!host) return;
+    const rows = rankOf(v.players, v.scores || {}, reveal ? v.gained : {});
+    const keyOf = (r) => r.uid || ('p' + r.i);
+    if (!host.firstChild || host.dataset.n !== String(rows.length)) {
+      host.dataset.n = String(rows.length); run.els = {}; run.shown = {};
+      host.innerHTML = rows.map((r) => `<div class="tg-pl" data-u="${esc(keyOf(r))}">${ui.chip(r)}<span class="tg-rkb"></span><b class="tg-ps">0</b><i class="tg-pg"></i></div>`).join('');
+      host.querySelectorAll('.tg-pl').forEach((el) => { run.els[el.dataset.u] = el; });
+    }
+    const first = {};
+    for (const r of rows) first[keyOf(r)] = run.els[keyOf(r)].getBoundingClientRect();
+    rows.forEach((r, i) => {
+      const k = keyOf(r), el = run.els[k], ps = el.querySelector('.tg-ps'), pg = el.querySelector('.tg-pg'), rk = el.querySelector('.tg-rkb');
+      el.className = 'tg-pl' + (isMine(r) ? ' me' : '') + (i === 0 && r.s > 0 ? ' lead' : '');
+      if (rk.textContent !== String(i + 1)) rk.textContent = String(i + 1);
+      const from = run.shown[k] == null ? r.s : run.shown[k];
+      if (from !== r.s) tween(ps, from, r.s); else if (ps.textContent !== String(r.s)) ps.textContent = String(r.s);
+      run.shown[k] = r.s;
+      if (reveal && r.g) { pg.textContent = '+' + r.g; pg.classList.remove('go'); void pg.offsetWidth; pg.classList.add('go'); } else if (!reveal && pg.classList.contains('go')) pg.classList.remove('go');
+    });
+    rows.forEach((r) => host.appendChild(run.els[keyOf(r)]));
+    // FLIP: slide each card from its old spot to the new one (transform only, so it stays smooth)
+    for (const r of rows) {
+      const el = run.els[keyOf(r)], b = el.getBoundingClientRect(), a = first[keyOf(r)];
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      el.style.transition = 'none'; el.style.transform = `translate(${dx}px,${dy}px)`;
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'transform .55s cubic-bezier(.2,.9,.3,1.1)'; el.style.transform = ''; }));
+    }
+  }
+  // Between questions: the ranking flashes over the question for a moment.
+  function flash(v, qwrap) {
+    const play = qwrap.querySelector('.tg-play'); if (!play || play.querySelector('.tg-lb')) return;
+    const rows = rankOf(v.players, v.scores || {}, v.gained);
+    play.insertAdjacentHTML('beforeend', `<div class="tg-lb${rows.length > 5 ? ' many' : ''}"><div class="tg-lb-h">🏆 Leaderboard</div><ol>${rows.map((r, i) => `<li class="${isMine(r) ? 'me' : ''}" style="--i:${i}"><span class="tg-rk r${i}">${i + 1}</span>${ui.chip(r)}<span class="tg-pts"><b>${r.s}</b>${r.g ? `<i>+${r.g}</i>` : ''}</span></li>`).join('')}</ol></div>`);
+  }
+  // Runs once per question when the answer is shown: streak, result dots, flying points, banner.
+  function settle(v, qwrap) {
+    run.settled = v.round;
+    const mine = (v.gained && (v.gained[ui.myUid() || 'me'] || v.gained.me)) || 0;
+    const ok = v.picked === 0, miss = v.picked == null;
+    const had = run.streak;
+    run.hist[v.round] = ok ? 'r' : miss ? 'n' : 'w';
+    if (ok) { run.streak++; run.right++; run.best = Math.max(run.best, run.streak); } else run.streak = 0;
+    const pip = qwrap.querySelector(`[data-pip="${v.round}"]`); if (pip) pip.className = 'on ' + run.hist[v.round];
+    const sk = qwrap.querySelector('#tg-streak');
+    if (sk) {
+      if (run.streak >= 2) { sk.hidden = false; sk.className = 'tg-streak hot s' + Math.min(run.streak, 5); sk.innerHTML = `<span class="tg-fl">🔥</span><b>${run.streak}</b>`; if (run.streak >= 3) ui.sfx.play('star'); }
+      else if (had >= 2) { sk.hidden = false; sk.className = 'tg-streak out'; sk.innerHTML = `<span class="tg-fl">💨</span><b>${had}</b>`; }
+    }
+    const tm = qwrap.querySelector('#tg-timer'), clock = qwrap.querySelector('#tv-clock');
+    if (tm) { tm.dataset.t = ok ? 'right' : miss ? 'none' : 'wrong'; if (clock) clock.textContent = ok ? '✓' : miss ? '⏰' : '✗'; }
+    const play = qwrap.querySelector('.tg-play');
+    if (play) {
+      const bonus = Math.max(0, mine - 500);
+      if (ok) play.insertAdjacentHTML('beforeend', `<div class="tg-fly"><b>+${mine}</b><small>${bonus ? `⚡ +${bonus} speed bonus` : 'Correct!'}</small></div>`);
+      setTimeout(() => qwrap.querySelector('.tg-fly')?.remove(), 2000);
+    }
+    const rev = $('#tv-reveal');
+    if (rev) {
+      const right = esc(v.q.a[0]);
+      rev.className = 'tg-rev ' + (ok ? 'ok' : 'no');
+      rev.innerHTML = ok ? `<b>🎉 Correct!</b>${run.streak >= 2 ? ` <span>${run.streak} in a row</span>` : ''}` : `<b>${miss ? '⏰ Time’s up' : '😬 Not quite'}</b> <span>— it was ${right}</span>`;
+    }
+    clearTimeout(run.flashT);
+    if (v.round < ROUNDS - 1) run.flashT = setTimeout(() => { if (qwrap.isConnected && quiz === v) flash(v, qwrap); }, 1900);
+  }
+  // Renders one state of the quiz. The question card is rebuilt when the question changes;
+  // the scoreboard stays put and only the numbers and order that moved are updated.
   function paint(v, onPick) {
     const box = $('#tv-body'); if (!box) return;
     if (v.phase !== 'q' && v.phase !== 'reveal') return;
     quiz = v;
     const reveal = v.phase === 'reveal';
-    let qwrap = box.querySelector('#tv-qwrap');
-    const qsig = v.round + '|' + v.q.q;
-    if (!qwrap || qwrap.dataset.q !== qsig) {
-      box.innerHTML = `<div id="tv-qwrap" data-q="${esc(qsig)}"><div class="tv-top"><span class="g-tag">${esc(v.q.cat)}</span><span class="muted small">Question ${v.round + 1} of ${ROUNDS}</span><span class="tv-clock" id="tv-clock"></span></div>
-        <div class="tv-bar"><span id="tv-bar"></span></div>
-        <h2 class="tv-q">${esc(v.q.q)}</h2>
-        <div class="tv-choices">${v.ord.map((ai, k) => `<button class="tv-c c${k}" data-a="${ai}" data-k="${k}"><span class="tv-l">${letters[k]}</span>${esc(v.q.a[ai])}</button>`).join('')}</div></div>
-        <div id="tv-reveal"></div><div id="tv-plates"></div><p class="muted small center" id="tv-foot"></p>`;
-      box.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { ui.sfx.play('tap'); onPick(+b.dataset.a); });
+    if (!box.querySelector('#tg-stage')) {
+      box.innerHTML = `<div id="tg-stage"><div id="tv-qwrap"></div></div><div id="tv-reveal" class="tg-rev" aria-live="polite"></div><div id="tv-plates" class="tg-board"></div>`;
+      run.els = {}; run.shown = {};
     }
-    box.querySelectorAll('.tv-c').forEach((b) => {
+    const qwrap = box.querySelector('#tv-qwrap');
+    const qsig = v.round + '|' + v.q.q;
+    if (qwrap.dataset.q !== qsig) {
+      clearTimeout(run.flashT);
+      const [ic, cat] = catOf(v.q.cat);
+      const left = Math.max(0, Math.min(ROUND_S, (v.deadline - Date.now()) / 1000));
+      const long = v.q.a.some((t) => t.length > 26);
+      qwrap.dataset.q = qsig;
+      qwrap.innerHTML = `<div class="tg-head"><div class="tg-cat c-${cat}"><span class="tg-cat-ic" aria-hidden="true">${ic}</span><span class="tg-cat-t"><b>${esc(v.q.cat)}</b><small>Question ${v.round + 1} of ${ROUNDS}</small></span></div>
+          <div class="tg-streak" id="tg-streak" hidden></div>
+          <div class="tg-timer" id="tg-timer" data-t="ok" style="--d:${ROUND_S}s;--del:-${(ROUND_S - left).toFixed(2)}s"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="bg" cx="32" cy="32" r="27"/><circle class="ring" cx="32" cy="32" r="27" pathLength="100"/></svg><span class="tg-n" id="tv-clock">${Math.ceil(left)}</span></div></div>
+        <div class="tg-pips" aria-hidden="true">${Array.from({ length: ROUNDS }, (_, i) => `<i data-pip="${i}" class="${i < v.round ? 'on ' + (run.hist[i] || 'n') : i === v.round ? 'now' : ''}"></i>`).join('')}</div>
+        <div class="tg-play"><div class="tg-qcard"><h2 class="tg-q">${esc(v.q.q)}</h2></div>
+        <div class="tg-choices${long ? ' long' : ''}">${v.ord.map((ai, k) => `<button class="tg-c c${k}" style="--k:${k}" data-a="${ai}" data-k="${k}"><span class="tg-l">${letters[k]}</span><span class="tg-t">${esc(v.q.a[ai])}</span></button>`).join('')}</div></div>`;
+      qwrap.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { ui.sfx.play('tap'); onPick(+b.dataset.a); });
+      if (run.streak >= 2) { const sk = qwrap.querySelector('#tg-streak'); sk.hidden = false; sk.className = 'tg-streak hot s' + Math.min(run.streak, 5); sk.innerHTML = `<span class="tg-fl">🔥</span><b>${run.streak}</b>`; }
+    }
+    const locked = v.picked != null || reveal;
+    qwrap.querySelectorAll('.tg-c').forEach((b) => {
       const ai = +b.dataset.a, k = +b.dataset.k;
-      const cls = `tv-c c${k}${v.picked === ai ? ' picked' : ''}${reveal && ai === 0 ? ' right' : ''}${reveal && v.picked === ai && ai !== 0 ? ' wrong' : ''}`;
+      const isRight = reveal && ai === 0, isPick = v.picked === ai;
+      const cls = `tg-c c${k}${isPick ? ' picked' : ''}${isRight ? ' right' : ''}${reveal && isPick && ai !== 0 ? ' wrong' : ''}${locked && !isPick && !isRight ? ' dim' : ''}`;
       if (b.className !== cls) b.className = cls;
-      const dis = v.picked != null || reveal;
-      if (b.disabled !== dis) b.disabled = dis;
+      if (b.disabled !== locked) b.disabled = locked;
     });
     const rev = $('#tv-reveal');
-    const plates = $('#tv-plates');
     if (reveal) {
-      const msg = v.picked === 0 ? `<b class="ok">Right! +${(v.gained && (v.gained[ui.myUid() || 'me'] || v.gained.me)) || 0}</b>` : v.picked == null ? '<b>Time’s up</b>' : '<b class="no">Not quite</b>';
-      if (rev.dataset.m !== msg) { rev.dataset.m = msg; rev.innerHTML = `<div class="tv-reveal">${msg}</div>`; }
-      plates.className = '';
-      let ol = plates.querySelector('.tv-scores');
-      if (!ol) { plates.innerHTML = '<ol class="tv-scores"></ol>'; ol = plates.querySelector('.tv-scores'); }
-      const rows = v.players.map((p) => ({ ...p, s: (v.scores && v.scores[p.uid]) || 0, g: (v.gained && v.gained[p.uid]) || 0 })).sort((a, b) => b.s - a.s);
-      syncPlates(ol, rows.map((r, i) => ({
-        key: r.uid || ('r' + i), tag: 'li', className: (r.uid === ui.myUid() || r.me) ? 'me' : '', person: r,
-        lead: [{ key: 'rank', className: 'tv-rank', text: String(i + 1) }],
-        bits: [{ key: 'pts', className: 'tv-pts', html: `<b>${r.s}</b>${r.g ? `<i>+${r.g}</i>` : ''}`, sig: r.s + ':' + (r.g || 0) }]
-      })));
-      const foot = $('#tv-foot'); if (foot && foot.textContent) foot.textContent = '';
-    } else {
-      if (rev && rev.firstChild) { rev.innerHTML = ''; rev.dataset.m = ''; }
-      plates.className = 'tv-who';
-      if (plates.querySelector('.tv-scores')) plates.innerHTML = '';
-      syncPlates(plates, v.players.map((p, i) => ({ key: p.uid || ('p' + i), kind: 'chip', className: 'gp', person: p })));
-      const foot = $('#tv-foot');
+      if (run.settled !== v.round) settle(v, qwrap);
+    } else if (rev) {
       const ft = v.picked != null ? 'Locked in! Waiting for the others…' : 'Faster right answers score more.';
-      if (foot && foot.textContent !== ft) foot.textContent = ft;
+      if (rev.className !== 'tg-rev hint') rev.className = 'tg-rev hint';
+      if (rev.textContent !== ft) rev.textContent = ft;
     }
+    board(v, reveal);
     tickClock();
+  }
+  function podium(rows) {
+    return `<div class="tgp">${rows.slice(0, 3).map((r, i) => `<div class="tgp-c p${i}"><span class="tgp-crown" aria-hidden="true">${i === 0 ? '👑' : ''}</span>${ui.chip(r)}<b class="tgp-s">${r.s}</b><div class="tgp-blk"><span>${i + 1}</span></div></div>`).join('')}</div>`;
   }
   function final(players, scores, isMe, buttons) {
     const box = $('#tv-body'); if (!box) return;
-    const rows = players.map((p) => ({ ...p, s: scores[p.uid] || 0 })).sort((a, b) => b.s - a.s);
-    box.innerHTML = `<div class="tv-final"><h2>Final scores</h2>
-      <div class="tv-podium">${rows.slice(0, 3).map((r, i) => `<div class="pod p${i}">${ui.STAR()}<b>${esc(r.name)}</b>${r.bot || isBot(r.uid) ? '<i class="bot-tag">Bot</i>' : ''}<span>${r.s}</span></div>`).join('')}</div>${scoreList(players, scores)}</div>`;
+    clearInterval(run.clockT); clearTimeout(run.flashT); quiz = null;
+    const rows = rankOf(players, scores);
     const top = rows[0]; const tie = rows.length > 1 && rows[1].s === top.s;
     const win = !tie && isMe(top);
     const vsBot = players.filter((p) => !isMe(p)).every((p) => isBot(p.uid) || p.bot);
-    ui.resultModal({ title: tie ? 'Draw at the top!' : win ? 'You win!' : `${top.name} wins`, sub: `${top.s} points`, win, vsBot, buttons, pts: (rows.find(isMe) || {}).s });
+    const title = tie ? 'Draw at the top!' : win ? 'You win!' : `${top.name} wins`, sub = `${top.s} points`;
+    box.innerHTML = `<div class="tg-final"><h2>Final scores</h2>${podium(rows)}${scoreList(players, scores)}</div>`;
+    const conf = Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--dl:${((i * 53) % 90) / 100}s;--c:${['#ffc83d', '#ff6b8f', '#4db8ff', '#5cf0a8', '#b78cff', '#ff8a2a'][i % 6]};--r:${(i * 47) % 360}deg;--w:${6 + (i % 3) * 3}px"></i>`).join('');
+    const mine = rows.find(isMe);
+    ui.resultModal({ title, sub, win, vsBot, buttons, pts: (mine || {}).s, cls: 'tgr-result',
+      html: `<div class="tgr"><div class="tgr-conf" aria-hidden="true">${conf}</div><div class="tgr-ttl">${win ? '🏆' : tie ? '🤝' : '🎤'}</div><h2>${esc(title)}</h2><p class="tgr-sub">${esc(sub)}</p>${podium(rows)}<p class="tgr-stats"><span>✅ ${run.right}/${ROUNDS} right</span><span>🔥 Best streak ${run.best}</span></p></div>` });
   }
 
   // ------------------------------------------------------------ vs computer
   async function local(params) {
-    const qsAll = await bank();
+    const [qsAll] = await Promise.all([bank(), loadCss()]);
     const lvl = normLevel(params.lvl);
     frame('Studio Trivia', '#/games/trivia');
     ui.wireEmotes(main, '', () => '');
@@ -121,6 +227,7 @@ export function createTrivia(ctx) {
       if (!alive) return;
       const qi = picks[round], q = qsAll[qi], ord = order('local:' + qi + ':' + round), start = Date.now();
       const ans = {};
+      ui.sfx.play('pop');
       const botTimers = players.filter((p) => p.uid !== 'me').map((p) => {
         const roll = triviaRoll(lvl);
         return setTimeout(() => { ans[p.uid] = { choice: roll.choice, ms: roll.ms }; check(); }, roll.ms);
@@ -154,7 +261,7 @@ export function createTrivia(ctx) {
 
   // ------------------------------------------------------------ online room
   async function online(g0, token) {
-    const qsAll = await bank();
+    const [qsAll] = await Promise.all([bank(), loadCss()]);
     const gid = g0.id;
     let g = g0, stopHb = null, answers = {}, unsubAns = null, hostTimer = 0, lastKey = '', ended = false, autoStart = 0, botPlan = {}, botTimers = [];
     const phaseLeft = () => {
