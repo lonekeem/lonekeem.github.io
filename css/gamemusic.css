@@ -81,3 +81,24 @@
 @media (prefers-reduced-motion: reduce) { .gmp-head .gmr-eq i { animation: none; } }
 .gmp-card.min .gmp-box, .gmp-card.pnl .gmp-box { position: absolute; left: -9999px; width: 300px; }
 .gmp-card.pnl.top-right { opacity: 0; pointer-events: none; }
+
+/* Floating lane above the bottom nav, bottom-up: music bar, 😊 emote button, floating Pal. The page end (footer) reserves the space so
+   nothing sits on top of the content, and a playing song bar (.mini-player) lifts the whole lane instead of covering it. */
+@media (max-width: 760px), (orientation: landscape) and (max-height: 500px) {
+  body.has-mini { --gm-lift: 64px; }
+  body.has-mini .gm:not(.top-right) { bottom: calc(var(--bottom-h, 0px) + 12px + var(--gm-lift, 0px) + env(safe-area-inset-bottom)); }
+  body.has-mini .theme-fab { bottom: calc(var(--bottom-h, 64px) + 78px + env(safe-area-inset-bottom)); }
+  body:has(.gm:not([hidden]):not(.top-right)) .pal-float:not(.moved) { bottom: calc(var(--bottom-h, 64px) + 66px + var(--gm-lift, 0px) + env(safe-area-inset-bottom)); }
+  body:has(.gm:not([hidden]):not(.top-right)):has(.ge-btn) .pal-float:not(.moved) { bottom: calc(var(--bottom-h, 64px) + 126px + var(--gm-lift, 0px) + env(safe-area-inset-bottom)); }
+  body:has(.gm:not([hidden]):not(.top-right)) .site-footer { padding-bottom: calc(var(--bottom-h, 64px) + 72px + var(--gm-lift, 0px) + env(safe-area-inset-bottom)); }
+  body:has(.gm:not([hidden]):not(.top-right)):has(.ge-btn) .site-footer { padding-bottom: calc(var(--bottom-h, 64px) + 132px + var(--gm-lift, 0px) + env(safe-area-inset-bottom)); }
+  body:has(.theme-fab:not([hidden])) .gm-radio { width: min(262px, calc(100vw - 130px)); }
+}
+
+/* Phone landscape: the bottom nav is hidden on game screens, so the lane drops to the bottom edge and clears the notch. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body:has(.gm-wrap) { --bottom-h: 0px; }
+  .gm:not(.top-right) { left: max(10px, env(safe-area-inset-left)); }
+  .ge-btn { left: max(10px, env(safe-area-inset-left)); }
+  .pal-float:not(.moved) { left: max(10px, env(safe-area-inset-left)); }
+}

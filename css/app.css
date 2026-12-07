@@ -629,6 +629,7 @@ body.search-mode .site-footer { display: none; }
 .doc h3 { font-size: 1.02rem; margin: 20px 0 6px; color: #efe6ff; }
 .site-footer { border-top: 1px solid rgba(255,255,255,.07); padding: 28px 16px 36px; text-align: center; color: var(--muted); font-size: .9rem; }
 .site-footer p { margin: 0; }
+@media (max-width: 760px), (orientation: landscape) and (max-height: 500px) { .site-footer { padding-bottom: calc(var(--bottom-h, 64px) + 20px + env(safe-area-inset-bottom)); } }
 .foot-links { display: flex; gap: 6px 16px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px !important; }
 .foot-links a { color: var(--muted); }
 .foot-links a:hover { color: var(--text); }
@@ -1345,6 +1346,7 @@ button.bubble.snapmsg { cursor: pointer; }
 .mp-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.1); }
 .mp-prog span { display: block; height: 100%; background: linear-gradient(90deg, #8a2be2, #FFC83D); transform-origin: left; transform: scaleX(0); }
 body.has-mini main { padding-bottom: 84px; }
+@media (max-width: 760px), (orientation: landscape) and (max-height: 500px) { body.has-mini .site-footer { padding-bottom: calc(var(--bottom-h, 64px) + 84px + env(safe-area-inset-bottom)); } }
 body.cam-open .mini-player { display: none; }
 /* Report inside lives */
 .lv-report { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }

@@ -22,7 +22,10 @@ body:has(#wallet-fab) .gm-bar{padding-left:calc(env(safe-area-inset-left) + 136p
 .app-header .inner{min-width:0}
 .header-actions{min-width:0;flex:1 1 auto;justify-content:flex-end;flex-wrap:nowrap}
 .header-actions>*{flex:none}
-.header-actions .wchip{position:relative;left:auto;top:auto;transform:none;flex:none;max-width:none;overflow:visible}
+.header-actions .wchip{position:relative;left:auto;top:auto;transform:none;flex:0 1 auto;min-width:0;max-width:none;overflow:visible}
+.wchip .wc-s,.wchip .wc-d{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.wchip.inf{gap:3px}.wchip.inf .wc-x{display:none}
+.app-header .brand{flex:none}
 @media (max-width:430px){
   .app-header .inner{gap:2px;padding-left:6px;padding-right:4px}
   .app-header .brand img{width:28px;height:28px}
@@ -36,7 +39,7 @@ body:has(#wallet-fab) .gm-bar{padding-left:calc(env(safe-area-inset-left) + 136p
 @media (max-width:400px){.header-actions .wchip{font-size:12px;padding:3px 7px;gap:3px}.header-actions{gap:4px}}
 @media (prefers-reduced-motion:reduce){.wc-pop{animation-duration:.01s}}`;
 function css() { if (document.getElementById('wchip-css')) return; const s = document.createElement('style'); s.id = 'wchip-css'; s.textContent = CSS; document.head.appendChild(s); }
-function paint(el) { el.hidden = !st.uid; el.innerHTML = `<span class="wc-s">⭐ ${fmt(st.c)}</span><span class="wc-x">·</span><span class="wc-d">💎 ${fmt(st.d)}</span>`;
+function paint(el) { el.hidden = !st.uid; el.classList.toggle('inf', !!st.admin); el.innerHTML = `<span class="wc-s">⭐ ${fmt(st.c)}</span><span class="wc-x">·</span><span class="wc-d">💎 ${fmt(st.d)}</span>`;
   el.setAttribute('aria-label', st.admin ? 'Wallet: unlimited Star Coins and Diamonds' : `Wallet: ${st.c ?? 0} Star Coins, ${st.d ?? 0} Diamonds. Open shop`); }
 function pop(diff, cur) { if (!diff || st.admin) return; for (const el of chips) { if (!el.isConnected || el.hidden) continue; const p = document.createElement('span');
   p.className = 'wc-pop ' + (diff > 0 ? 'up' : 'dn'); p.textContent = (diff > 0 ? '+' : '−') + cur + Math.abs(diff).toLocaleString(); el.appendChild(p); setTimeout(() => p.remove(), 1200); } }
