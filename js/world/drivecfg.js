@@ -6,17 +6,17 @@ export const STEER_STYLES = [['wheel', '🎡 Steering wheel', 'Drag the wheel to
   ['slider', '↔️ Slider bar', 'Slide along a bar'], ['tap', '👆 Tap halves', 'Touch left or right side of the screen'], ['swipe', '✋ Swipe-drag', 'Drag anywhere to steer'], ['one', '🤚 One-handed', 'One stick: steer + gas/brake']];
 export const WHEEL_SKINS = [['sport', 'Sport'], ['classic', 'Classic'], ['racing', 'Racing'], ['kemy', 'Kemy purple']];
 export const DEFAULTS = { preset: 'balanced', style: 'arrows', skin: 'sport', sens: 1, speed: 1, ret: 1, dead: 0.06, range: 360, assist: true, smooth: 0.35, invert: false,
-  tiltSens: 1, tiltInvert: false, tiltZero: 0, pedals: 'pedals', analog: true, holdGas: true, autoGas: false, autoBrake: false, tc: true, abs: true, drift: false, hand: true,
+  tiltSens: 1, tiltInvert: false, tiltZero: 0, pedals: 'pedals', analog: true, holdGas: true, autoGas: false, autoBrake: false, tc: true, abs: true, drift: false, arcade: true, hand: true,
   haptics: true, shake: true, units: 'kmh', trans: 'auto', cam: 'chase', fov: 62, hud: 'classic', size: 1, opacity: 0.85, theme: 'night', lefty: false };
 export const PRESETS = {
-  easy: { style: 'arrows', sens: 0.8, speed: 0.8, ret: 1.4, dead: 0.1, assist: true, smooth: 0.5, autoGas: true, autoBrake: true, tc: true, abs: true, drift: false, trans: 'auto', hud: 'minimal' },
-  balanced: { sens: 1, speed: 1, ret: 1, dead: 0.06, assist: true, smooth: 0.35, autoGas: false, autoBrake: false, tc: true, abs: true, drift: false, trans: 'auto', hud: 'classic' },
-  realistic: { style: 'wheel', sens: 1, speed: 0.85, ret: 0.8, dead: 0.03, range: 540, assist: false, smooth: 0.2, autoGas: false, autoBrake: false, tc: true, abs: true, drift: false, trans: 'auto', hud: 'full' },
-  drift: { sens: 1.25, speed: 1.4, ret: 1.2, dead: 0.03, assist: false, smooth: 0.15, tc: false, abs: true, drift: true, trans: 'manual', hud: 'full' },
-  pro: { sens: 1.15, speed: 1.3, ret: 0.9, dead: 0.02, range: 900, assist: false, smooth: 0.1, autoGas: false, autoBrake: false, tc: false, abs: false, drift: false, trans: 'manual', hud: 'full' } };
+  easy: { style: 'arrows', sens: 0.8, speed: 0.8, ret: 1.4, dead: 0.1, assist: true, smooth: 0.5, autoGas: true, autoBrake: true, tc: true, abs: true, drift: false, arcade: true, trans: 'auto', hud: 'minimal' },
+  balanced: { sens: 1, speed: 1, ret: 1, dead: 0.06, assist: true, smooth: 0.35, autoGas: false, autoBrake: false, tc: true, abs: true, drift: false, arcade: true, trans: 'auto', hud: 'classic' },
+  realistic: { style: 'wheel', sens: 1, speed: 0.85, ret: 0.8, dead: 0.03, range: 540, assist: false, smooth: 0.2, autoGas: false, autoBrake: false, tc: true, abs: true, drift: false, arcade: false, trans: 'auto', hud: 'full' },
+  drift: { sens: 1.25, speed: 1.4, ret: 1.2, dead: 0.03, assist: false, smooth: 0.15, tc: false, abs: true, drift: true, arcade: false, trans: 'manual', hud: 'full' },
+  pro: { sens: 1.15, speed: 1.3, ret: 0.9, dead: 0.02, range: 900, assist: false, smooth: 0.1, autoGas: false, autoBrake: false, tc: false, abs: false, drift: false, arcade: false, trans: 'manual', hud: 'full' } };
 const lsg = (k) => { try { return localStorage.getItem(k); } catch { return null; } }, lss = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
 let cfg = null; const subs = new Set();
-export function getCfg() { if (!cfg) { let s = {}; try { s = JSON.parse(lsg(KEY) || '{}'); } catch { /* */ } cfg = { ...DEFAULTS, ...s }; } return cfg; }
+export function getCfg() { if (!cfg) { let s = {}; try { s = JSON.parse(lsg(KEY) || '{}'); } catch { /* */ } cfg = { ...DEFAULTS, ...s }; if (s.arcade === undefined && /^(realistic|drift|pro)$/.test(s.preset)) cfg.arcade = false; } return cfg; } // saved sim presets keep their old feel
 let acct = null, saveT = 0;
 export function setCfg(patch, fromAcct) { Object.assign(getCfg(), patch); lss(KEY, JSON.stringify(cfg)); subs.forEach((f) => { try { f(cfg); } catch { /* */ } });
   if (acct && !fromAcct) { clearTimeout(saveT); saveT = setTimeout(() => acct.save(cfg), 1500); } }
@@ -48,7 +48,7 @@ export function renderDriveSettings(el, opts = {}) { const c = getCfg(); if (!do
   <div class="btns"><button class="g" data-a="calib">🎯 Calibrate tilt (hold level)</button></div>
   <h4>🦶 Pedals</h4>${sel('pedals', 'Gas & brake as', [['pedals', 'Pedals'], ['buttons', 'Buttons'], ['slider', 'Slider']], 'Pick what feels best')}
   ${tog('analog', 'Analog throttle', 'Press higher on the pedal for more gas')}${tog('holdGas', 'Hold to drive', 'Off = tap gas to toggle cruise')}${tog('autoGas', 'Auto-accelerate', 'Car drives itself forward; you steer')}${tog('hand', 'Handbrake button', 'Show a handbrake for drifts')}
-  <h4>🛟 Assists</h4>${tog('tc', 'Traction control', 'Stops wheelspin')}${tog('abs', 'ABS', 'Keeps steering while braking hard')}${tog('drift', 'Drift assist', 'Easier, friendlier slides')}${tog('autoBrake', 'Auto-brake', 'Slows down before you bump into things')}
+  <h4>🛟 Assists</h4>${tog('tc', 'Traction control', 'Stops wheelspin')}${tog('abs', 'ABS', 'Keeps steering while braking hard')}${tog('arcade', 'Arcade handling', 'Snappy, grippy driving like After the Quiet. Off = realistic tires')}${tog('drift', 'Drift assist', 'Easier, friendlier slides')}${tog('autoBrake', 'Auto-brake', 'Slows down before you bump into things')}
   <h4>⚙️ Car</h4>${sel('trans', 'Transmission', [['auto', 'Automatic'], ['manual', 'Manual (shift buttons)']], 'Manual shows ▲ ▼ gear buttons')}${sel('units', 'Speed units', [['kmh', 'km/h'], ['mph', 'mph']], '')}
   ${sel('cam', 'Default camera', [['chase', 'Chase'], ['far', 'Far chase'], ['pov', 'Driver seat']], '')}${rng('fov', 'Field of view', 50, 90, 1, 'Wider feels faster', (v) => v + '°')}
   <h4>🖥️ HUD & buttons</h4>${sel('hud', 'HUD style', [['minimal', 'Minimal'], ['classic', 'Classic'], ['full', 'Full (gauges + map)']], '')}${rng('size', 'Button size', 0.7, 1.4, 0.05, '', (v) => Math.round(v * 100) + '%')}${rng('opacity', 'Button opacity', 0.3, 1, 0.05, '', (v) => Math.round(v * 100) + '%')}
