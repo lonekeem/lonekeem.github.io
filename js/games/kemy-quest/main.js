@@ -1,9 +1,9 @@
 // Kemy's Bubble Quest - game shell: screens, loop (fixed 60 Hz), saving, leaderboard, share.
-import { parseLevel, newWorld, step, totals, T, BOSSES } from './sim.js?v=2';
-import { createRenderer, VW, VH } from './render.js?v=2';
-import { createAudio } from './audio.js?v=2';
-import { createInput } from './input.js?v=2';
-import { starPath } from './art.js?v=2';
+import { parseLevel, newWorld, step, totals, advance, snapshot, restore, T, BOSSES } from './sim.js?v=3';
+import { createRenderer, VW, VH } from './render.js?v=3';
+import { createAudio } from './audio.js?v=3';
+import { createInput } from './input.js?v=3';
+import { starPath } from './art.js?v=3';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,14 +30,14 @@ export async function boot(root, opts = {}) {
   const prog = load(PKEY, { levels: {} });
   const saveS = () => localStorage.setItem(SKEY, JSON.stringify(settings));
   const saveP = () => localStorage.setItem(PKEY, JSON.stringify(prog));
-  const data = await (await fetch(new URL('../../../assets/kemy-quest/levels.json?v=2', import.meta.url))).json();
+  const data = await (await fetch(new URL('../../../assets/kemy-quest/levels.json?v=3', import.meta.url))).json();
   const LEVELS = data.levels.map(parseLevel);
   root.innerHTML = `
     <div class="kq-stage"><canvas class="kq-canvas" aria-label="Kemy's Bubble Quest game"></canvas></div>
     <div class="kq-hudbtns"><button class="kq-ib" data-a="pause" aria-label="Pause">${'<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>'}</button></div>
     <div class="kq-touch" aria-hidden="true">
-      <div class="kq-pad"><button data-k="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-k="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
-      <div class="kq-acts"><button data-k="run" class="kq-bub" aria-label="Run and bubble"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="9.5" cy="9.5" r="1.6"/></svg><small>RUN</small></button><button data-k="jump" class="kq-jmp" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><small>JUMP</small></button></div>
+      <div class="kq-stick" data-stick><i class="kq-ring"></i><i class="kq-knob"></i><span class="kq-sl">&#9664;</span><span class="kq-sr">&#9654;</span></div>
+      <div class="kq-acts"><button data-k="bub" class="kq-bub" aria-label="Blow a bubble"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="9.5" cy="9.5" r="1.6"/></svg><small>BUBBLE</small></button><button data-k="jump" class="kq-jmp" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><small>JUMP</small></button></div>
     </div>
     <div class="kq-ui" role="dialog" aria-live="polite"></div><div class="kq-toast" role="status"></div>`;
   const canvas = $('.kq-canvas', root), ui = $('.kq-ui', root), touchEl = $('.kq-touch', root);
@@ -77,11 +77,17 @@ export async function boot(root, opts = {}) {
     if (i === 0) return true;
     return done(LEVELS[i - 1].id) || !!(LEGACY[l.id] && done(LEGACY[l.id]));
   }
+  // control hints: touch hints on phones and tablets, keyboard hints only on desktop
+  function hints() {
+    return showTouch()
+      ? '<p class="kq-keys kq-touchkeys"><b>Stick</b> slide to move, to the edge to run · <b>JUMP</b> tap, hold = higher, press and hold again in the air = float on a bubble · <b>BUBBLE</b> blow one, then bounce on it</p>'
+      : '<p class="kq-keys">Move <kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> · Jump <kbd>Space</kbd>/<kbd>Z</kbd> (hold = higher, press and hold again in the air = float) · Bubble <kbd>C</kbd> · Run <kbd>Shift</kbd>/<kbd>X</kbd> · Pause <kbd>Esc</kbd></p>';
+  }
   function renderTitle() {
     setScreen('title', `<div class="kq-title"><h1><span>Kemy's</span> Bubble Quest</h1><p>Hop, swim and blow bubbles across eight glowing worlds.</p>
       <div class="kq-row"><button class="kq-btn big" data-go="map" autofocus>Play</button><button class="kq-btn ghost" data-go="settings">Settings</button></div>
       <p class="kq-small">${G.user ? `Signed in as ${esc(G.user.name)}. Your best times go on the leaderboard.` : `<a href="app.html#/login?next=${encodeURIComponent('kemy-quest.html')}">Sign in</a> to post best times to the leaderboard.`}</p>
-      <p class="kq-keys">Move <kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> · Jump <kbd>Space</kbd>/<kbd>Z</kbd> (hold = higher) · Run &amp; bubble <kbd>X</kbd>/<kbd>Shift</kbd> · Pause <kbd>Esc</kbd></p></div>`);
+      ${hints()}</div>`);
     wire();
   }
   function renderMap() {
@@ -141,19 +147,28 @@ export async function boot(root, opts = {}) {
   }
   function wire() {
     ui.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { audio.unlock(); const g = b.dataset.go; if (g === 'map') renderMap(); else if (g === 'title') renderTitle(); else if (g === 'settings') renderSettings(renderTitle); });
-    ui.querySelectorAll('[data-play]').forEach((b) => b.onclick = () => { audio.unlock(); start(+b.dataset.play); });
+    ui.querySelectorAll('[data-play]').forEach((b) => b.onclick = () => { audio.unlock(); const i = +b.dataset.play, r = getResume(LEVELS[i].id); if (r) askResume(i, r); else start(i); });
     ui.querySelectorAll('[data-lb]').forEach((b) => b.onclick = () => renderLB(+b.dataset.lb, renderMap));
   }
   // -------------------------------------------------- play
-  function start(i, speed = 1) {
-    G.idx = i; G.L = LEVELS[i]; G.w = newWorld(G.L); R.resetCam(G.w, G.L); G.label = `${G.L.id}  ${G.L.name}`; G.labelT = 150; G.saved = null; G.speed = speed; G.acc = 0;
+  const RKEY = 'kq-resume';
+  const getResume = (id) => { try { const r = JSON.parse(localStorage.getItem(RKEY) || 'null'); return r && r.id === id && r.snap ? r : null; } catch { return null; } };
+  const saveResume = () => { try { if (G.w && !G.w.over && !input.script) localStorage.setItem(RKEY, JSON.stringify({ id: G.L.id, snap: snapshot(G.w), at: Date.now() })); } catch { /* storage full or blocked */ } };
+  const clearResume = () => { try { localStorage.removeItem(RKEY); } catch { /* */ } };
+  function askResume(i, r) {
+    const L = LEVELS[i];
+    setScreen('resume', `<div class="kq-panel kq-pause"><h2>Welcome back!</h2><p class="kq-small">${esc(L.id)} ${esc(L.name)}: you reached a checkpoint at ${fmt(r.snap.f * 1000 / 60)} with ${r.snap.st} stars.</p><div class="kq-col"><button class="kq-btn" data-r="go" autofocus>Continue from checkpoint</button><button class="kq-btn ghost" data-r="new">Start over</button><button class="kq-btn ghost" data-r="back">Back</button></div></div>`);
+    ui.querySelector('[data-r=go]').onclick = () => start(i, 1, r.snap); ui.querySelector('[data-r=new]').onclick = () => { clearResume(); start(i); }; ui.querySelector('[data-r=back]').onclick = renderMap;
+  }
+  function start(i, speed = 1, snap = null) {
+    G.idx = i; G.L = LEVELS[i]; G.w = newWorld(G.L); if (snap) restore(G.w, snap); G.jumps = 0; R.resetCam(G.w, G.L); G.label = `${G.L.id}  ${G.L.name}`; G.labelT = 150; G.saved = null; G.speed = speed; G.acc = 0;
     input.clear(); setScreen('play'); audio.music(G.L.music ?? worldOf(G.L)); if (!settings.music) audio.apply();
     if (location.hash !== '#lvl=' + G.L.id) history.replaceState(null, '', '#lvl=' + G.L.id);
   }
   function pause() {
     if (G.screen === 'play') {
       setScreen('pause', `<div class="kq-panel kq-pause"><h2>Paused</h2><div class="kq-col"><button class="kq-btn" data-p="resume" autofocus>Resume</button><button class="kq-btn ghost" data-p="restart">Restart level</button><button class="kq-btn ghost" data-p="settings">Settings</button><button class="kq-btn ghost" data-p="map">World map</button></div></div>`);
-      ui.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const a = b.dataset.p; if (a === 'resume') resume(); if (a === 'restart') start(G.idx); if (a === 'map') { audio.stopMusic(); renderMap(); } if (a === 'settings') renderSettings(() => { G.screen = 'play'; pause(); }); });
+      ui.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const a = b.dataset.p; if (a === 'resume') resume(); if (a === 'restart') { clearResume(); start(G.idx); } if (a === 'map') { audio.stopMusic(); renderMap(); } if (a === 'settings') renderSettings(() => { G.screen = 'play'; pause(); }); });
     } else if (G.screen === 'pause') resume();
   }
   function resume() { setScreen('play'); G.last = performance.now(); input.clear(); }
@@ -168,8 +183,18 @@ export async function boot(root, opts = {}) {
       if (e === 'big') { R.burst(p.x + 6, p.y + 4, '#ffd34d', 14); G.label = 'Big Star!'; G.labelT = 90; }
       if (e === 'stomp' || e === 'pop') R.burst(p.x + 6, p.y + 14, '#ffffff', 6);
       if (e === 'hurt') R.shake = 12;
-      if (e === 'check') { G.label = 'Checkpoint!'; G.labelT = 80; R.burst(p.x + 6, p.y, '#ffb3de', 10); }
-      if (e === 'power') { G.label = 'Bubble power! Press X / RUN'; G.labelT = 150; }
+      if (e === 'check') { G.label = 'Checkpoint!'; G.labelT = 80; R.burst(p.x + 6, p.y, '#ffb3de', 10); saveResume(); }
+      if (e === 'softcheck') { R.bubs(p.x + 6, p.y + 6, 4, 0.7); saveResume(); }
+      if (e === 'respawn') { G.label = 'Back to your checkpoint. You can do it!'; G.labelT = 110; R.bubs(p.x + 6, p.y + 7, 8, 1.4); }
+      if (e === 'jump') { R.dust(p.x + 6, p.y + p.h, 3); G.jumps = (G.jumps || 0) + 1;
+        if (G.jumps === 4) tip('float', showTouch() ? 'Hold JUMP in the air to float!' : 'Hold Space in the air to float!');
+        if (G.jumps === 9) tip('bub', showTouch() ? 'Tap BUBBLE, then jump on it!' : 'Press C for a bubble, then jump on it!'); }
+      if (e === 'land') R.dust(p.x + 6, p.y + p.h, 4);
+      if (e === 'float') R.bubs(p.x + 6, p.y + 8, 6, 0.9);
+      if (e === 'floatpop') R.bubs(p.x + 6, p.y + 8, 8, 1.3);
+      if (e === 'bbounce') { R.bubs(p.x + 6, p.y + p.h, 7, 1.2); if (!settings.rm) R.shake = Math.max(R.shake, 2); }
+      if (e === 'trap') R.bubs(p.x + 6, p.y + 6, 3, 0.6);
+      if (e === 'power') { G.label = 'Bubble power! Faster bubbles, and 4 at once'; G.labelT = 150; }
       if (e === 'boss') { G.label = G.w.boss.name + '!'; G.labelT = 150; }
       if (e === 'bosshit') { const B = G.w.boss; R.shake = 10; R.burst(B.x + B.w / 2, B.y + 4, '#ffd34d', 12); if (B.hp > 0) { G.label = `${BOSS_LABEL[B.k] || 'Boss'}: ${B.hp} more!`; G.labelT = 70; } }
       if (e === 'bossdown') { const B = G.w.boss; R.burst(B.x + B.w / 2, B.y + B.h / 2, '#ffb3de', 16); G.label = `${BOSS_LABEL[B.k] || 'Boss'} calmed down! Gate open`; G.labelT = 160; }
@@ -179,6 +204,7 @@ export async function boot(root, opts = {}) {
       if (e === 'dead') { audio.stopMusic(); setTimeout(died, 900); }
     }
   }
+  const tip = (k, msg) => { if ((prog.tips || {})[k]) return; (prog.tips ||= {})[k] = 1; saveP(); G.label = msg; G.labelT = 200; };
   function died() {
     if (G.w.over !== 'dead') return;
     setScreen('dead', `<div class="kq-panel kq-pause"><h2>Oops!</h2><p>Kemy needs a little rest. Try again?</p><div class="kq-col"><button class="kq-btn" data-d="retry" autofocus>Try again</button><button class="kq-btn ghost" data-d="map">World map</button></div></div>`);
@@ -189,7 +215,7 @@ export async function boot(root, opts = {}) {
     const rec = prog.levels[L.id] || { done: false, best: 0, stars: 0, big: [false, false, false] };
     const newBest = !rec.best || ms < rec.best;
     rec.done = true; rec.best = newBest ? ms : rec.best; rec.stars = Math.max(rec.stars || 0, w.stars); rec.big = [0, 1, 2].map((k) => !!(rec.big[k] || w.big[k]));
-    prog.levels[L.id] = rec; saveP();
+    prog.levels[L.id] = rec; saveP(); clearResume();
     const nBig = w.big.filter(Boolean).length; const next = G.idx + 1 < LEVELS.length && unlocked(G.idx + 1) && !(L.id === '8-5' && LEVELS[G.idx + 1].need);
     const opened = LEVELS.filter((l) => l.need && l.need > bigBefore && l.need <= totalBig()); if (opened.length) setTimeout(() => toast(`Secret level ${opened.map((l) => l.id + ' ' + l.name).join(', ')} unlocked!`), 600);
     const finale = L.id === '8-5';
@@ -221,27 +247,25 @@ export async function boot(root, opts = {}) {
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(100, now - (G.last || now)); G.last = now; G.t++;
-    if (G.screen === 'title' || (G.screen === 'map' || G.screen === 'settings' || G.screen === 'lb') && !G.w) { R.drawTitle(G.t, G.screen === 'map' ? G.mapTheme : 'pond'); return; }
+    if (G.screen === 'title' || G.screen === 'resume' || (G.screen === 'map' || G.screen === 'settings' || G.screen === 'lb') && !G.w) { R.drawTitle(G.t, G.screen === 'map' || G.screen === 'resume' ? G.mapTheme : 'pond'); return; }
     if (!G.w) return;
     if (G.screen === 'play') {
-      G.acc += dt * G.speed; let n = 0; const cap = 5 * G.speed;
-      while (G.acc >= 1000 / 60 && n < cap) {
-        G.acc -= 1000 / 60; n++;
+      const adv = advance(G.acc, dt, G.speed); G.acc = adv.acc; // fixed 60 Hz steps whatever the screen's refresh rate
+      for (let n = 0; n < adv.n; n++) {
         step(G.w, G.L, input.read()); onEvents(G.w.events); R.update(G.w, G.L); if (G.labelT > 0) G.labelT--;
         if (G.w.over === 'clear' && G.w.clearT === 100) { cleared(); break; }
       }
-      if (n === cap) G.acc = 0;
     }
     if (G.screen === 'map' || G.screen === 'title') { R.drawTitle(G.t, G.screen === 'map' ? G.mapTheme : 'pond'); return; }
     R.draw(G.w, G.L, G.t, { label: G.labelT > 0 ? G.label : '', labelT: G.labelT });
   }
   layout(); renderTitle(); requestAnimationFrame(frame);
-  const m = /lvl=([\w-]+)/.exec(location.hash); if (m) { const i = LEVELS.findIndex((l) => l.id === m[1]); if (i >= 0 && unlocked(i)) start(i); }
+  const m = /lvl=([\w-]+)/.exec(location.hash); if (m) { const i = LEVELS.findIndex((l) => l.id === m[1]); if (i >= 0 && unlocked(i)) { const r = getResume(LEVELS[i].id); if (r) askResume(i, r); else start(i); } }
   // test / automation hook (read-only state + scripted replays)
   const api = {
-    get screen() { return G.screen; }, get world() { return G.w; }, get page() { return G.page; }, levels: LEVELS.map((l) => l.id), start, pause, renderMap, unlocked,
+    get screen() { return G.screen; }, get world() { return G.w; }, get level() { return G.L; }, get page() { return G.page; }, levels: LEVELS.map((l) => l.id), start, pause, renderMap, unlocked,
     async replay(i, speed = 1) {
-      const sol = (await (await fetch(new URL('../../../assets/kemy-quest/solutions.json?v=2', import.meta.url))).json())[LEVELS[i].id];
+      const sol = (await (await fetch(new URL('../../../assets/kemy-quest/solutions.json?v=3', import.meta.url))).json())[LEVELS[i].id];
       const path = [...sol.path].map((ch) => parseInt(ch, 36)); let f = 0;
       start(i, speed); input.script = () => { const k = Math.floor(f / sol.macro); const a = sol.acts[path[k]] || [0, 0, 0]; const r = { left: a[0] < 0, right: a[0] > 0, jump: (f % sol.macro) < a[1], run: !!a[2], up: false, down: false }; f++; return r; };
       return new Promise((res) => { const iv = setInterval(() => { if (G.w.over) { clearInterval(iv); input.script = null; res({ over: G.w.over, frames: G.w.frame, stars: G.w.stars }); } }, 50); });

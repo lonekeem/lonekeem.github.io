@@ -1,18 +1,20 @@
 // Kemy's Bubble Quest - renderer (canvas 2D, vector art, crisp at any DPR)
-import { T, tileAt, solidC, CR_T, lavaY, windOn, geyserH } from './sim.js?v=2';
-import { drawKemy, drawStar, drawHeart, drawBubble, drawEnemy, drawCheck, drawGoal, drawPower, drawSwitch, drawGeyser, drawIcicle, drawPopper, drawShot, drawBoss, THEMES, starPath } from './art.js?v=2';
+import { T, tileAt, solidC, CR_T, lavaY, windOn, geyserH } from './sim.js?v=3';
+import { drawKemy, drawStar, drawHeart, drawBubble, drawEnemy, drawCheck, drawGoal, drawPower, drawSwitch, drawGeyser, drawIcicle, drawPopper, drawShot, drawBoss, THEMES, starPath } from './art.js?v=3';
 export const VW = 400, VH = 225;
 const TAU = Math.PI * 2;
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d');
-  const R = { scale: 1, ox: 0, oy: 0, dpr: 1, cam: { x: 0, y: 0, look: 0 }, parts: [], shake: 0, opts: { rm: false, hc: false } };
+  const R = { pad: 0, visW: VW, zoom: 1, scale: 1, ox: 0, oy: 0, dpr: 1, cam: { x: 0, y: 0, look: 0 }, parts: [], shake: 0, opts: { rm: false, hc: false } };
   R.resize = (cssW, cssH) => {
     R.dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(cssW * R.dpr); canvas.height = Math.round(cssH * R.dpr);
     canvas.style.width = cssW + 'px'; canvas.style.height = cssH + 'px';
-    R.scale = Math.min(cssW / VW, cssH / VH); R.ox = (cssW - VW * R.scale) / 2; R.oy = (cssH - VH * R.scale) / 2; R.cssW = cssW; R.cssH = cssH;
+    R.zoom = cssH > cssW * 1.1 ? 0.72 : 1; /* portrait phones: crop the sides a little so Kemy and the enemies are bigger */ R.scale = Math.min(cssW / (VW * R.zoom), cssH / VH); R.visW = Math.min(VW, cssW / R.scale); R.pad = (VW - R.visW) / 2; R.ox = (cssW - VW * R.scale) / 2; R.oy = (cssH - VH * R.scale) / 2; R.cssW = cssW; R.cssH = cssH;
   };
-  R.resetCam = (w, L) => { R.cam.x = Math.max(0, Math.min(L.w * T - VW, w.p.x - VW * 0.35)); R.cam.y = Math.max(0, Math.min(L.h * T - VH, w.p.y - VH * 0.55)); R.cam.look = 0; R.parts = []; };
+  R.resetCam = (w, L) => { R.cam.x = Math.max(-R.pad, Math.min(L.w * T - VW + R.pad, w.p.x - VW * 0.35)); R.cam.y = Math.max(0, Math.min(L.h * T - VH, w.p.y - VH * 0.55)); R.cam.look = 0; R.parts = []; };
+  R.dust = (x, y, n = 4) => { if (R.opts.rm) n = Math.min(n, 2); for (let i = 0; i < n; i++) R.parts.push({ x: x + (i - (n - 1) / 2) * 3, y, vx: (i - (n - 1) / 2) * 0.35, vy: -0.25 - Math.random() * 0.15, life: 18, col: 'rgba(255,255,255,.9)', k: 'd' }); };
+  R.bubs = (x, y, n = 6, sp = 1.2) => { if (R.opts.rm) n = Math.min(n, 3); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + 0.4; R.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.3, life: 30, col: '#d9c2ff', k: 'o' }); } };
   R.burst = (x, y, col, n = 8) => { if (R.opts.rm) n = Math.min(n, 3); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; R.parts.push({ x, y, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.4 - 0.5, life: 30, col }); } };
   R.update = (w, L) => {
     const p = w.p; const target = p.face * 44 + p.vx * 10;
@@ -20,8 +22,9 @@ export function createRenderer(canvas) {
     let tx = p.x + p.w / 2 - VW / 2 + R.cam.look; let ty = p.y - VH * 0.55;
     const B = w.boss; if (B && B.act && B.hp > 0) { tx = Math.max(B.ax0 - 8, Math.min(B.ax1 + 8 - VW, tx)); } // keep the arena in view
     R.cam.x += (tx - R.cam.x) * 0.12; R.cam.y += (ty - R.cam.y) * (p.ground || p.water ? 0.08 : 0.04);
-    R.cam.x = Math.max(0, Math.min(L.w * T - VW, R.cam.x)); R.cam.y = Math.max(0, Math.min(L.h * T - VH, R.cam.y));
-    for (const q of R.parts) { q.x += q.vx; q.y += q.vy; q.vy += 0.05; q.life--; }
+    R.cam.x = Math.max(-R.pad, Math.min(L.w * T - VW + R.pad, R.cam.x)); R.cam.y = Math.max(0, Math.min(L.h * T - VH, R.cam.y));
+    if (!R.opts.rm) { const p = w.p; if ((p.water && w.frame % 11 === 0) || (p.floating && w.frame % 6 === 0)) R.parts.push({ x: p.x + 6 + (w.frame % 5) - 2, y: p.y + (p.floating ? 12 : 3), vx: 0, vy: -0.4, life: 26, col: '#d9c2ff', k: 'o' }); }
+    for (const q of R.parts) { q.x += q.vx; q.y += q.vy; q.vy += q.k === 'o' ? -0.01 : q.k === 'd' ? 0 : 0.05; q.life--; }
     R.parts = R.parts.filter((q) => q.life > 0); if (R.shake > 0) R.shake--;
   };
   // ---------------------------------------------------------------- backgrounds (one style per world)
@@ -176,7 +179,7 @@ export function createRenderer(canvas) {
     }
   }
   function lavaTide(L, w, t) {
-    if (!L.lava) return; const ly = lavaY(L, w.frame); if (ly > R.cam.y + VH + 4) return; const hc = R.opts.hc, rm = R.opts.rm;
+    if (!L.lava) return; const ly = lavaY(L, w.lf); if (ly > R.cam.y + VH + 4) return; const hc = R.opts.hc, rm = R.opts.rm;
     const g = c.createLinearGradient(0, ly, 0, ly + 60); g.addColorStop(0, hc ? '#ff3a00' : '#ff7a2a'); g.addColorStop(1, hc ? '#ff3a00' : '#c8202a');
     c.fillStyle = g; c.beginPath(); c.moveTo(R.cam.x - 4, R.cam.y + VH + 4);
     for (let x = R.cam.x - 4; x <= R.cam.x + VW + 8; x += 8) c.lineTo(x, ly + (rm ? 0 : Math.sin(x * 0.08 + t * 0.07) * 1.6));
@@ -228,33 +231,37 @@ export function createRenderer(canvas) {
     for (const e of w.ens) { if (!e.alive || !vis(e)) continue; drawEnemy(c, e, t, R.opts.hc); if (e.trap) drawBubble(c, e.x + e.w / 2, e.y + e.h / 2, 11, t); }
     if (w.boss) drawBoss(c, w.boss, t, R.opts.hc);
     for (const s of w.shots) drawShot(c, s, t, R.opts.hc);
-    for (const b of w.bubbles) drawBubble(c, b.x + 5, b.y + 5, 5, t);
+    for (const b of w.bubbles) drawBubble(c, b.x + b.w / 2, b.y + b.h / 2, b.w / 2 * (1 + (b.sq || 0) * 0.025) * (b.life > 100 ? 1 - (b.life - 100) / 40 : 1), t);
     const p = w.p;
-    const mode = w.over === 'clear' ? 'happy' : p.water ? 'swim' : !p.ground ? (p.vy < 0 ? 'jump' : 'fall') : Math.abs(p.vx) > 0.2 ? 'run' : 'idle';
+    const mode = w.over === 'clear' ? 'happy' : p.water || p.floating ? 'swim' : !p.ground ? (p.vy < 0 ? 'jump' : 'fall') : Math.abs(p.vx) > 0.2 ? 'run' : 'idle';
     if (!(p.inv > 0 && Math.floor(p.inv / 4) % 2 === 0) || w.over) drawKemy(c, p.x + p.w / 2, p.y + p.h + 1, { face: p.face, t: mode === 'run' ? p.anim * 4 : t, mode, sq: R.opts.rm ? 1 : p.sq, blink: p.hurtT > 0 });
+    if (p.floating) { const k2 = p.fl / 75; c.globalAlpha = 0.55 + 0.25 * k2; drawBubble(c, p.x + p.w / 2, p.y + p.h / 2 + 1, 9 + 5 * k2 + Math.sin(t * 0.3) * 0.6, t); c.globalAlpha = 1; }
     if (p.power) { c.globalAlpha = 0.6; drawBubble(c, p.x + p.w / 2 + p.face * 9, p.y - 4 + Math.sin(t * 0.1), 2.2); c.globalAlpha = 1; }
     water(L, th, t);
     lavaTide(L, w, t);
-    for (const q of R.parts) { c.globalAlpha = q.life / 30; c.fillStyle = q.col; starPath(c, q.x, q.y, 2, 0.9); c.fill(); }
+    for (const q of R.parts) { c.globalAlpha = Math.min(1, q.life / 30);
+      if (q.k === 'o') { c.strokeStyle = q.col; c.lineWidth = 0.8; c.beginPath(); c.arc(q.x, q.y, 1.6 + (30 - q.life) * 0.04, 0, TAU); c.stroke(); }
+      else if (q.k === 'd') { c.fillStyle = q.col; c.beginPath(); c.arc(q.x, q.y, 1.3 + (18 - q.life) * 0.07, 0, TAU); c.fill(); }
+      else { c.fillStyle = q.col; starPath(c, q.x, q.y, 2, 0.9); c.fill(); } }
     c.globalAlpha = 1; c.restore();
     hud(w, L, t, extra);
     c.restore();
   };
   function hud(w, L, t, extra) {
-    c.save(); c.font = 'bold 11px system-ui, sans-serif'; c.textBaseline = 'middle';
-    for (let i = 0; i < 3; i++) drawHeart(c, 14 + i * 15, 13, 5.5, i < w.p.hearts ? '#ff6fae' : 'rgba(255,255,255,.25)', i < w.p.hearts ? '#7d2a6a' : 'rgba(40,20,70,.5)');
-    drawStar(c, 66, 13, 5, R.scale * R.dpr);
+    c.save(); c.translate(R.pad, 0); const VWh = R.visW; c.font = 'bold 11px system-ui, sans-serif'; c.textBaseline = 'middle';
+    const hm = w.p.max || 3, hs = hm > 3 ? 13 : 15; for (let i = 0; i < hm; i++) drawHeart(c, 14 + i * hs, 13, hm > 3 ? 5 : 5.5, i < w.p.hearts ? '#ff6fae' : 'rgba(255,255,255,.25)', i < w.p.hearts ? '#7d2a6a' : 'rgba(40,20,70,.5)');
+    const sx0 = hm > 3 ? (hm - 3) * 13 : 0; drawStar(c, 66 + sx0, 13, 5, R.scale * R.dpr);
     const pill = (x, wd, y = 5) => { c.fillStyle = 'rgba(30,14,64,.55)'; c.beginPath(); c.roundRect(x, y, wd, 16, 8); c.fill(); };
-    pill(74, 34); c.fillStyle = '#fff'; c.fillText(String(w.stars).padStart(2, '0'), 80, 13.5);
-    for (let i = 0; i < 3; i++) { starPath(c, 120 + i * 13, 13, 5.2); c.fillStyle = w.big[i] ? '#ffd34d' : 'rgba(255,255,255,.18)'; c.fill(); c.strokeStyle = w.big[i] ? '#7a3fd0' : 'rgba(255,255,255,.4)'; c.lineWidth = 1; c.stroke(); }
+    pill(74 + sx0, 34); c.fillStyle = '#fff'; c.fillText(String(w.stars).padStart(2, '0'), 80 + sx0, 13.5);
+    for (let i = 0; i < 3; i++) { starPath(c, 120 + sx0 + i * 13, 13, 5.2); c.fillStyle = w.big[i] ? '#ffd34d' : 'rgba(255,255,255,.18)'; c.fill(); c.strokeStyle = w.big[i] ? '#7a3fd0' : 'rgba(255,255,255,.4)'; c.lineWidth = 1; c.stroke(); }
     const s = w.frame / 60; const txt = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.floor((s % 1) * 10)}`;
-    pill(VW - 106, 54); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(txt, VW - 98, 13.5);
+    pill(VWh - 106, 54); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(txt, VWh - 98, 13.5);
     const B = w.boss;
     if (B && B.act && B.hp > 0) { // boss name + health pips
-      c.textAlign = 'center'; c.font = 'bold 9px system-ui, sans-serif'; const bw = 170; pill(VW / 2 - bw / 2, bw, 205); c.fillStyle = '#ffd34d'; c.fillText(B.name, VW / 2, 210);
-      for (let i = 0; i < B.max; i++) { c.fillStyle = i < B.hp ? '#ff6fae' : 'rgba(255,255,255,.2)'; c.beginPath(); c.roundRect(VW / 2 - B.max * 9 + i * 18 + 2, 214.5, 14, 4, 2); c.fill(); }
+      c.textAlign = 'center'; c.font = 'bold 9px system-ui, sans-serif'; const bw = 170; pill(VWh / 2 - bw / 2, bw, 205); c.fillStyle = '#ffd34d'; c.fillText(B.name, VWh / 2, 210);
+      for (let i = 0; i < B.max; i++) { c.fillStyle = i < B.hp ? '#ff6fae' : 'rgba(255,255,255,.2)'; c.beginPath(); c.roundRect(VWh / 2 - B.max * 9 + i * 18 + 2, 214.5, 14, 4, 2); c.fill(); }
     }
-    if (extra.label) { c.textAlign = 'center'; c.font = 'bold 14px system-ui, sans-serif'; c.globalAlpha = Math.min(1, extra.labelT / 30); const lw = Math.max(180, c.measureText(extra.label).width + 30); c.fillStyle = 'rgba(30,14,64,.6)'; c.beginPath(); c.roundRect(VW / 2 - lw / 2, 34, lw, 26, 13); c.fill(); c.fillStyle = '#fff'; c.fillText(extra.label, VW / 2, 47.5); }
+    if (extra.label) { c.textAlign = 'center'; c.font = 'bold 14px system-ui, sans-serif'; c.globalAlpha = Math.min(1, extra.labelT / 30); const lw = Math.max(180, c.measureText(extra.label).width + 30); c.fillStyle = 'rgba(30,14,64,.6)'; c.beginPath(); c.roundRect(VWh / 2 - lw / 2, 34, lw, 26, 13); c.fill(); c.fillStyle = '#fff'; c.fillText(extra.label, VWh / 2, 47.5); }
     c.restore();
   }
   // title backdrop: pond scene with Kemy waving
