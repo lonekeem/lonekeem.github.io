@@ -14,7 +14,7 @@ const CSS = `.ge-cards{position:fixed;top:calc(64px + env(safe-area-inset-top));
 .ge-card{width:96px;border-radius:16px;background:rgba(27,18,51,.86);box-shadow:0 4px 16px rgba(0,0,0,.35);text-align:center;color:#fff;font:700 11px Inter,system-ui,sans-serif;padding:2px 2px 5px;animation:geIn .2s ease-out}
 .ge-card small{display:block;color:#ffd34d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ge-card b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @keyframes geIn{from{transform:translateX(30px);opacity:0}}
-.ge-btn{position:fixed;left:10px;bottom:calc(148px + env(safe-area-inset-bottom));z-index:60;width:50px;height:50px;border-radius:50%;border:0;background:rgba(43,29,85,.9);color:#fff;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+.ge-btn{position:fixed;left:10px;bottom:calc(var(--bottom-h,64px) + 66px + var(--gm-lift,0px) + env(safe-area-inset-bottom));z-index:60;width:50px;height:50px;border-radius:50%;border:0;background:rgba(43,29,85,.9);color:#fff;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}
 .g-emotes .ge-in{font-size:18px}`;
 function css() { if (document.getElementById('ge-css')) return; const s = document.createElement('style'); s.id = 'ge-css'; s.textContent = CSS; document.head.appendChild(s); }
 const palCache = new Map();
