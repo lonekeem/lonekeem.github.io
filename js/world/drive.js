@@ -183,7 +183,7 @@ export function attachDrive(api, world) { const W_EXTRA = {};
   function sitPose(obj, dt) { const m = obj.userData.m; const J = m.userData.J; obj.userData.st = (obj.userData.st || 0) + dt * 60; api.posePal3D(m, { mode: 'idle', t: obj.userData.st, dt60: dt * 60, still: true });
     for (const n of ['Left', 'Right']) { if (J[n + 'UpperLeg']) J[n + 'UpperLeg'].rotation.x = -1.45; if (J[n + 'LowerLeg']) J[n + 'LowerLeg'].rotation.x = 1.35; if (J[n + 'UpperArm']) J[n + 'UpperArm'].rotation.x = -0.9; } }
   // ---------------------------------------------------------------- per frame
-  const camP = new THREE.Vector3(), camL = new THREE.Vector3(), camWant = new THREE.Vector3(); let camInit = false;
+  const camP = new THREE.Vector3(), camL = new THREE.Vector3(), camWant = new THREE.Vector3(); let camInit = false, camCh = null;
   // 🪞 first-person cockpit: rear-view mirror (small render target, refreshed every 3rd frame), head bob + lean into turns, FOV widens with speed
   const CK2 = { t: 0, lean: 0, yaw0: null, n: 0, fov: 72 }; let mirror = null; const rearCam = new THREE.PerspectiveCamera(55, 3.2, 0.3, 260); const fwdV = new THREE.Vector3(), upV = new THREE.Vector3(0, 1, 0);
   function mirrorOn() { if (mirror || LOW || !api.R) return mirror; const rt = new THREE.WebGLRenderTarget(256, 80); rt.texture.colorSpace = THREE.SRGBColorSpace; rt.texture.wrapS = THREE.RepeatWrapping; rt.texture.repeat.x = -1; rt.texture.offset.x = 1;
@@ -206,10 +206,10 @@ export function attachDrive(api, world) { const W_EXTRA = {};
     if (my.state === 'drive' || my.state === 'enter' || my.state === 'exit') { const mv = api.tc.move; const drive = my.state === 'drive';
       const jy = drive && !window.__kdTest ? -mv.y : 0, jx = drive && !window.__kdTest ? mv.x : 0; const T = window.__kdTest || {};
       const pad = (window.__kemyInput && window.__kemyInput.sample()) || {};
-      const g = getCfg(); const hi = drive ? H.input(dt, my) : { steer: 0, thr: 0, brk: 0, hand: 0, shift: 0 }; my.V.manual = g.trans === 'manual'; my.V.tc = g.tc; my.V.abs = g.abs; my.V.drift = g.drift; if (hi.shift) my.V.wantShift = hi.shift;
+      const g = getCfg(); const hi = drive ? H.input(dt, my) : { steer: 0, thr: 0, brk: 0, hand: 0, shift: 0 }; my.V.manual = g.trans === 'manual'; my.V.arcade = g.arcade !== false; my.V.tc = g.tc; my.V.abs = g.abs; my.V.drift = g.drift; if (hi.shift) my.V.wantShift = hi.shift;
       inp.thr = drive ? clamp(Math.max(held.gas, hi.thr, jy > 0.25 ? jy : 0, pad.gas || 0, T.thr || 0), 0, 1) : 0; inp.brk = drive ? clamp(Math.max(held.brake, hi.brk, jy < -0.25 ? -jy : 0, pad.brake || 0, T.brk || 0), 0, 1) : (my.V.speed() > 0.1 ? 1 : 0);
       inp.steer = drive ? clamp(-hi.steer - (jx || 0) - (T.steer || 0), -1, 1) : 0; if (drive && (hi.hand || pad.hand)) inp.hand = 1; else if (drive && !keyHand) inp.hand = 0;
-      if (drive && g.assist && !g.drift && Math.abs(inp.steer) < 0.05 && my.V.speed() > 3) inp.steer = clamp(-my.V.r * 0.35, -0.3, 0.3);
+      if (drive && g.assist && !g.drift && !my.V.arcade && Math.abs(inp.steer) < 0.05 && my.V.speed() > 3) inp.steer = clamp(-my.V.r * 0.35, -0.3, 0.3);
       if (drive && g.autoBrake && my.V.vf > 2) { const look = 2 + my.V.vf * 0.5, ax = my.V.x + Math.sin(my.V.yaw) * look, az = my.V.z + Math.cos(my.V.yaw) * look; const [bx, bz] = api.collide(ax, az, ground(ax, az)); if (Math.abs(bx - ax) + Math.abs(bz - az) > 1e-3) { inp.brk = Math.max(inp.brk, 0.85); inp.thr = 0; } }
       const rs = my.V.update(dt, inp, (V) => { // collisions (world colliders), soft: slide + lose speed
         const s = Math.sin(V.yaw), co = Math.cos(V.yaw); let px = 0, pz = 0; for (const f of [c.L * 0.38, 0, -c.L * 0.38]) { const x = V.x + s * f, z = V.z + co * f; const [nx, nz] = api.collide(x, z, ground(x, z)); if (Math.abs(nx - x) + Math.abs(nz - z) > 1e-4) { V.x += (nx - x); V.z += (nz - z); px += nx - x; pz += nz - z; } }
@@ -228,10 +228,12 @@ export function attachDrive(api, world) { const W_EXTRA = {};
       FX.update(dt, my.m, my.V, rs, (api.nightU && api.nightU.value) || 0, roadD(rs.x, rs.z) > 1.5, inp.brk > 0.6);
       H.blur.style.opacity = !LOW && (Q.tier === 'high' || Q.tier === 'ultra' || api.ULTRA) && drive ? clamp((Math.abs(my.V.vf) - 16) / 18, 0, 0.85) : 0;
       // camera
-      if (drive || my.state === 'exit') { const fx = Math.sin(rs.yaw), fz = Math.cos(rs.yaw);
+      if (drive || my.state === 'exit') { let fx = Math.sin(rs.yaw), fz = Math.cos(rs.yaw);
+        if (getCfg().arcade !== false && camMode !== 'pov') { // 🎮 ATQ-style chase: the camera swings round behind the car a beat late, so turns feel weighty
+          if (!camInit || camCh == null) camCh = rs.yaw; else { let dy = rs.yaw - camCh; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); camCh += dy * Math.min(1, dt * 3); } fx = Math.sin(camCh); fz = Math.cos(camCh); } else camCh = null;
         window.__kd && (window.__kd.camMode = camMode); if (camMode === 'pov') { cockpitCam(dt, rs, fx, fz); const chs = my.m.userData.chassis; if (CKP.car !== chs) CKP.mount(chs, c, my.m.userData.seat, my.color || c.color); CKP.update(dt, my.V.steer || 0, kmh, my.V.rpm, my.V.gear, my.fuel ?? 1, !!my.V.rev); }
-        else { mirrorOff(); CKP.unmount(); me.visible = true; const dist = camSet.dist * (camMode === 'far' ? 1.9 : 1) + Math.abs(my.V.vf) * 0.04, h = camSet.h * (camMode === 'far' ? 1.6 : 1); const want = camWant.set(rs.x - fx * dist, rs.y + h, rs.z - fz * dist); want.y = Math.max(want.y, ground(want.x, want.z) + 0.6);
-          if (!camInit) { camP.copy(want); camInit = true; } else camP.lerp(want, Math.min(1, dt * 5)); camL.set(rs.x + fx * 2, rs.y + 1.0, rs.z + fz * 2); cam.position.copy(camP); if (getCfg().shake && Math.abs(my.V.vf) > 14) { const k = Math.min(1, (Math.abs(my.V.vf) - 14) / 20) * 0.035, t = nowMs / 1000; camP.x += Math.sin(t * 37) * k; camP.y += Math.sin(t * 43 + 1) * k; } cam.position.copy(camP); cam.lookAt(camL); const fv = getCfg().fov + Math.min(8, Math.abs(my.V.vf) * 0.2); if (Math.abs(cam.fov - fv) > 0.3) { cam.fov = fv; cam.updateProjectionMatrix(); } } } }
+        else { mirrorOff(); CKP.unmount(); me.visible = true; const dist = camSet.dist * (camMode === 'far' ? 1.9 : 1) + Math.abs(my.V.vf) * (getCfg().arcade !== false ? Math.min(0.12, 3.5 / Math.max(1, Math.abs(my.V.vf))) : 0.04), h = camSet.h * (camMode === 'far' ? 1.6 : 1); const want = camWant.set(rs.x - fx * dist, rs.y + h, rs.z - fz * dist); want.y = Math.max(want.y, ground(want.x, want.z) + 0.6);
+          if (!camInit) { camP.copy(want); camInit = true; } else camP.lerp(want, Math.min(1, dt * (getCfg().arcade !== false ? 4 : 5))); camL.set(rs.x + fx * (camCh == null ? 2 : 3), rs.y + 1.0, rs.z + fz * (camCh == null ? 2 : 3)); cam.position.copy(camP); if (getCfg().shake && Math.abs(my.V.vf) > 14) { const k = Math.min(1, (Math.abs(my.V.vf) - 14) / 20) * 0.035, t = nowMs / 1000; camP.x += Math.sin(t * 37) * k; camP.y += Math.sin(t * 43 + 1) * k; } cam.position.copy(camP); cam.lookAt(camL); const fv = getCfg().fov + Math.min(8, Math.abs(my.V.vf) * 0.2); if (Math.abs(cam.fov - fv) > 0.3) { cam.fov = fv; cam.updateProjectionMatrix(); } } } }
     else { poseCar(my.m, my.rs, 0, my.V.spin); setDoors(my.m, my.door); FX.update(dt, null); H.blur.style.opacity = 0; }
     publishSync();
     window.__kd = Object.assign(window.__kd || {}, { state: my.state, kmh: Math.round(Math.abs(my.V.vf) * 3.6), gear: my.V.gear, rpm: Math.round(my.V.rpm), x: my.V.x, z: my.V.z, yaw: my.V.yaw, pitch: my.rs.pitch, roll: my.rs.roll, heave: my.rs.heave, cam: camMode, remote: remote.size }); }
