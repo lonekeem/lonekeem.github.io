@@ -2,7 +2,7 @@
 // still does caching, the share target, and notifications. Written by Lone Keem.
 self.__kemyShell = true;
 try { importScripts('./firebase-messaging-sw.js'); } catch (e) { /* push is optional; cache and share-target still work */ }
-const CACHE = 'lks-v297';
+const CACHE = 'lks-v298';
 // Small app shell only (other files are cached as they are used); a big precache on every version bump
 // slowed phones down on first open after each update.
 const CORE = [
@@ -45,7 +45,8 @@ self.addEventListener('fetch', e => {
   // Network first, cache fallback for offline.
   // Network first with a time limit: on a slow or stalled phone connection fall back to the cached copy
   // after 3.5s (the network copy still refreshes the cache in the background) so the app never hangs.
-  const net = fetch(req, { cache: 'no-cache' }).then(res => {
+  // One quick retry on a network error: a single dropped request must not fail a whole screen's module graph.
+  const net = fetch(req.clone(), { cache: 'no-cache' }).catch(() => new Promise(r => setTimeout(r, 400)).then(() => fetch(req.clone(), { cache: 'reload' }))).then(res => {
     if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
     return res;
   });
