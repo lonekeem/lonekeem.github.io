@@ -24,7 +24,7 @@ export function createGames(ctx) {
   const joinCodes = (root, needAuth) => wireCodeForms(root, { db, getDoc: (r) => net.fs.getDoc(r), doc: (...a) => net.fs.doc(...a), uid: () => (S.user ? S.user.uid : ''), toast, needAuth: needAuth ? () => requireAuth() : null });
   bindProfiles(ctx.getProfile);
   if (!document.getElementById('games-css')) {
-    const l = document.createElement('link'); l.id = 'games-css'; l.rel = 'stylesheet'; l.href = 'css/games.css?v=11'; document.head.appendChild(l);
+    const l = document.createElement('link'); l.id = 'games-css'; l.rel = 'stylesheet'; l.href = 'css/games.css?v=12'; document.head.appendChild(l);
   }
   const net = createNet({ db, S });
   const signedIn = () => !!(S.user && S.profile);
@@ -47,7 +47,7 @@ export function createGames(ctx) {
   }
   function shell(title, body, back = '#/games') {
     main.innerHTML = `<section class="gm-wrap">
-      <nav class="g-top-pick" aria-label="Where to play" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px"><a class="g-qbtn" href="#/park" style="flex-direction:column;padding:12px 6px;font-weight:700">🌳<span>Pal Park</span></a><a class="g-qbtn" href="#/arcade" style="flex-direction:column;padding:12px 6px;font-weight:700">🕹️<span>Arcade</span></a><a class="g-qbtn" href="#/games?all=1" data-jump-all style="flex-direction:column;padding:12px 6px;font-weight:700">🎲<span>All games</span></a></nav>
+      <nav class="g-top-pick" aria-label="Where to play" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px"><a class="g-qbtn" href="#/park"><span aria-hidden="true">🌳</span>Pal Park</a><a class="g-qbtn" href="#/arcade"><span aria-hidden="true">🕹️</span>Arcade</a><a class="g-qbtn" href="#/games?all=1" data-jump-all><span aria-hidden="true">🎲</span>All games</a></nav>
       <div class="gm-bar"><a class="g-icon" href="${back}" aria-label="Back">←</a><h1>${title}</h1><div class="g-tools"><span class="k-link-slot"></span>${muteBtn()}${gearBtn()}</div></div>${body}</section>`;
     wireMute(main);
     main.querySelector('[data-jump-all]')?.addEventListener('click', (e) => { const target = document.getElementById('g-all'); if (!target) return; e.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); });

@@ -82,7 +82,9 @@
 .g-pl[data-side="1"] { flex-direction: row-reverse; text-align: right; }
 .g-pl[data-side="1"] .gp { flex-direction: row-reverse; }
 .g-vs { color: var(--muted); font-size: .78rem; font-weight: 700; }
-.gp { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gp { display: flex; align-items: center; gap: 6px; min-width: 0; position: relative; }
+.g-pl .gp > .kf-plus { position: absolute; margin: 0; top: -2px; left: 16px; width: 20px; height: 20px; min-width: 20px; }
+.g-pl[data-side="1"] .gp > .kf-plus { left: auto; right: 16px; }
 .gp-n { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
 .gp-bot svg { width: 18px; height: 18px; stroke: #e6d6ff; } .gp-bot svg .kf, .gp-bot svg .ks { fill: #ffc83d; stroke: none; }
 .gp.host .gp-n::after { content: " · host"; color: var(--muted); font-weight: 400; }

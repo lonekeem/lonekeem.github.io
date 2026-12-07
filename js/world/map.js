@@ -27,6 +27,7 @@ export function maneuvers(pts) { const out = []; let acc = 0; for (let i = 1; i 
 export function attachMap(api, W) { const { THREE, scene, P, view } = api; const host = W.hud || view; const say = (t) => (W.say ? W.say(t) : null);
   const Gr = buildGraph(ALL_ROADS()); W.roadGraph = Gr; const LANDMARKS = () => (W.landmarks ? W.landmarks() : []);
   const css = document.createElement('style'); css.textContent = `.km-ov{position:absolute;inset:0;z-index:40;background:#eef5e6;pointer-events:auto;display:flex;flex-direction:column;touch-action:none;font:600 13px Inter,system-ui,sans-serif;color:#111}.km-ov[hidden],.kn-hint[hidden],.km-info[hidden]{display:none}
+body.km-open .p3-view{z-index:100000}body.km-open .ks-hud{z-index:20}body.km-open #ks-tags{visibility:hidden}
 .km-top{display:flex;align-items:center;gap:8px;padding:calc(max(6px,env(safe-area-inset-top)) + 2px) 10px 6px;background:#fff;color:#111;box-shadow:0 1px 6px rgba(0,0,0,.12)}.km-top b{flex:1;font:800 16px Inter,system-ui,sans-serif;color:#111}
 .km-ov button{border:0;border-radius:999px;background:#ede9fe;color:#111;font:700 12px Inter,system-ui,sans-serif;padding:7px 11px;min-height:32px;white-space:nowrap}.km-ov button.p{background:#6d28d9;color:#fff}.km-ov button.x{background:#e5e7eb;color:#111}
 .km-c{flex:1;position:relative;overflow:hidden}.km-c canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
@@ -52,7 +53,10 @@ export function attachMap(api, W) { const { THREE, scene, P, view } = api; const
     for (const B of BRIDGES) { const [a, b] = S(B.a[0], B.a[1]), [c, d] = S(B.b[0], B.b[1]); cx.lineCap = 'butt'; cx.strokeStyle = '#92400e'; cx.lineWidth = Math.max(6, B.w * V.s + 4); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c, d); cx.stroke(); cx.strokeStyle = '#fde68a'; cx.lineWidth = Math.max(3, B.w * V.s); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c, d); cx.stroke(); }
     if (V.s > 0.6) for (const h of HOUSES) { const [a, b] = S(h.x, h.z); if (a < -10 || b < -10 || a > r.width + 10 || b > r.height + 10) continue; cx.fillStyle = h.sale ? '#ea580c' : '#78716c'; const s2 = Math.max(2, h.w * V.s * 0.7); cx.fillRect(a - s2 / 2, b - s2 / 2, s2, s2); }
     if (nav) { cx.strokeStyle = '#0891b2'; cx.lineWidth = Math.max(4, 5 * V.s); cx.lineJoin = 'round'; cx.beginPath(); nav.pts.forEach((p, i) => { const [a, b] = S(p.x, p.z); if (i) cx.lineTo(a, b); else cx.moveTo(a, b); }); cx.stroke(); }
-    const label = (t, x, z, big, col) => { const [a, b] = S(x, z); cx.font = (big ? '800 14px' : '700 11px') + ' Inter,system-ui,sans-serif'; cx.textAlign = 'center'; cx.lineWidth = 4; cx.strokeStyle = 'rgba(255,255,255,.95)'; cx.strokeText(t, a, b); cx.fillStyle = col || '#111'; cx.fillText(t, a, b); };
+    const placed = [];
+    const label = (t, x, z, big, col) => { let [a, b] = S(x, z); cx.font = (big ? '800 14px' : '700 11px') + ' Inter,system-ui,sans-serif'; const w = cx.measureText(t).width, h = big ? 16 : 13;
+      for (let n = 0; n < 5 && placed.some((p) => Math.abs(p.a - a) < (p.w + w) * 0.5 + 4 && Math.abs(p.b - b) < (p.h + h) * 0.5); n++) b += h + 1;
+      placed.push({ a, b, w, h }); cx.textAlign = 'center'; cx.lineWidth = 4; cx.strokeStyle = 'rgba(255,255,255,.95)'; cx.strokeText(t, a, b); cx.fillStyle = col || '#111'; cx.fillText(t, a, b); };
     for (const t of TOWNS) label(t.name, t.x, t.z, !!t.city || V.s < 0.4); if (V.s > 0.25) for (const e of ESTATES) if (!e.skip) label('🏰 ' + e.spot.replace(/^\S+\s/, ''), e.x, e.z - 30, false); if (V.s > 0.5) for (const w of WATER) label('〰️ ' + w.name, (w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2, false);
     for (const L of LANDMARKS()) label(L.name, L.x, L.z, true, '#7c5800');
     for (const p of nearPlayers(api.others, P.x, P.z, 30)) { const [a, b] = S(p.x, p.z); if (a < -20 || b < -20 || a > r.width + 20 || b > r.height + 20) continue; drawPlayer(cx, a, b, p, true, 1.2); }
@@ -69,8 +73,8 @@ export function attachMap(api, W) { const { THREE, scene, P, view } = api; const
     const hb = bar.querySelector('[data-home]'); if (hb) hb.onclick = () => pick({ x: hs.x, z: hs.z, name: '🏠 My home' }, 1);
     const gb = bar.querySelector('[data-go]'); if (gb) gb.onclick = () => { start(marker); close(); }; const sb = bar.querySelector('[data-stop]'); if (sb) sb.onclick = () => { stop(); chips(); draw(); }; }
   function setMarker(m) { marker = m; info.hidden = false; info.textContent = '📍 ' + (m.name || 'Pin') + ' · ' + fmt(Math.hypot(m.x - P.x, m.z - P.z)) + ' away'; chips(); }
-  function open() { ov.hidden = false; fit(); V.x = P.x; V.z = P.z; V.s = 0.7; info.hidden = !marker; chips(); draw(); window.__km = Object.assign(window.__km || {}, { open: true }); }
-  function close() { ov.hidden = true; window.__km = Object.assign(window.__km || {}, { open: false }); }
+  function open() { ov.hidden = false; document.body.classList.add('km-open'); fit(); V.x = P.x; V.z = P.z; V.s = 0.7; info.hidden = !marker; chips(); draw(); window.__km = Object.assign(window.__km || {}, { open: true }); }
+  function close() { ov.hidden = true; document.body.classList.remove('km-open'); window.__km = Object.assign(window.__km || {}, { open: false }); }
   ov.querySelector('[data-x]').onclick = close; ov.querySelector('[data-me]').onclick = () => { V.x = P.x; V.z = P.z; draw(); };
   const zoom = (k, sx, sy) => { const r = cv.getBoundingClientRect(); sx = sx ?? r.width / 2; sy = sy ?? r.height / 2; const [wx, wz] = toW(sx, sy, r); V.s = Math.max(0.08, Math.min(6, V.s * k)); V.x = wx - (sx - r.width / 2) / V.s; V.z = wz - (sy - r.height / 2) / V.s; draw(); };
   ov.querySelector('[data-zi]').onclick = () => zoom(1.5); ov.querySelector('[data-zo]').onclick = () => zoom(1 / 1.5);
@@ -116,5 +120,5 @@ export function attachMap(api, W) { const { THREE, scene, P, view } = api; const
   W.openMap = open; W.heading = heading; W.navOn = () => !!nav; W.navTo = (x, z, name) => { marker = { x, z, name }; start(marker); };
   W.mapRoute = (g, mx, mz) => { if (!nav) return; g.strokeStyle = '#22d3ee'; g.lineWidth = 3; g.beginPath(); nav.pts.forEach((p, i) => (i ? g.lineTo(mx(p.x), mz(p.z)) : g.moveTo(mx(p.x), mz(p.z)))); g.stroke(); g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(mx(nav.to.x), mz(nav.to.z), 4, 0, 7); g.fill(); };
   window.__kmApi = { open, close, start: (x, z) => start({ x, z, name: 'test' }), stop, marker: (x, z) => setMarker({ x, z, name: 'Dropped pin' }), view: (x, z, s) => { V.x = x; V.z = z; V.s = s; draw(); }, nav: () => nav && { len: nav.len, pts: nav.pts.length, man: nav.man.length, at: (d) => at(d), chev: chev.count } };
-  return { update, destroy() { stop(); scene.remove(beacon); scene.remove(chev); ov.remove(); hint.remove(); css.remove(); removeEventListener('resize', onRs); } };
+  return { update, destroy() { stop(); document.body.classList.remove('km-open'); scene.remove(beacon); scene.remove(chev); ov.remove(); hint.remove(); css.remove(); removeEventListener('resize', onRs); } };
 }

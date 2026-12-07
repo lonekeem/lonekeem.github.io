@@ -1570,7 +1570,7 @@ body.kb-open .bottom-nav, body.kb-open .pal-pop { display: none !important; }
 @media (min-width: 900px) { .theme-fab { bottom: 20px; right: 20px; } }
 body.kb-open .theme-fab { display: none; }
 .modal-backdrop ~ .theme-fab, body:has(.modal-backdrop #welcome-title) .theme-fab { z-index: 110; }
-.theme-ask { position: fixed; left: 12px; right: 12px; bottom: calc(var(--bottom-h) + 12px + env(safe-area-inset-bottom)); z-index: 120; max-width: 420px; margin: 0 auto; background: #1b1030; border: 1px solid rgba(181,123,255,.45); border-radius: 18px; padding: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.55); display: grid; gap: 10px; }
+.theme-ask { position: fixed; left: 12px; right: 12px; bottom: calc(var(--bottom-h) + 12px + env(safe-area-inset-bottom)); z-index: 50; max-width: 420px; margin: 0 auto; background: #1b1030; border: 1px solid rgba(181,123,255,.45); border-radius: 18px; padding: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.55); display: grid; gap: 10px; }
 .theme-ask p { margin: 0; display: grid; gap: 2px; } .theme-ask small { color: var(--muted); }
 .theme-ask > div { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (min-width: 900px) { .theme-ask { bottom: 20px; left: auto; right: 20px; } }

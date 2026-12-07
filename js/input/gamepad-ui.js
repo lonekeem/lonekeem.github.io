@@ -75,10 +75,19 @@ function keyContexts() {
   ];
 }
 
+function hintPlace() {
+  if (document.querySelector('.rush-run')) return 'Kemy Rush';
+  if (/kemy-quest\.html$/.test(location.pathname)) return 'Kemy Quest';
+  if (document.querySelector('.pl-board')) return 'Pool';
+  if (/^#\/games\/pals/.test(location.hash || '')) return 'Pal Games';
+  return '';
+}
 export function guideHTML(tab, compact) {
   const ctx = tab === 'kb' ? keyContexts() : padContexts();
   const row = ([btns, text]) => `<li><span class="kg-keys">${btns.map((b) => tab === 'kb' ? kbd(b) : badge(b, tab)).join('')}</span><span>${esc(text)}</span></li>`;
-  if (compact) return `<ul class="kg-list">${ctx[0][1].filter((r, i) => [0, 1, 2, 3, 4, 5].includes(i)).map(row).join('')}</ul>`;
+  const place = hintPlace();
+  const block = (place && ctx.find((c) => c[0] === place)) || ctx[0];
+  if (compact) return `<ul class="kg-list">${block[1].slice(0, 6).map(row).join('')}</ul>`;
   return ctx.map(([name, rows]) => `<section class="kg-ctx"><h3>${esc(name)}</h3><ul class="kg-list">${rows.map(row).join('')}</ul></section>`).join('');
 }
 
