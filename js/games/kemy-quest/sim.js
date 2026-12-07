@@ -3,10 +3,12 @@
 export const T = 16;
 export const C = {
   walk: 1.5, run: 2.5, acc: 0.09, runAcc: 0.12, dec: 0.15, airDec: 0.05, turn: 0.24, airAcc: 0.08,
-  g: 0.62, gHold: 0.3, maxFall: 5.5, jump: 5.4, jumpRun: 5.9, coyote: 6, buffer: 7,
+  g: 0.62, gHold: 0.3, maxFall: 5.5, jump: 5.4, jumpRun: 5.9, coyote: 7, buffer: 9,
   wG: 0.06, wSink: 1.1, wUp: 0.22, wMaxUp: 1.9, wStroke: 2.0, wMax: 1.35, wLeap: 5.0,
   spring: 9.4, inv: 90, bubbleCD: 22,
-  mush: 8.2, mushLo: 6.9, lavaB: 6.6, belt: 0.85, iceAcc: 0.3, iceDec: 0.1
+  mush: 8.2, mushLo: 6.9, lavaB: 6.6, belt: 0.85, iceAcc: 0.3, iceDec: 0.1,
+  // v2 "bubble feel": float (hold jump in the air), bubble bounce, corner correction, soft checkpoints
+  floatMax: 75, floatHold: 5, floatFall: 0.75, bbounce: 5.4, bbounceHi: 6.9, corner: 5, soft: 380, softHold: 24, reviveInv: 120
 };
 // Tiles: # ground, X block, S spring, = one-way, ^ spikes, ~ water, I ice, M bouncy mushroom, < > conveyor belts,
 // C crumbling block, A/B switch blocks (A solid while switch is off, B while on), D boss gate, L lava.
@@ -20,6 +22,13 @@ export function solidC(w, c, tx, ty) {
   if (c === 'B') return !!(w && w.sw);
   if (c === 'D') return !!(w && w.boss && w.boss.hp > 0);
   return false;
+}
+// fixed-timestep clock: frame time in, whole 1/60 s steps out (so 30, 60 or 120 Hz screens play identically)
+export const STEP_MS = 1000 / 60;
+export function advance(acc, dtMs, speed = 1, cap = 5) {
+  acc += Math.min(100, Math.max(0, dtMs)) * speed; const max = cap * speed; let n = 0;
+  while (acc >= STEP_MS && n < max) { acc -= STEP_MS; n++; }
+  return { n, acc: n === max ? 0 : acc };
 }
 export function parseLevel(json) {
   const rows = json.tiles; const h = rows.length; const w = rows[0].length;
@@ -50,10 +59,13 @@ export const BOSSES = {
   moth: { w: 30, h: 22, hp: 4, name: 'Moltara the Ember Moth' },
   owl: { w: 28, h: 28, hp: 5, name: 'Noctra the Midnight Owl' }
 };
-export function newWorld(L) {
+export function newWorld(L, opts = {}) {
   const [sx, sy] = L.start;
   const p = { x: sx * T + 2, y: sy * T + 2, w: 12, h: 14, vx: 0, vy: 0, face: 1, ground: false, coyote: 0, buffer: 0,
-    hearts: 3, inv: 0, power: false, cd: 0, sq: 1, drop: 0, plat: -1, water: false, anim: 0, hurtT: 0, prevJump: false, prevRun: false, spawn: [sx * T + 2, sy * T + 2], ex: 0, gt: '' };
+    hearts: 3, inv: 0, power: false, cd: 0, sq: 1, drop: 0, plat: -1, water: false, anim: 0, hurtT: 0, prevJump: false, prevRun: false, spawn: [sx * T + 2, sy * T + 2], ex: 0, gt: '',
+    max: 3, fl: C.floatMax, fa: 0, floating: false, prevBub: false, still: 0, tries: 0 };
+  const v2 = !opts.classic;
+  if (v2) { const wd = String(L.id || '')[0]; p.max = wd === '1' ? 5 : wd === '2' ? 4 : 3; p.hearts = p.max; } // gentler early worlds
   const ents = []; const plats = []; const ens = []; const winds = []; const haz = []; let boss = null;
   for (const e of L.ents) {
     const x = e.x * T, y = e.y * T;
@@ -68,13 +80,29 @@ export function newWorld(L) {
         ax0: e.a0 * T, ax1: (e.a1 + 1) * T, fy: (e.y + 1) * T, top: (e.top ?? e.y - 9) * T, perch: e.perch || null, pi: 0, n: 0, dead: 0, vuln: false, alpha: 1, tang: true, water: !!e.water }; }
     else ents.push({ t: e.t, x, y, w: T, h: T, id: e.id ?? 0, got: false, on: false });
   }
-  return { p, ents, plats, ens, winds, haz, boss, shots: [], cr: {}, sw: 0, bubbles: [], frame: 0, stars: 0, big: [false, false, false], over: '', events: [], clearT: 0, cp: -1, springs: {} };
+  return { v2, lf: 0, p, ents, plats, ens, winds, haz, boss, shots: [], cr: {}, sw: 0, bubbles: [], frame: 0, stars: 0, big: [false, false, false], over: '', events: [], clearT: 0, cp: -1, springs: {} };
 }
 function hurt(w, p, knock) {
   if (p.inv > 0 || w.over) return;
   p.hearts--; p.inv = C.inv; p.hurtT = 30; p.vy = -3.2; p.vx = -p.face * 1.6 * (knock ? 1 : 0.5);
   w.events.push('hurt');
-  if (p.hearts <= 0) { w.over = 'dead'; w.events.push('dead'); }
+  if (p.hearts <= 0) {
+    if (w.v2) revive(w, p); // quick respawn: back to the last checkpoint with a few hearts, the clock keeps running
+    else { w.over = 'dead'; w.events.push('dead'); }
+  }
+}
+function revive(w, p) {
+  p.hearts = Math.max(2, Math.ceil(p.max / 2)); p.tries++; p.x = p.spawn[0]; p.y = p.spawn[1]; p.vx = 0; p.vy = 0; p.inv = C.reviveInv; p.hurtT = 0; p.fa = 0; p.fl = C.floatMax;
+  w.lf = 0; w.shots = []; w.bubbles = []; w.events.push('respawn');
+}
+// resume support: a small plain-object snapshot of the run (kept in localStorage by the shell)
+export function snapshot(w) {
+  const p = w.p; return { f: w.frame, sp: p.spawn, h: p.hearts, st: w.stars, big: w.big.slice(), got: w.ents.map((e, i) => (e.got ? i : -1)).filter((i) => i >= 0), cp: w.ents.map((e, i) => (e.on && e.t === 'check' ? i : -1)).filter((i) => i >= 0), tr: p.tries, pw: p.power };
+}
+export function restore(w, s) {
+  const p = w.p; w.frame = s.f; w.stars = s.st; w.big = s.big.slice(); p.hearts = Math.min(p.max, s.h); p.tries = s.tr || 0; p.power = !!s.pw;
+  for (const i of s.got) if (w.ents[i]) w.ents[i].got = true; for (const i of s.cp) if (w.ents[i]) w.ents[i].on = true;
+  p.spawn = s.sp.slice(); p.x = s.sp[0]; p.y = s.sp[1]; p.inv = C.reviveInv;
 }
 function moveBody(L, w, o, isPlayer, input) {
   // X axis
@@ -98,13 +126,26 @@ function moveBody(L, w, o, isPlayer, input) {
     }
   } else {
     const ty = Math.floor(o.y / T);
-    for (let tx = l; tx <= r; tx++) if (solidAt(L, tx, ty)) { o.y = (ty + 1) * T; o.vy = 0; break; }
+    for (let tx = l; tx <= r; tx++) if (solidAt(L, tx, ty)) {
+      if (isPlayer && w.v2 && cornerNudge(L, o, ty)) break; // slipped round the corner: keep rising
+      o.y = (ty + 1) * T; o.vy = 0; break;
+    }
   }
+}
+// corner correction: bumping a ceiling edge by a few pixels slides Kemy sideways instead of stopping the jump
+function cornerNudge(L, o, ty) {
+  for (let n = 1; n <= C.corner; n++) for (const s of [1, -1]) {
+    const nx = o.x + n * s; const l = Math.floor(nx / T), r = Math.floor((nx + o.w - 0.01) / T); let free = true;
+    const bot = Math.floor((o.y + o.h - 0.01) / T);
+    for (let ty2 = ty; ty2 <= bot && free; ty2++) for (let tx = l; tx <= r; tx++) if (solidAt(L, tx, ty2)) { free = false; break; }
+    if (free) { o.x = nx; return true; }
+  }
+  return false;
 }
 function shot(w, x, y, vx, vy, g, k, life = 240, sz = 8, stomp = false) { if (w.shots.length < 40) w.shots.push({ x, y, w: sz, h: sz, vx, vy, g, k, life, stomp }); }
 function tileOverlap(L, o, tx, ty) { return o.x < (tx + 1) * T && o.x + o.w > tx * T && o.y < (ty + 1) * T && o.y + o.h > ty * T; }
 export function step(w, L, input) {
-  CUR = w; w.events = []; const p = w.p; w.frame++;
+  CUR = w; w.events = []; const p = w.p; w.frame++; w.lf = w.v2 ? w.lf + 1 : w.frame;
   if (w.over === 'clear') { w.clearT++; return w; }
   if (w.over) return w;
   // platforms
@@ -121,8 +162,8 @@ export function step(w, L, input) {
   }
   if (p.plat >= 0) { const q = w.plats[p.plat]; if (q && p.ground) { p.x += q.dx; p.y = q.y - p.h; } }
   p.plat = -1;
-  const press = input.jump && !p.prevJump; const runPress = input.run && !p.prevRun;
-  p.prevJump = input.jump; p.prevRun = input.run;
+  const press = input.jump && !p.prevJump; const runPress = input.run && !p.prevRun; const bubPress = !!input.bub && !p.prevBub;
+  p.prevJump = input.jump; p.prevRun = input.run; p.prevBub = !!input.bub;
   const cx = p.x + p.w / 2;
   const wasWater = p.water; p.water = isWater(L, cx, p.y + p.h * 0.55);
   if (p.water !== wasWater) w.events.push('splash');
@@ -134,7 +175,7 @@ export function step(w, L, input) {
   if (ctl) {
     p.face = ctl;
     if (p.vx && Math.sign(p.vx) !== ctl) p.vx += ctl * (p.ground ? C.turn * kA : C.airAcc * 1.5);
-    else p.vx += ctl * (p.ground ? (input.run ? C.runAcc : C.acc) * kA : C.airAcc);
+    else p.vx += ctl * (p.ground ? (input.run ? C.runAcc : C.acc) * kA : C.airAcc * (p.floating ? 1.5 : 1));
     if (Math.abs(p.vx) > max) p.vx = Math.sign(p.vx) * Math.max(max, Math.abs(p.vx) - C.dec * kD);
   } else {
     const d = p.ground ? C.dec * kD : p.water ? 0.04 : C.airDec;
@@ -144,6 +185,7 @@ export function step(w, L, input) {
   if (p.ground) p.coyote = C.coyote; else if (p.coyote > 0) p.coyote--;
   if (p.drop > 0) p.drop--;
   if (p.water) {
+    p.floating = false; p.fa = 0;
     if (press) { p.vy = -C.wStroke; w.events.push('swim'); }
     else if (input.jump) p.vy = Math.max(p.vy - C.wUp, -C.wMaxUp);
     p.vy = Math.min(p.vy + C.wG, C.wSink);
@@ -152,10 +194,24 @@ export function step(w, L, input) {
     p.coyote = 0;
   } else {
     if (press && input.down && p.ground && tileAt(L, Math.floor(cx / T), Math.floor((p.y + p.h + 1) / T)) === '=') { p.drop = 10; p.buffer = 0; p.ground = false; p.y += 1; }
+    let jumped = false;
     if (p.buffer > 0 && p.coyote > 0) {
-      p.vy = -(Math.abs(p.vx) > 2 ? C.jumpRun : C.jump); p.buffer = 0; p.coyote = 0; p.ground = false; p.sq = 1.25; w.events.push('jump');
+      p.vy = -(Math.abs(p.vx) > 2 ? C.jumpRun : C.jump); p.buffer = 0; p.coyote = 0; p.ground = false; p.sq = 1.25; w.events.push('jump'); jumped = true;
     }
-    p.vy = Math.min(p.vy + (p.vy < 0 && input.jump ? C.gHold : C.g), C.maxFall);
+    const wasFloat = p.floating; p.floating = false;
+    if (w.v2) {
+      if (p.ground || jumped) p.fl = C.floatMax;
+      if (jumped) p.fa = 0;
+      else if (press && !p.ground && p.coyote === 0 && p.fl > 0 && !nearFloor(L, w, p, cx)) p.fa = 1; // a press in the air starts the count...
+      else if (p.fa > 0) p.fa++;
+      if (!input.jump) p.fa = 0;
+      if (p.fa >= C.floatHold && p.vy > -0.4 && p.fl > 0 && !jumped) { // ...holding it ~130 ms rides a bubble (a quick tap stays a buffered jump)
+        p.floating = true; if (!wasFloat) w.events.push('float');
+        if (--p.fl === 0) { p.fa = 0; p.floating = false; w.events.push('floatpop'); }
+      }
+    }
+    if (p.floating) p.vy += (C.floatFall - p.vy) * 0.3;
+    else p.vy = Math.min(p.vy + (p.vy < 0 && input.jump ? C.gHold : C.g), C.maxFall);
   }
   // external push: conveyor belts and wind gusts / updrafts
   p.ex = p.ground && p.gt === '>' ? C.belt : p.ground && p.gt === '<' ? -C.belt : 0;
@@ -163,14 +219,15 @@ export function step(w, L, input) {
     p.ex += z.fx; if (z.fy) p.vy = Math.max(p.vy - z.fy, -3.2);
   }
   if (w.boss && w.boss.gust) p.ex += w.boss.gust;
-  const wasGround = p.ground;
+  const wasGround = p.ground; const vyB = p.vy;
   moveBody(L, w, p, true, input);
-  if (p.ground && !wasGround && p.vy === 0) { p.sq = 0.78; }
-  if (p.spring) { p.vy = -(input.jump ? C.spring : C.spring * 0.72); p.ground = false; p.sq = 1.35; w.springs[p.springAt] = 12; w.events.push('spring'); }
-  else if (p.mush) { p.vy = -(input.jump ? C.mush : C.mushLo); p.ground = false; p.sq = 1.4; w.events.push('boing'); }
+  if (p.ground && !wasGround && p.vy === 0) { p.sq = 0.78; if (w.v2 && vyB > 2.2) w.events.push('land'); }
+  if (p.spring) { p.vy = -(input.jump ? C.spring : C.spring * 0.72); p.ground = false; p.sq = 1.35; p.fl = C.floatMax; w.springs[p.springAt] = 12; w.events.push('spring'); }
+  else if (p.mush) { p.vy = -(input.jump ? C.mush : C.mushLo); p.ground = false; p.sq = 1.4; p.fl = C.floatMax; w.events.push('boing'); }
   if (p.ground && p.plat < 0) { const ty = Math.floor((p.y + p.h + 1) / T);
     for (let tx = Math.floor(p.x / T); tx <= Math.floor((p.x + p.w - 0.01) / T); tx++) if (tileAt(L, tx, ty) === 'C' && !w.cr[tx + ',' + ty]) w.cr[tx + ',' + ty] = 1; }
   p.sq += (1 - p.sq) * 0.2;
+  if (w.v2) softCheck(w, L, p);
   for (const k in w.springs) if (--w.springs[k] <= 0) delete w.springs[k];
   // hazards (spike tiles hurt on their lower half, lava tiles bounce Kemy out)
   {
@@ -181,7 +238,7 @@ export function step(w, L, input) {
       else if (c === 'L' && p.y + p.h > ty * T + 5) { hurt(w, p, false); if (!w.over) { p.vy = -C.lavaB; w.events.push('sizzle'); } }
     }
   }
-  if (L.lava && p.y + p.h > lavaY(L, w.frame) + 3) { hurt(w, p, false); if (!w.over) { p.vy = -C.lavaB; w.events.push('sizzle'); } }
+  if (L.lava && p.y + p.h > lavaY(L, w.lf) + 3) { hurt(w, p, false); if (!w.over) { p.vy = -C.lavaB; w.events.push('sizzle'); } }
   if (p.y > L.h * T + 24) { // fell in a pit
     p.inv = 0; hurt(w, p, false);
     if (!w.over) { p.x = p.spawn[0]; p.y = p.spawn[1]; p.vx = 0; p.vy = 0; p.inv = C.inv; w.events.push('respawn'); }
@@ -189,14 +246,31 @@ export function step(w, L, input) {
   if (p.inv > 0) p.inv--;
   // bubbles
   if (p.cd > 0) p.cd--;
-  if (runPress && p.power && p.cd === 0 && w.bubbles.length < 3) { w.bubbles.push({ x: cx + p.face * 8 - 5, y: p.y + 2, w: 10, h: 10, vx: p.face * 3.2 + p.vx * 0.3, vy: 0, life: 0 }); p.cd = C.bubbleCD; w.events.push('bubble'); }
+  // bubbles: v2 lets everyone blow them (power = faster + more at once). Blown while falling, one appears under Kemy to bounce on.
+  const wantB = w.v2 ? (bubPress || (runPress && p.power)) : (runPress && p.power);
+  if (wantB && p.cd === 0 && w.bubbles.length < (w.v2 ? (p.power ? 4 : 2) : 3)) {
+    if (w.v2) {
+      const under = !p.ground && !p.water && p.vy > 0.5;
+      w.bubbles.push(under ? { x: cx - 6, y: p.y + p.h - 3, w: 12, h: 12, vx: p.vx * 0.4, vy: 0, life: 0, hits: 0 }
+        : { x: cx + p.face * 8 - 6, y: p.y + 1, w: 12, h: 12, vx: p.face * 3.2 + p.vx * 0.3, vy: 0, life: 0, hits: 0 });
+      p.cd = p.power ? 14 : C.bubbleCD;
+    } else { w.bubbles.push({ x: cx + p.face * 8 - 5, y: p.y + 2, w: 10, h: 10, vx: p.face * 3.2 + p.vx * 0.3, vy: 0, life: 0 }); p.cd = C.bubbleCD; }
+    w.events.push('bubble');
+  }
   for (const b of w.bubbles) {
-    b.life++; b.x += b.vx; b.vx *= 0.96; b.y += b.vy; if (b.life > 18) b.vy = -0.5;
-    if (solidAt(L, Math.floor((b.x + 5) / T), Math.floor((b.y + 5) / T))) b.life = 999;
+    b.life++; if (b.sq > 0) b.sq--; b.x += b.vx; b.vx *= 0.96; b.y += b.vy; if (b.life > (w.v2 ? 24 : 18)) b.vy = w.v2 ? -0.35 : -0.5;
+    if (w.v2 && b.life > 1 && b.life < 999 && p.vy >= 0 && !p.water) { // bubble bounce: land on a bubble and spring off it
+      const feet = p.y + p.h;
+      if (p.x + p.w > b.x + 1 && p.x < b.x + b.w - 1 && feet >= b.y + 1 && feet - p.vy <= b.y + 6) {
+        p.y = b.y - p.h; p.vy = -(input.jump ? C.bbounceHi : C.bbounce); p.sq = 1.35; p.fl = C.floatMax; p.fa = 0; p.floating = false; p.ground = false;
+        b.hits++; b.sq = 10; w.events.push('bbounce'); if (b.hits >= 2) b.life = 999;
+      }
+    }
+    if (solidAt(L, Math.floor((b.x + b.w / 2) / T), Math.floor((b.y + b.h / 2) / T))) b.life = 999;
     for (const e of w.ens) if (e.alive && !e.trap && !e.squish && overlap(b, e)) { e.trap = 1; b.life = 999; w.events.push('trap'); }
     const B = w.boss; if (B && B.hp > 0 && B.act && B.vuln && !B.inv && B.tang && b.life < 999 && overlap(b, B)) { b.life = 999; bossHit(w, B); }
   }
-  w.bubbles = w.bubbles.filter((b) => b.life < 70);
+  w.bubbles = w.bubbles.filter((b) => b.life < (w.v2 ? 120 : 70));
   // enemies
   for (const e of w.ens) {
     if (!e.alive) continue;
@@ -224,13 +298,13 @@ export function step(w, L, input) {
       e.x += Math.sign(tx) * Math.min(sp, Math.abs(tx)); e.y += Math.sign(ty) * Math.min(sp * 0.75, Math.abs(ty)); e.dir = ddx < 0 ? -1 : 1;
     }
     if (e.trap) {
-      if (overlap(p, e)) { e.alive = false; w.events.push('pop'); }
+      if (overlap(p, e)) { e.alive = false; w.events.push('pop'); if (w.v2 && p.vy > 0 && p.y + p.h - p.vy <= e.y + 8) { p.vy = input.jump ? -6 : -4.4; p.fl = C.floatMax; p.sq = 1.2; } }
       continue;
     }
     const box = e.puff ? { x: e.x - 3, y: e.y - 3, w: e.w + 6, h: e.h + 6 } : e;
-    if (overlap(p, box)) {
+    if (overlap(w.v2 ? { x: p.x + 1.5, y: p.y + 1, w: p.w - 3, h: p.h - 1 } : p, box)) { // v2: a slightly smaller hurt box than the body
       const stompable = e.t === 'snail' || e.t === 'frog' || e.t === 'bee' || e.t === 'pengu' || (e.t === 'puffer' && !e.puff);
-      if (stompable && p.vy > 0 && p.y + p.h - p.vy <= e.y + 6) { e.squish = 1; p.vy = input.jump ? -6.2 : -4.2; p.sq = 1.2; w.events.push('stomp'); }
+      if (stompable && p.vy > 0 && p.y + p.h - p.vy <= e.y + 6) { e.squish = 1; p.vy = input.jump ? -6.2 : -4.2; p.sq = 1.2; p.fl = C.floatMax; w.events.push('stomp'); }
       else hurt(w, p, true);
     }
   }
@@ -266,13 +340,32 @@ export function step(w, L, input) {
     if (!overlap(p, box)) continue;
     if (it.t === 'star') { it.got = true; w.stars++; w.events.push('star'); }
     else if (it.t === 'big') { it.got = true; w.big[it.id] = true; w.events.push('big'); }
-    else if (it.t === 'heart') { it.got = true; p.hearts = Math.min(3, p.hearts + 1); w.events.push('heart'); }
+    else if (it.t === 'heart') { it.got = true; p.hearts = Math.min(p.max, p.hearts + 1); w.events.push('heart'); }
     else if (it.t === 'power') { it.got = true; p.power = true; w.events.push('power'); }
     else if (it.t === 'check' && !it.on) { for (const o of w.ents) if (o.t === 'check') o.on = false; it.on = true; p.spawn = [it.x + 2, it.y + 1]; w.events.push('check'); }
     else if (it.t === 'goal') { w.over = 'clear'; p.vx = 0; w.events.push('clear'); }
   }
   p.anim += Math.abs(p.vx) * 0.12 + 0.02;
   return w;
+}
+// is there ground within a few pixels below? (then a second press is the buffered jump, not a float)
+function nearFloor(L, w, p, cx) {
+  const tx = Math.floor(cx / T);
+  for (const d of [6, 20, 36]) { const ty = Math.floor((p.y + p.h + d) / T); const c = tileAt(L, tx, ty); if (solidC(w, c, tx, ty) || c === '=') return true; }
+  return false;
+}
+// soft checkpoints: quietly move the respawn point forward on safe, flat, enemy-free ground
+function softCheck(w, L, p) {
+  const ok = p.ground && p.plat < 0 && (p.gt === '#' || p.gt === 'X') && Math.abs(p.vx) < 3 && !p.water && !(w.boss && w.boss.act) && p.hurtT === 0 && !L.lava && !w.over;
+  p.still = ok ? p.still + 1 : 0;
+  if (p.still < C.softHold || p.x < p.spawn[0] + C.soft) return;
+  const cx = p.x + p.w / 2, tx0 = Math.floor(cx / T), ty = Math.floor((p.y + p.h - 0.01) / T);
+  for (let dx = -2; dx <= 2; dx++) { const f = tileAt(L, tx0 + dx, ty + 1); if (Math.abs(dx) <= 1 && f !== '#' && f !== 'X') return;
+    for (let dy = -2; dy <= 0; dy++) { const c = tileAt(L, tx0 + dx, ty + dy); if (c === '^' || c === 'L' || c === '~' || c === 'C' || (dy < 0 && c !== '.' && c !== ' ')) return; } }
+  for (const e of w.ens) if (e.alive && Math.abs(e.x - p.x) < 96 && Math.abs(e.y - p.y) < 64) return;
+  for (const h of w.haz) if (Math.abs(h.x - p.x) < 80) return;
+  for (const g of w.ents) if (g.t === 'goal' && Math.abs(g.x - p.x) < 100) return;
+  p.spawn = [p.x, p.y]; p.still = 0; w.events.push('softcheck');
 }
 // ------------------------------------------------------------------ bosses
 function bossHit(w, B) {

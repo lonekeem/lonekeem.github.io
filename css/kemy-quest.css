@@ -54,12 +54,19 @@
 .kq-touch button { pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(220,190,255,.6); background: rgba(122,63,208,.38); color: #fff; display: grid; place-items: center; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); box-shadow: 0 0 18px rgba(160,90,255,.35); }
 .kq-touch button.on { background: rgba(180,124,240,.7); transform: scale(.94); }
 .kq-touch svg { width: 44%; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; } .kq-touch small { font: 700 10px Inter, sans-serif; margin-top: -10px; opacity: .9; }
-.kq-pad { display: flex; gap: 14px; } .kq-pad button { width: 82px; height: 82px; }
-.kq-acts { display: flex; gap: 14px; align-items: flex-end; } .kq-acts .kq-jmp { width: 96px; height: 96px; background: rgba(255,180,230,.32); } .kq-acts .kq-bub { width: 74px; height: 74px; margin-bottom: 30px; }
+.kq-stick { position: relative; pointer-events: auto; touch-action: none; flex: none; --sz: min(156px, 32vh, 42vw); width: var(--sz); height: var(--sz); border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, rgba(122,63,208,.12) 0 50%, rgba(255,211,77,.1) 52% 100%); border: 2px solid rgba(220,190,255,.5); box-shadow: 0 0 18px rgba(160,90,255,.25); }
+.kq-stick.on { background: radial-gradient(circle, rgba(150,90,230,.3) 0 50%, rgba(255,211,77,.22) 52% 100%); }
+.kq-ring { position: absolute; inset: 20%; border-radius: 50%; border: 1.5px dashed rgba(255,255,255,.28); pointer-events: none; }
+.kq-knob { width: 42%; height: 42%; border-radius: 50%; background: rgba(190,134,245,.55); border: 2px solid rgba(240,222,255,.9); box-shadow: 0 0 14px rgba(190,130,255,.6); pointer-events: none; will-change: transform; }
+.kq-sl, .kq-sr { position: absolute; top: 50%; transform: translateY(-50%); font-size: 13px; color: #fff; opacity: .6; pointer-events: none; } .kq-sl { left: 8px; } .kq-sr { right: 8px; }
+.kq-acts { position: relative; flex: none; width: min(224px, calc(100vw - 28px - min(156px, 32vh, 42vw) - 10px)); aspect-ratio: 224 / 150; }
+.kq-acts button { position: absolute; aspect-ratio: 1; padding: 0; }
+.kq-acts .kq-jmp { right: 0; bottom: 0; width: 50%; background: rgba(255,180,230,.3); }
+.kq-acts .kq-bub { left: 0; bottom: 34%; width: 39%; }
 .kq-bub circle:last-child { fill: #fff; stroke: none; }
 .kq-portrait.kq-has-touch .kq-touch { height: min(240px, 36vh); align-items: center; background: linear-gradient(#1a0d38, #12082a); border-top: 1px solid rgba(200,160,255,.25); box-sizing: border-box; }
-.kq-portrait.kq-has-touch .kq-pad button { width: 86px; height: 86px; }
-@media (max-height: 420px) { .kq-pad button { width: 70px; height: 70px; } .kq-acts .kq-jmp { width: 82px; height: 82px; } .kq-acts .kq-bub { width: 64px; height: 64px; } }
+@media (max-height: 420px) { .kq-stick { --sz: 124px; } .kq-acts { width: 190px; } }
+.kq-touchkeys b { color: #ffd34d; }
 /* 8-world paged map */
 .kq-map { width: min(720px, 100%); display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
 .kq-pages { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; touch-action: pan-x pan-y; overscroll-behavior-x: contain; border-radius: 18px; flex: 1 1 auto; min-height: 0; outline: none; }
@@ -85,3 +92,12 @@
 @media (prefers-reduced-motion: reduce) { .kq-pages { scroll-behavior: auto; } .kq-dots button { transition: none; } }
 @media (max-width: 420px) { .kq-map { padding: 12px; } .kq-levels { gap: 6px; } .kq-lvl-b { padding: 8px 10px; } .kq-whead h3 { font-size: 18px; } }
 .lb-rank { display: block; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #ffd34d; color: #241400; font: 600 14px Inter, sans-serif; text-decoration: none; text-align: center; }
+
+/* Overlaps: the floating Kemy bars (music player, rotate, emote button) never sit on the game or on the title. They are hidden while you play,
+   the mini player bar stays inside the 🎵 panel, and menu screens start below the top button row. Page-local fixes only. */
+.kq-body:has(.kq-root[data-screen=play]) :is(.gm, #k-rot, #k-rot-hint, .ge-btn, .ge-cards) { display: none !important; }
+.kq-body .gm-radio, .kq-body .gmr-toast { display: none !important; }
+.kq-body:not(:has(.kq-root[data-screen=title])) .ge-btn { display: none !important; }
+.kq-body .ge-btn { top: auto !important; bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px)) !important; left: max(12px, env(safe-area-inset-left)) !important; }
+.kq-ui { padding-top: calc(max(8px, env(safe-area-inset-top)) + 58px); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.kq-title { margin-top: 0; }

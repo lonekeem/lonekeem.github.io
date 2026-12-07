@@ -68,7 +68,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/kemy-quest.css?v=4">
+<link rel="stylesheet" href="css/kemy-quest.css?v=5">
 </head>
 <body class="kq-body">
 <a class="kq-back" href="app.html#/games" aria-label="Back to Kemy games">← Games</a>
@@ -83,7 +83,7 @@
 import { mountGameMusic } from './js/gamemusic.js'; mountGameMusic({ corner: 'top-right' }).catch(() => {});
 import { watchGameRotate } from './js/rotate.js'; watchGameRotate();
 
-import { boot } from './js/games/kemy-quest/main.js?v=2';
+import { boot } from './js/games/kemy-quest/main.js?v=4';
 boot(document.getElementById('kq')).catch((e) => { console.error(e); document.getElementById('kq').textContent = 'Could not start the game. Please reload.'; });
 </script>
 </body>

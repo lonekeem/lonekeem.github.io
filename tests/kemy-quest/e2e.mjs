@@ -89,13 +89,13 @@ const nb = await m.$('[data-pg="1"]'); const nbb = await nb.boundingBox(); await
 const sw2 = await m.evaluate(() => __kq.page); ok('mobile: tapping the next arrow pages again', sw2 === sw.page + 1, `page ${sw2}`);
 await m.screenshot({ path: shot2 + 'map-mobile.png' });
 await m.evaluate((i) => __kq.start(i), await idx(m, '6-1')); await m.waitForTimeout(800);
-const vis = await m.evaluate(() => { const b = document.querySelector('[data-k=jump]').getBoundingClientRect(); const l = document.querySelector('[data-k=left]').getBoundingClientRect(); return b.width > 60 && l.width > 60 && b.bottom <= innerHeight + 1; });
+const vis = await m.evaluate(() => { const b = document.querySelector('[data-k=jump]').getBoundingClientRect(); const l = document.querySelector('[data-stick]').getBoundingClientRect(); return b.width > 60 && l.width > 100 && b.bottom <= innerHeight + 1; });
 ok('touch controls render on a phone (portrait)', vis);
-const mx0 = await m.evaluate(() => __kq.world.p.x); const btn = await m.$('[data-k=right]'); const bb = await btn.boundingBox();
+const mx0 = await m.evaluate(() => __kq.world.p.x); const btn = await m.$('[data-stick]'); const bb = await btn.boundingBox(); bb.x += bb.width * 0.3;
 const cdp = await m.context().newCDPSession(m);
 await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 }] }); await m.waitForTimeout(600);
 await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-const mx1 = await m.evaluate(() => __kq.world.p.x); ok('touch right button moves Kemy (on ice in 6-1)', mx1 > mx0 + 10, `${mx0 | 0} -> ${mx1 | 0}`);
+const mx1 = await m.evaluate(() => __kq.world.p.x); ok('touch stick right moves Kemy (on ice in 6-1)', mx1 > mx0 + 10, `${mx0 | 0} -> ${mx1 | 0}`);
 await m.screenshot({ path: shot + 'mobile-portrait.png' });
 // frame pacing on a busy level on the phone profile (soft check: headless timing)
 await m.evaluate((i) => __kq.replay(i, 1), await idx(m, '8-4')); await m.waitForTimeout(1500);
