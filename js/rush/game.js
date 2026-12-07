@@ -1,5 +1,5 @@
 // Kemy Hill Rush: one run (solo, vs computer, or an online race). Canvas + DOM HUD over the page.
-import { createSim, botDrive } from './sim.js';
+import { createSim, botDrive, crashCause } from './sim.js';
 import { makeTerrain, checkpointAt } from './terrain.js';
 import { tuned, STAR_FLIP, STAR_CHECK, DIA_RUN_CAP } from './data.js';
 import { makeDriver, drawVehicle, KEMY } from './driver.js';
@@ -109,10 +109,8 @@ export async function startRun(opts) {
         if (L.air >= 1.2) { const b = Math.round(L.air * 3); S.stars += b; S.airBest = Math.max(S.airBest, L.air); pop('Big air ' + L.air.toFixed(1) + 's +' + b + '⭐'); if (!flips) sfx.play('right'); }
       }
       if (flips || L.air >= 1.2) { r.mood = 'happy'; r.moodT = 1.6; } }
-    // crash: head or roof hits the ground, or stuck upside-down
-    const upside = Math.cos(car.body.getAngle()) < -0.2, slow = Math.hypot(v.x, v.y) < 0.6;
-    r.stillT = upside && slow ? r.stillT + dt : 0;
-    if (!r.crashed && !r.fin && (car.headHit || car.roofHit || r.stillT > 3)) { r.crashed = true; r.mood = 'shake'; r.deadT = 0; car.dead = true;
+    // crash: only when the Pal's head or the cab roof touches the ground (tilt and upside-down alone never end a run)
+    if (!r.crashed && !r.fin && crashCause(car)) { r.crashed = true; r.mood = 'shake'; r.deadT = 0; car.dead = true;
       if (r.me) { sfx.play('lose'); pop(car.headHit ? 'Ouch! Head bonk!' : 'Flipped over!', 'bad'); engine.idle(); } }
     if (r.crashed) { r.deadT += dt;
       if (race && r.deadT > 1.3) { r.crashed = false; r.mood = 'idle'; sim.respawn(car, Math.max(4, p.x - 5)); if (r.me) pop('Back on the road!'); }
