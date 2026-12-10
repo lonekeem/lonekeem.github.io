@@ -38,7 +38,7 @@
     const el = document.createElement('div');
     el.id = 'kw-ov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Kemy intro');
     el.innerHTML = `<div class="kw-card"><div class="kw-head"><span aria-hidden="true">🦎</span><b class="kw-title"></b><span class="kw-part"></span></div>
-<div class="kw-vid"><video playsinline preload="auto"></video><button type="button" class="kw-tap" hidden>🔊 Tap for sound</button></div>
+<div class="kw-vid"><video playsinline preload="metadata"></video><button type="button" class="kw-tap" hidden>🔊 Tap for sound</button></div>
 <div class="kw-row"><button type="button" class="kw-mute">🔊 Mute</button><div class="kw-btns"><button type="button" class="kw-next">Next ▶</button><button type="button" class="kw-skip">Skip intro</button></div></div>
 <p class="kw-credit">Written by Lone Keem</p></div>`;
     document.body.appendChild(el);
@@ -72,7 +72,13 @@
     const h = e.target.closest && e.target.closest('[data-watch-howto]'); if (h) { e.preventDefault(); show(1, true); } });
   let seen = true; try { seen = !!localStorage.getItem(KEY); } catch (e) {}
   if (!seen && !BOT) {
-    const go = () => setTimeout(() => show(0), 600);
+    // The 4 MB video never competes with the first screen: wait for the page load, then until the app has drawn
+    // its first screen (checked every 0.4 s, at most 12 s), then for an idle moment, and only then open the intro.
+    // A hidden tab waits until it is visible again.
+    const idle = (fn) => { if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: 4000 }); else setTimeout(fn, 1500); };
+    const ready = () => { const m = document.getElementById('main'); return !!(m && m.children.length && !m.querySelector(':scope > .spinner, :scope > .feed-skel')); };
+    const fire = function again() { if (document.hidden) { document.addEventListener('visibilitychange', () => idle(again), { once: true }); return; } show(0); };
+    const go = () => { const t0 = Date.now(); const poll = () => { if (ready() || Date.now() - t0 > 12000) setTimeout(() => idle(fire), 1200); else setTimeout(poll, 400); }; setTimeout(poll, 600); };
     if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true });
   }
 })();
