@@ -108,8 +108,19 @@ export const MAX_LV = 5;
 export function upgradeCost(v, up, lv) { const base = 40 + Math.round((VEHICLE[v]?.cost || 0) / 25); return Math.round(base * Math.pow(lv + 1, 1.6) / 5) * 5 + (up === 'engine' ? 10 : 0); }
 
 // Final physics numbers for a vehicle with its upgrade levels { engine, susp, tires, tank } (0..5).
+// Paint jobs (Kemy Rewards unlockables, js/retention/state.js). 'stock' = the car's own colours. Original colour names.
+export const PAINTS = [
+  { id: 'stock', name: 'Factory', body: '', acc: '' },
+  { id: 'paint_sunset', name: 'Sunset Orange', body: '#ff8a3d', acc: '#fff1c2' },
+  { id: 'paint_mint', name: 'Mint Swirl', body: '#3fd6a8', acc: '#fdf6ff' },
+  { id: 'paint_galaxy', name: 'Galaxy Purple', body: '#5b2bb5', acc: '#ffd23f' },
+  { id: 'paint_gold', name: 'Golden Glow', body: '#f5b51f', acc: '#fff7d6' },
+  { id: 'paint_bubble', name: 'Bubblegum', body: '#ff7ac2', acc: '#bff3ff' }
+];
+export const PAINT = Object.fromEntries(PAINTS.map((p) => [p.id, p]));
 export function tuned(id, ups = {}) {
-  const v = VEHICLE[id] || VEHICLES[0]; const L = (k) => Math.max(0, Math.min(MAX_LV, ups[k] | 0));
+  const v0 = VEHICLE[id] || VEHICLES[0]; const L = (k) => Math.max(0, Math.min(MAX_LV, ups[k] | 0));
+  const pj = ups.paint && PAINT[ups.paint] && PAINT[ups.paint].body ? PAINT[ups.paint] : null; const v = pj ? { ...v0, body: pj.body, acc: pj.acc } : v0;
   return { ...v, torque: v.torque * (1 + 0.13 * L('engine')), speed: v.speed * (1 + 0.06 * L('engine')),
     hz: v.hz * (1 + 0.05 * L('susp')), zeta: Math.min(0.95, v.zeta + 0.04 * L('susp')),
     grip: v.grip * (1 + 0.07 * L('tires')), fuel: v.fuel * (1 + 0.16 * L('tank')) };

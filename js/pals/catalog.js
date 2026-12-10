@@ -33,6 +33,9 @@ export const ITEMS = [
   W('cape', 'Hero Cape', 'back', 'cape', '#e8434f', 180, 'r'), W('backpack', 'Tiny Backpack', 'back', 'backpack', '#5fae6e', 100, 'c'),
   W('fairy', 'Fairy Wings', 'back', 'wings', '#d8f0ff', 350, 'e'), W('balloon', 'Star Balloon', 'back', 'balloon', '#ff6fae', 80, 'c'),
   W('galaxycape', 'Galaxy Cape', 'back', 'cape', '#2a1a6a', 1200, 'l'),
+  // Rewards unlockables: still bought with Star Coins, but the shop only sells them once unlocked by playing (js/retention/state.js UNLOCKS)
+  W('rt_streakcap', 'Streak Star Cap', 'head', 'cap', '#ff9f1c', 80, 'r', { lock: 'rt_streakcap' }), W('rt_champscarf', 'Challenge Champ Scarf', 'neck', 'scarf', '#2ec4b6', 90, 'r', { lock: 'rt_champscarf' }),
+  W('rt_buddycape', 'Buddy Cape', 'back', 'cape', '#ff5d8f', 120, 'e', { lock: 'rt_buddycape' }),
   // achievement-only (cannot be bought)
   W('ach_glow', 'Glow-Up Crown', 'head', 'crown', '#ff9cf5', 0, 'l', { ach: 'glow', how: 'Glow a Pal up to its final form (level 12)' }),
   W('ach_coins', 'Coin Collector Shades', 'face', 'star', '#ffcf3a', 0, 'e', { ach: 'coins', how: 'Earn 1,000 Star Coins in total' }),

@@ -6,6 +6,7 @@ import { drawDancer } from './dance.js';
 import { createEconomy } from './economy.js';
 import { HW_ON, HALLOWEEN } from './halloween.js';
 import { getAggregateFromServer, query, collection, where, sum } from '../fsq.js';
+import { unlocked as rtUnlocked, UNLOCK as RT_UNLOCK, needText as rtNeed } from '../retention/state.js';
 const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function cvs(el, w, h) { const cv = document.createElement('canvas'); const d = Math.min(3, devicePixelRatio || 1); cv.width = w * d; cv.height = h * d; cv.style.width = w + 'px'; cv.style.height = h + 'px'; const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); el.innerHTML = ''; el.appendChild(cv); return { cv, c }; }
 function anim(cv, fn) { let t = 0; const f = () => { if (!document.body.contains(cv)) return; t++; fn(t); if (!RM()) requestAnimationFrame(f); }; f(); }
@@ -72,7 +73,7 @@ export function createShopUI(ctx) {
     const deals = todaysDeals(); const season = SEASON();
     const card = (i, dealP) => { const owned = inv[i.id] && i.kind !== 'snack'; const price = dealP !== undefined ? dealP : i.p;
       return `<div class="pal-shopitem r-${i.r}"><i class="pal-ic" data-ic="${i.id}"></i><b>${esc(i.name)}</b><small class="rar" style="color:${RARITY[i.r].col}">${RARITY[i.r].name}${i.season ? ' · ' + (i.season === 'fall' ? '🍂 Fall' : '❄️ Winter') : ''}</small>
-        ${owned ? '<span class="pal-owned">Owned</span>' : `<button class="btn btn-sm" data-buy="${i.id}" ${w.coins < price ? 'disabled' : ''}>${dealP !== undefined ? `<s>${i.p}</s> ` : ''}${coinTxt(price)}</button>`}${i.kind === 'snack' && inv[i.id] ? `<small>You have ${inv[i.id]}</small>` : ''}</div>`; };
+        ${owned ? '<span class="pal-owned">Owned</span>' : i.lock && !w.admin && !rtUnlocked(i.lock, S.user.uid) ? `<a class="btn btn-sm btn-ghost" href="#/rewards" title="${esc(rtNeed((RT_UNLOCK[i.lock] || {}).need))}">🔒 Unlock</a><small>${esc(rtNeed((RT_UNLOCK[i.lock] || {}).need))}</small>` : `<button class="btn btn-sm" data-buy="${i.id}" ${w.coins < price ? 'disabled' : ''}>${dealP !== undefined ? `<s>${i.p}</s> ` : ''}${coinTxt(price)}</button>`}${i.kind === 'snack' && inv[i.id] ? `<small>You have ${inv[i.id]}</small>` : ''}</div>`; };
     function render() {
       const list = ITEMS.filter((i) => !i.ach && i.kind === cat && (!i.season || i.season === season));
       const achs = ITEMS.filter((i) => i.ach);

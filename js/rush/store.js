@@ -22,7 +22,8 @@ export function rushStore(uid) {
   return {
     get d() { return view(); }, save, lv, owns, opened,
     get pass() { return pass; }, setPass(k) { pass = k === 'admin' || k === 'inf' ? k : ''; },
-    ups: (vid) => ({ ...(U()[vid] || {}) }),
+    ups: (vid) => ({ ...(U()[vid] || {}), ...(d.paint && d.paint !== 'stock' ? { paint: d.paint } : {}) }),
+    get paint() { return d.paint || 'stock'; }, setPaint(id) { d.paint = id || 'stock'; save(); },
     addStars(n) { n = Math.max(0, Math.min(5000, Math.round(n) || 0)); d.stars += n; d.total += n; save(); return n; },
     canPay(n) { return !!pass || d.stars >= n; },
     spend(n) { if (pass) return true; if (n <= 0 || d.stars < n) return false; d.stars -= n; save(); return true; },

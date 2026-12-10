@@ -17,6 +17,7 @@ export const plateBad = (t) => { const s = String(t || ''); return !!(checkInput
 import { buildInterior, SC as SC0, scOf, DECOR, decorItem, parseItems, defaultItems, placedItems, packLayout, unpackStash, WALL_SW, WALL_ROOMS, parseWalls, parseFloors, serFloors, hex6, EXT_SW, FLOORS, healItems, placeItem } from './interior.js';
 import { itemAabb, pickIndex, nearestReach, nudgePlan, screenStep, xzGap, stashOnRemove } from './decorate.js';
 import { doorSpot, positionBad, standY } from './safe-spot.js';
+import { unlocked as rtUnlocked, UNLOCK as RT_UNLOCK, needText as rtNeed } from '../retention/state.js';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const RADIO_RE = /^https:\/\/(?:open\.spotify\.com|embed\.music\.apple\.com|music\.apple\.com|(?:www\.|m\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com|(?:www\.)?youtu\.be)\//;
 // House TV accepts the same YouTube links as the rest of Kemy. The id is checked again before an iframe is created.
@@ -719,6 +720,8 @@ body.kh-decorating .gm,body.kh-decorating .kh-radio{visibility:hidden!important;
     const s = deco.stick; if (deco.moving && s && deco.sel >= 0 && s.mag > 0.45) { deco.stickT += dt; if (deco.stickT >= 0.28) { deco.stickT = 0; if (Math.abs(s.x) >= Math.abs(s.y)) nudgeScreen(Math.sign(s.x), 0); else nudgeScreen(0, Math.sign(s.y)); } }
   }
   const priceOf = (D) => (D.d ? `💎${D.d}` : D.c ? `⭐${D.c}` : 'Free');
+  // Rewards unlockables: open once earned (or for ∞ wallets); pieces already placed stay put either way
+  const rtOpen = (D) => !D.lock || amAdmin || !!(window.kemyWallet && window.kemyWallet.walletState().admin) || rtUnlocked(D.lock, uid);
   const have = (c) => { const D = DECOR[c]; return !D.c && !D.d ? true : !!(owned && owned[decorItem(c)]); };
   function mineName(it, i) { const D = DECOR[it.c]; const n = deco.items.slice(0, i + 1).filter((q) => q.c === it.c).length; const many = deco.items.filter((q) => q.c === it.c).length > 1; return `${D.e} ${D.n}${many ? ' ' + n : ''}${it.f ? ' · Up' : ''}`; }
   function paintTools() {
@@ -758,7 +761,7 @@ body.kh-decorating .gm,body.kh-decorating .kh-radio{visibility:hidden!important;
     else if (!deco.room) body.innerHTML = deco.edit.roomPickerHtml(!!deco.r.I.two).replace(/<\/div>\s*$/, `<span class="kh-sep"></span><button type="button" data-reset class="x">${deco.resetSure ? 'Tap again to reset' : '↺ Reset home'}</button></div>`);
     else if (t === 'm') { const mine = deco.items.map((it, i) => ({ it, i })).filter(({ it }) => inRoom(it)); body.innerHTML = `<div class="kh-strip" aria-label="Furniture in this room">${mine.map(({ it, i }) => `<button type="button" class="it${i === deco.sel ? ' on' : ''}" data-mine="${i}">${mineName(it, i)}</button>`).join('') || '<small>Nothing here yet. Pick a category above.</small>'}</div>`; }
     else if (t === 'f') { const stored = (c) => deco.stash.filter((q) => q === c).length; const cat = deco.edit.CATS.some((c) => c.id === deco.cat) ? deco.cat : 'furn'; deco.cat = cat;
-      const rows = Object.entries(DECOR).filter(([c]) => deco.edit.catOf(c) === cat).map(([c, D]) => { const n = stored(c); const em = n ? 'Stored' + (n > 1 ? ' ' + n : '') : have(c) ? (D.c || D.d ? 'Owned' : 'Free') : priceOf(D); return { c, e: D.e, n: D.n, em, rank: n ? 0 : have(c) ? 1 : 2 }; }).sort((a, b) => a.rank - b.rank || a.n.localeCompare(b.n));
+      const rows = Object.entries(DECOR).filter(([c]) => deco.edit.catOf(c) === cat).map(([c, D]) => { const n = stored(c); const em = n ? 'Stored' + (n > 1 ? ' ' + n : '') : !rtOpen(D) ? '🔒 Rewards' : have(c) ? (D.c || D.d ? 'Owned' : 'Free') : priceOf(D); return { c, e: D.e, n: D.n, em, rank: n ? 0 : have(c) ? 1 : 2 }; }).sort((a, b) => a.rank - b.rank || a.n.localeCompare(b.n));
       body.innerHTML = deco.edit.addHtml(cat, rows); }
     else { const walls = parseWalls(deco.walls); const it = deco.items[deco.sel]; const here = it && inRoom(it) ? it : null; const R = deco.edit.roomById(deco.room);
       let kind = deco.paintTarget || 'wall'; if (!['wall', 'floor', 'curtain', 'item'].includes(kind) || (kind === 'item' && !here)) kind = 'wall'; deco.paintTarget = kind;
@@ -782,6 +785,7 @@ body.kh-decorating .gm,body.kh-decorating .kh-radio{visibility:hidden!important;
       remember(); deco.items = starterOf(deco.r).map((i) => ({ ...i })); deco.stash = []; deco.sel = -1; deco.moving = false; deco.resetSure = false; relItems(); drawDeco(); say('Starter furniture is back. Pieces you bought are still yours.'); };
     body.querySelectorAll('[data-add]').forEach((b) => (b.onclick = async () => { if (deco.out || !deco.r || !deco.room || !deco.edit) return; const c = b.dataset.add, D = DECOR[c]; if (!D) return; const cap = deco.edit.ROOM_CAP || 12; const inThis = deco.items.reduce((n, q) => n + (inRoom(q) ? 1 : 0), 0); if (inThis >= cap) { say('This room is full (' + cap + '). Remove one, then add another.'); return; }
       const si = deco.stash.indexOf(c);
+      if (si < 0 && !rtOpen(D)) { say('🔒 ' + rtNeed((RT_UNLOCK[D.lock] || {}).need) + ' to unlock the ' + D.n + '. See 🎁 Rewards in Games.'); return; }
       if (si < 0 && !have(c)) { if (!b.dataset.sure) { b.dataset.sure = 1; b.querySelector('em').textContent = 'Tap to buy ' + priceOf(D); return; } try { b.disabled = true; const { econ: e, dia: d } = await shop(); if (D.d) await d.buy(decorItem(c)); else await e.buy(decorItem(c)); owned = owned || {}; owned[decorItem(c)] = 1; say('🛍️ Bought ' + D.n); }
         catch (e) { b.disabled = false; say(e.code === 'permission-denied' ? 'The shop isn’t selling decor yet (prices not published).' : /Diamond|reading 'd'/.test(e.message || '') ? 'You need more 💎 Diamonds' : e.message || 'Could not buy'); return; } }
       const r = deco.r; const fx = Math.sin(P.yaw || 0), fz = Math.cos(P.yaw || 0);

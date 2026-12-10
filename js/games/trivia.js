@@ -208,6 +208,7 @@ export function createTrivia(ctx) {
     box.innerHTML = `<div class="tg-final"><h2>Final scores</h2>${podium(rows)}${scoreList(players, scores)}</div>`;
     const conf = Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--dl:${((i * 53) % 90) / 100}s;--c:${['#ffc83d', '#ff6b8f', '#4db8ff', '#5cf0a8', '#b78cff', '#ff8a2a'][i % 6]};--r:${(i * 47) % 360}deg;--w:${6 + (i % 3) * 3}px"></i>`).join('');
     const mine = rows.find(isMe);
+    if (run.best) import('../retention/track.js').then((t) => t.track('trivia-streak', run.best)).catch(() => {});
     ui.resultModal({ title, sub, win, vsBot, buttons, pts: (mine || {}).s, cls: 'tgr-result',
       html: `<div class="tgr"><div class="tgr-conf" aria-hidden="true">${conf}</div><div class="tgr-ttl">${win ? '🏆' : tie ? '🤝' : '🎤'}</div><h2>${esc(title)}</h2><p class="tgr-sub">${esc(sub)}</p>${podium(rows)}<p class="tgr-stats"><span>✅ ${run.right}/${ROUNDS} right</span><span>🔥 Best streak ${run.best}</span></p></div>` });
   }

@@ -116,6 +116,7 @@ export function createGames(ctx) {
         : net.fs.getDoc(net.fs.doc(db, 'games', curGid)).then((s) => s.exists() && [...(s.data().players || []), ...(s.data().left || [])].includes(myUid())).catch(() => false);
       seated.then((ok) => { if (ok) recordAndShow(type, { r, pts }); });
     }
+    if (!spectator && !/^Game cancelled/i.test(title || '')) import('../retention/track.js').then((t) => { t.track('game'); if (win && (vsBot || !noReward)) t.track('win'); }).catch(() => {});
     if (win) { burst(m, 18); sfx.play('win'); if (!noReward) dispatchEvent(new CustomEvent('kemy:xp', { detail: { n: vsBot ? 12 : 25 } })); if (!noReward) dispatchEvent(new CustomEvent('kemy:coins', { detail: { src: 'win', n: vsBot ? COIN_BOT : COIN_ONLINE, why: vsBot ? 'for beating a bot' : 'for winning' } })); } else sfx.play(title.startsWith('Draw') ? 'tap' : 'lose');
   }
   const ui = { shell, chip, rematchFollower, emoteBar, wireEmotes, burst, floatEmote, resultModal, link, net, signedIn, myUid, addCpuResult, sfx, STAR, CONTROLLER, wireMute, muteBtn };
@@ -136,10 +137,13 @@ export function createGames(ctx) {
   const gameCards = () => GAMES.filter((g) => CARD_DEF[g.id] && !CARD_SKIP.has(g.id)).map((g) => gameCard({ href: '#/games/' + g.id, ...CARD_DEF[g.id], name: g.name, blurb: g.blurb, players: g.players })).join('')
     + gameCard({ href: 'kemy-quest.html', cls: 'gx-bq', ic: '🫧', img: 'bubblequest', name: "Kemy's Bubble Quest", blurb: 'Hop, swim and blow bubbles with Kemy the axolotl.', players: '1 player', extra: 'data-game="kemy-quest"' });
 
+  // Rewards card dot: today's gift not opened yet (js/retention/state.js keeps the same keys). No import at startup.
+  const rwReady = () => { try { const u = localStorage.getItem('kemy-rt-uid'); if (!u) return false; const d = JSON.parse(localStorage.getItem('kemy-rt:' + u) || '{}') || {}; const t = new Date(); return d.last !== `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; } catch { return false; } };
   // ------------------------------------------------------------ hub
   async function hub(token, params) {
     const rec = cpuRec();
     main.innerHTML = `<section class="gm-wrap">
+      <a class="wn-hub rw-hub" href="#/rewards"><span aria-hidden="true">🎁</span><span><b>Daily Rewards</b><small>${rwReady() ? 'Your gift is ready! Plus 3 new challenges today' : 'Daily challenges, unlockables and friend invites'}</small></span><span class="wn-dot" ${rwReady() ? '' : 'hidden'}></span></a>
       <a class="wn-hub" href="#/updates"><span aria-hidden="true">✨</span><span><b>What's New</b><small>See everything new in Kemy</small></span><span class="wn-dot" data-wn-dot hidden></span></a>
       <a class="sk-hub" href="#/share"><span class="sk-hub-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h6.2v6.2H4zM13.8 4H20v6.2h-6.2zM4 13.8h6.2V20H4z"/><path d="M14.2 14.2h2v2h-2zM17.8 14.2h2v2h-2zM14.2 17.8h2v2h-2zM17.8 17.8h2v2h-2z" fill="currentColor" stroke="none"/></svg></span><span><b>Share Kemy</b><small>QR code to get the app. 10+ free games, no ads.</small></span></a>
       <a class="zf-hero ks-hero" href="#/street" aria-label="Visit Kemy Street: a Halloween trick-or-treat neighborhood in Pal Park" style="background:radial-gradient(120% 90% at 85% 15%,#7a4fb0 0,#3b2470 45%,#140c2e 100%);border-color:rgba(255,138,31,.6)"><span class="zf-badge">🎃 New World · Kemy Street</span><svg class="zf-zom" viewBox="0 0 120 130" aria-hidden="true"><circle cx="92" cy="22" r="12" fill="#fff8e1"/><path d="M14 72 L42 50 L70 72 V118 H14Z" fill="#f3d1dc"/><path d="M8 74 L42 44 L76 74" fill="none" stroke="#5b3a7a" stroke-width="8" stroke-linejoin="round"/><rect x="34" y="92" width="14" height="26" rx="2" fill="#8a3ffc"/><rect x="20" y="80" width="10" height="9" fill="#ffd27a"/><rect x="54" y="80" width="10" height="9" fill="#ffd27a"/><g><ellipse cx="92" cy="108" rx="20" ry="16" fill="#ff8a1f"/><path d="M84 102 l4 -6 l4 6z M96 102 l4 -6 l4 6z" fill="#ffe08a"/><path d="M82 110 q10 9 20 0" stroke="#ffe08a" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="90" y="88" width="4" height="7" fill="#4d7c0f"/></g></svg>
