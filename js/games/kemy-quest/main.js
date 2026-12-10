@@ -161,7 +161,7 @@ export async function boot(root, opts = {}) {
     ui.querySelector('[data-r=go]').onclick = () => start(i, 1, r.snap); ui.querySelector('[data-r=new]').onclick = () => { clearResume(); start(i); }; ui.querySelector('[data-r=back]').onclick = renderMap;
   }
   function start(i, speed = 1, snap = null) {
-    G.idx = i; G.L = LEVELS[i]; G.w = newWorld(G.L); if (snap) restore(G.w, snap); G.jumps = 0; R.resetCam(G.w, G.L); G.label = `${G.L.id}  ${G.L.name}`; G.labelT = 150; G.saved = null; G.speed = speed; G.acc = 0;
+    G.idx = i; G.nb = 0; G.nh = 0; G.L = LEVELS[i]; G.w = newWorld(G.L); if (snap) restore(G.w, snap); G.jumps = 0; R.resetCam(G.w, G.L); G.label = `${G.L.id}  ${G.L.name}`; G.labelT = 150; G.saved = null; G.speed = speed; G.acc = 0;
     input.clear(); setScreen('play'); audio.music(G.L.music ?? worldOf(G.L)); if (!settings.music) audio.apply();
     if (location.hash !== '#lvl=' + G.L.id) history.replaceState(null, '', '#lvl=' + G.L.id);
   }
@@ -192,7 +192,8 @@ export async function boot(root, opts = {}) {
       if (e === 'land') R.dust(p.x + 6, p.y + p.h, 4);
       if (e === 'float') R.bubs(p.x + 6, p.y + 8, 6, 0.9);
       if (e === 'floatpop') R.bubs(p.x + 6, p.y + 8, 8, 1.3);
-      if (e === 'bbounce') { R.bubs(p.x + 6, p.y + p.h, 7, 1.2); if (!settings.rm) R.shake = Math.max(R.shake, 2); }
+      if (e === 'hurt') G.nh = (G.nh | 0) + 1; // counted for the daily challenges (reported once, when the level is cleared)
+      if (e === 'bbounce') { G.nb = (G.nb | 0) + 1; R.bubs(p.x + 6, p.y + p.h, 7, 1.2); if (!settings.rm) R.shake = Math.max(R.shake, 2); }
       if (e === 'trap') R.bubs(p.x + 6, p.y + 6, 3, 0.6);
       if (e === 'power') { G.label = 'Bubble power! Faster bubbles, and 4 at once'; G.labelT = 150; }
       if (e === 'boss') { G.label = G.w.boss.name + '!'; G.labelT = 150; }
@@ -216,7 +217,7 @@ export async function boot(root, opts = {}) {
     const newBest = !rec.best || ms < rec.best;
     rec.done = true; rec.best = newBest ? ms : rec.best; rec.stars = Math.max(rec.stars || 0, w.stars); rec.big = [0, 1, 2].map((k) => !!(rec.big[k] || w.big[k]));
     prog.levels[L.id] = rec; saveP(); clearResume();
-    import('../../retention/track.js').then((t) => t.track('quest-level', 1)).catch(() => {});
+    { const nb = G.nb | 0, nh = G.nh | 0, bg = w.big.filter(Boolean).length; import('../../retention/track.js').then((t) => { t.track('quest-level', 1); if (nb) t.track('quest-bounce', nb); if (!nh) t.track('quest-nodmg', 1); if (bg) t.track('quest-big', bg); }).catch(() => {}); }
     const nBig = w.big.filter(Boolean).length; const next = G.idx + 1 < LEVELS.length && unlocked(G.idx + 1) && !(L.id === '8-5' && LEVELS[G.idx + 1].need);
     const opened = LEVELS.filter((l) => l.need && l.need > bigBefore && l.need <= totalBig()); if (opened.length) setTimeout(() => toast(`Secret level ${opened.map((l) => l.id + ' ' + l.name).join(', ')} unlocked!`), 600);
     const finale = L.id === '8-5';

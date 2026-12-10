@@ -116,7 +116,7 @@ export function createGames(ctx) {
         : net.fs.getDoc(net.fs.doc(db, 'games', curGid)).then((s) => s.exists() && [...(s.data().players || []), ...(s.data().left || [])].includes(myUid())).catch(() => false);
       seated.then((ok) => { if (ok) recordAndShow(type, { r, pts }); });
     }
-    if (!spectator && !/^Game cancelled/i.test(title || '')) import('../retention/track.js').then((t) => { t.track('game'); if (win && (vsBot || !noReward)) t.track('win'); }).catch(() => {});
+    if (!spectator && !/^Game cancelled/i.test(title || '')) import('../retention/track.js').then((t) => { const w = win && (vsBot || !noReward); t.track('game'); if (w) t.track('win'); if (curType && /^[a-z]{3,12}$/.test(curType)) { t.track(curType + '-play'); if (w) t.track(curType + '-win'); } }).catch(() => {});
     if (win) { burst(m, 18); sfx.play('win'); if (!noReward) dispatchEvent(new CustomEvent('kemy:xp', { detail: { n: vsBot ? 12 : 25 } })); if (!noReward) dispatchEvent(new CustomEvent('kemy:coins', { detail: { src: 'win', n: vsBot ? COIN_BOT : COIN_ONLINE, why: vsBot ? 'for beating a bot' : 'for winning' } })); } else sfx.play(title.startsWith('Draw') ? 'tap' : 'lose');
   }
   const ui = { shell, chip, rematchFollower, emoteBar, wireEmotes, burst, floatEmote, resultModal, link, net, signedIn, myUid, addCpuResult, sfx, STAR, CONTROLLER, wireMute, muteBtn };
