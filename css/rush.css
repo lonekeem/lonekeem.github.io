@@ -119,3 +119,10 @@ html.rush-on .gm-radio, html.rush-on .gmr-toast { display: none !important; }
   .rush-hero { aspect-ratio: auto; height: min(55vh, calc((100vw - 32px) / 2)); height: min(55dvh, calc((100vw - 32px) / 2)); }
 }
 @media (orientation: landscape) and (max-height: 340px) { .rush-result .rush-res div { padding: 3px 8px; font-size: .8rem; } .rush-result h2 { font-size: 1.02rem; } }
+/* Paint swatches (Kemy Rewards unlockables) */
+.rush-paints{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 0 6px;-webkit-overflow-scrolling:touch}
+.rush-paint{flex:none;width:72px;min-height:64px;border-radius:14px;border:2px solid rgba(160,110,255,.35);background:#1a1030;color:#f4f1fa;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;cursor:pointer}
+.rush-paint i{width:30px;height:30px;border-radius:50%;border:2px solid #2b1d4a;display:block}
+.rush-paint small{font-size:.68rem;line-height:1.1;text-align:center}
+.rush-paint.on{border-color:#ffd23f;box-shadow:0 0 0 2px rgba(255,210,63,.35)}
+.rush-paint.lock i{filter:grayscale(.85) brightness(.6)}

@@ -1,12 +1,13 @@
 // Kemy Hill Rush: menu, stage select, garage, solo drive and vs-computer races. Online rooms are in online.js.
-import { GAME_NAME, STAGES, STAGE, VEHICLES, VEHICLE, UPGRADES, MAX_LV, upgradeCost, tuned, DIA_RUN_CAP, DIA_DAY_CAP, COIN_RUN_CAP, COIN_DAY_CAP, RACE_LEN } from './data.js';
+import { GAME_NAME, STAGES, STAGE, VEHICLES, VEHICLE, UPGRADES, MAX_LV, upgradeCost, tuned, DIA_RUN_CAP, DIA_DAY_CAP, COIN_RUN_CAP, COIN_DAY_CAP, RACE_LEN, PAINTS } from './data.js';
+import { unlocked as rtUnlocked, UNLOCK as RT_UNLOCK, needText as rtNeed } from '../retention/state.js';
 import { rushStore } from './store.js';
 import { drawScene } from './scene.js';
 import { KEMY, CAPY, snap } from './driver.js';
 
 export function loadCss() {
   if (document.getElementById('rush-css')) return;
-  const l = document.createElement('link'); l.id = 'rush-css'; l.rel = 'stylesheet'; l.href = 'css/rush.css?v=3'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.id = 'rush-css'; l.rel = 'stylesheet'; l.href = 'css/rush.css?v=4'; document.head.appendChild(l);
 }
 // Menus keep the wide now-playing pill at the bottom so it does not sit on Pal Park,
 // Arcade, and All games. A race is full screen, so the button moves to the top-right.
@@ -114,7 +115,9 @@ export async function page(ctx, b, params, token) {
       <div class="rush-hero"><canvas id="rush-gc"></canvas></div>
       <div><h3 class="rush-h">${esc(v.name)} <small class="muted">${esc(v.type)}</small></h3>
         <div class="rush-stats">${STAT(tv).map(([n, f]) => `<div><span style="width:78px">${n}</span><b><s style="width:${Math.round(Math.max(0.06, Math.min(1, f)) * 100)}%"></s></b></div>`).join('')}</div></div>
-      ${own ? `<div class="rush-ups">${UPGRADES.map((u) => { const l = st.lv(vid, u.id), c = upgradeCost(vid, u.id, l); return `<div class="rush-up"><span style="font-size:24px">${u.icon}</span><span><b>${u.name}</b> <small class="muted">${u.what}</small><span class="pips">${Array.from({ length: MAX_LV }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span></span>
+      ${own ? `<h3 class="rush-h">🎨 Paint <small class="muted">earned in 🎁 Rewards</small></h3><div class="rush-paints" role="radiogroup" aria-label="Car paint">${PAINTS.map((pj) => { const ok = pj.id === 'stock' || !!pass || rtUnlocked(pj.id, uid), on = st.paint === pj.id;
+        return `<button type="button" class="rush-paint${on ? ' on' : ''}${ok ? '' : ' lock'}" data-paint="${pj.id}" role="radio" aria-checked="${on}" aria-label="${esc(pj.name)}${ok ? '' : ' (locked)'}" title="${esc(pj.name)}"><i style="background:${pj.body || v.body};box-shadow:inset -8px -8px 0 ${pj.acc || v.acc}"></i><small>${ok ? esc(pj.name) : '🔒'}</small></button>`; }).join('')}</div>
+      <div class="rush-ups">${UPGRADES.map((u) => { const l = st.lv(vid, u.id), c = upgradeCost(vid, u.id, l); return `<div class="rush-up"><span style="font-size:24px">${u.icon}</span><span><b>${u.name}</b> <small class="muted">${u.what}</small><span class="pips">${Array.from({ length: MAX_LV }, (_, k) => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</span></span>
         ${l >= MAX_LV ? '<span class="btn btn-sm btn-ghost" aria-disabled="true">MAX</span>' : `<button type="button" class="btn btn-sm" data-up="${u.id}" ${st.canPay(c) ? '' : 'aria-disabled="true"'}>${pass ? 'Free' : '⭐ ' + fmt(c)}</button>`}</div>`; }).join('')}
         ${pass && UPGRADES.some((u) => st.lv(vid, u.id) < MAX_LV) ? '<button type="button" class="btn btn-ghost btn-block" id="rush-max">⚡ Max every upgrade (free with your pass)</button>' : ''}</div>
         ${D().vid === vid ? '<p class="muted small">✅ You are driving this one.</p>' : `<button type="button" class="btn btn-block" id="rush-use">Drive the ${esc(v.name)}</button>`}`
@@ -134,6 +137,9 @@ export async function page(ctx, b, params, token) {
       if (!confirm(`Unlock the ${v.name} for ⭐ ${fmt(v.cost)} Rush Stars?`)) return; if (st.buyVehicle(vid)) { ui.sfx.play('cheer'); toast(`${v.name} is yours!`); garage(); } };
     const mx = $('#rush-max'); if (mx) mx.onclick = () => { if (st.maxAll(vid, UPGRADES.map((u) => u.id))) { ui.sfx.play('cheer'); garage(); } };
     const use = $('#rush-use'); if (use) use.onclick = () => { st.pick('vid', vid); tap(); garage(); };
+    main.querySelectorAll('.rush-page [data-paint]').forEach((el) => el.onclick = () => { const id = el.dataset.paint;
+      if (id !== 'stock' && !pass && !rtUnlocked(id, uid)) { ui.sfx.play('wrong'); toast(`🔒 ${rtNeed((RT_UNLOCK[id] || {}).need)} to unlock this paint. See 🎁 Rewards.`); return; }
+      st.setPaint(id); tap(); garage(); });
   }
 
   // ---------------------------------------------------------------- play
@@ -150,13 +156,14 @@ export async function page(ctx, b, params, token) {
   function cpu() { run('cpu'); }
   // bots drive YOUR car (fair race): two a little slower, one even (a notch faster on the late stages)
   function botField(s) {
-    const vid = D().vid, u = st.ups(vid), e = u.engine || 0, lv = (d) => ({ ...u, engine: Math.max(0, Math.min(5, e + d)) });
+    const vid = D().vid, { paint: _p, ...u } = st.ups(vid), e = u.engine || 0, lv = (d) => ({ ...u, engine: Math.max(0, Math.min(5, e + d)) }); // bots keep factory paint
     const hard = STAGES.indexOf(s) >= 5 ? 1 : 0;
     return [{ name: 'Capy Bot', pal: CAPY, vid, ups: lv(0), skill: 0.5, pace: 0.9 }, { name: 'Kemy Bot', pal: KEMY, vid, ups: lv(0), skill: 0.6, pace: 0.96 }, { name: 'Zippy Capy', pal: CAPY, vid, ups: lv(hard), skill: 0.72, pace: 1 }];
   }
 
   async function soloEnd(r, s) {
     const nb = st.best(s.id, r.dist); const got = st.addStars(r.stars);
+    import('../retention/track.js').then((t) => { t.track('rush-dist', Math.round(r.dist || 0)); t.track('rush-flips', r.flips | 0); }).catch(() => {});
     // real wallets: Star Coins for a good run, diamonds found on the road (both capped per run and per day)
     // pass holders already have ∞ Star Coins + diamonds (the wallets skip earning for them), so nothing is sent
     let coins = 0, dias = 0; const signed = ui.signedIn() && !pass;

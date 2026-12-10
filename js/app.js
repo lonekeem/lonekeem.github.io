@@ -700,10 +700,12 @@ const routes = [
   [/^#\/live\/new$/, gated((t) => live.pageGoLive(t)), 'new'],
   [/^#\/live\/([\w-]+)$/, (id, t) => live.pageLive(id, t), ''],
   [/^#\/pals(?:\/(gallery|shop|store|store-bg))?$/, (sub, t) => pals.page(main, t, stale, sub), 'me'],
-  [/^#\/park$/, () => park.page(), 'games'],
+  [/^#\/park$/, () => { import('./retention/track.js').then((m) => m.track('park')).catch(() => {}); return park.page(); }, 'games'],
   [/^#\/street$/, () => park.page(), 'games'], // Kemy Street: the Halloween district of the Pal Park world (js/world/)
   [/^#\/arcade(?:\/([\w-]+))?(?:\?(.*))?$/, (id, q) => import('./pals/minigames.js').then((m) => (arcade = arcade || m.createArcade({ S, db, main, esc, toast, friendlyError, requireAuth, openModal, closeModal, sendMessage, getProfile })).page(id, q)), 'games'],
   [/^#\/scores(?:\/([\w-]+))?(?:\?(.*))?$/, (g, q, t) => import('./leaderboard.js').then((m) => m.scoreboardPage(main, { game: g || 'all', tab: new URLSearchParams(q || '').get('tab') || 'all', S, stale: () => stale(t) })), 'games'],
+  // Rewards: daily gift, challenges, weekly boards, unlockables, invites (js/retention/, loads only here)
+  [/^#\/rewards$/, (t) => import('./retention/hub.js').then((m) => m.page(main, { S, db, esc, toast, friendlyError, limited: () => safety.limited(), stale: () => stale(t) })), 'games'],
   [/^#\/share$/, () => import('./share-kemy.js').then((m) => m.mountShare(main, { toast, back: '#/games' })), 'games'],
   [/^#\/games\/pals(?:\/([\w-]+))?(?:\?(.*))?$/, (b, q) => palGames.page(b, Object.fromEntries(new URLSearchParams(q || ''))), 'games'],
   [/^#\/games(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?(.*))?$/, (a, b, q, t) => games.page(a, b, q, t), 'games'],
@@ -1954,8 +1956,9 @@ onAuthStateChanged(auth, async (user) => {
       }
     } catch (e) { console.error(e); }
   }
-  if (!user) await loadOfficialAdmins();
+  if (!user) { try { localStorage.removeItem('kemy-rt-uid'); } catch { /* ok */ } await loadOfficialAdmins(); }
   await mod.rolesReady;
+  if (user && S.profile) { try { localStorage.setItem('kemy-rt-uid', user.uid); if (!localStorage.getItem('kemy-tour-v1')) setTimeout(() => import('./retention/tour.js').then((m) => m.maybeTour(S)).catch(() => {}), 5000); } catch { /* private mode */ } }
   if (user && S.profile) { devices.start(user); import('./push.js').then((m) => m.start(user)).catch(() => {}); }
   else { devices.stop(); import('./push.js').then((m) => m.stop()).catch(() => {}); }
   S.ready = true;

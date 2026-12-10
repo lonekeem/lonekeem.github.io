@@ -216,6 +216,7 @@ export async function boot(root, opts = {}) {
     const newBest = !rec.best || ms < rec.best;
     rec.done = true; rec.best = newBest ? ms : rec.best; rec.stars = Math.max(rec.stars || 0, w.stars); rec.big = [0, 1, 2].map((k) => !!(rec.big[k] || w.big[k]));
     prog.levels[L.id] = rec; saveP(); clearResume();
+    import('../../retention/track.js').then((t) => t.track('quest-level', 1)).catch(() => {});
     const nBig = w.big.filter(Boolean).length; const next = G.idx + 1 < LEVELS.length && unlocked(G.idx + 1) && !(L.id === '8-5' && LEVELS[G.idx + 1].need);
     const opened = LEVELS.filter((l) => l.need && l.need > bigBefore && l.need <= totalBig()); if (opened.length) setTimeout(() => toast(`Secret level ${opened.map((l) => l.id + ' ' + l.name).join(', ')} unlocked!`), 600);
     const finale = L.id === '8-5';

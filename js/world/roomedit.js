@@ -181,7 +181,7 @@ const CAT_OF = {
   tv: 'tech', tg: 'tech', ts: 'tech', tr: 'tech', tw: 'tech', tl: 'tech', tx: 'tech', th: 'tech', sp: 'tech', gc: 'tech', bx: 'tech', st: 'tech', cd: 'tech',
   rc: 'furn', ls: 'furn', dk: 'furn', dt: 'furn', bt: 'furn', wd: 'furn', ct: 'furn', ns: 'furn',
   la: 'light', fl: 'light', ne: 'light', fb: 'fun', cg: 'furn', mf: 'furn', cu: 'wall', pg: 'wall', pk: 'wall', cn: 'furn',
-  ac: 'fun', gt: 'fun', dm: 'fun', tp: 'fun', pb: 'fun', pd: 'fun', hp: 'hol', hg: 'hol', hc: 'hol', xt: 'hol', xg: 'hol'
+  ac: 'fun', gt: 'fun', dm: 'fun', tp: 'fun', pb: 'fun', pd: 'fun', hp: 'hol', hg: 'hol', hc: 'hol', xt: 'hol', xg: 'hol', rt: 'fun', rk: 'light', rb: 'furn'
 };
 export const catOf = (code) => CAT_OF[code] || 'furn';
 

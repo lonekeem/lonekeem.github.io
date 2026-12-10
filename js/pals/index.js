@@ -81,7 +81,7 @@ export function createPals(ctx) {
   async function commit(p, patch, host) {
     const before = stageOf(p.level || 1), lvBefore = p.level || 1;
     try { await mine.store.save(p, patch); } catch (e) { console.warn('Pal save failed', e); toast(friendlyError(e)); return false; }
-    if (host && patch.xpGain > 0 && patch.xpGain < 60) shop.earn('care', 5, 'for caring');
+    if (host && patch.xpGain > 0 && patch.xpGain < 60) { shop.earn('care', 5, 'for caring'); import('../retention/track.js').then((t) => t.track('care')).catch(() => {}); }
     if (stageOf(p.level) > before) glowUp(p); else if (p.level > lvBefore) toast(`${p.name} reached level ${p.level}!`);
     host && host(); return true;
   }
