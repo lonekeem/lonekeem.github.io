@@ -1,7 +1,7 @@
 // Kemy World big map: six new cities, long highways, bridges over the rivers + the Sparkle Sea, private estates.
 // Everything here streams in 100 m chunks around the player (built a chunk at a time, dropped when far away),
 // so phones only ever hold the few chunks nearby. No database reads at all (pure layout data). Written by Lone Keem.
-import { HOUSES, ROADS4, CITIES, ESTATES, WATER, WATER_Y, BRIDGES, FLAT, OLD, BOUNDS, bigGround, waterD, roadD, isBig, palaceBays } from './layout.js';
+import { HOUSES, ROADS4, ROAD_LAYER, CITIES, ESTATES, WATER, WATER_Y, BRIDGES, FLAT, OLD, BOUNDS, bigGround, worldGround, waterD, roadD, isBig, palaceBays } from './layout.js';
 const CH = 100, GX0 = -1300, GZ0 = -160;
 export const chunkKey = (x, z) => Math.floor((x - GX0) / CH) + ',' + Math.floor((z - GZ0) / CH);
 export const Lh = (h, lx, lz) => [h.x + (h.face > 0 ? lx : -lx), h.z + (h.face > 0 ? lz : -lz)];
@@ -34,9 +34,9 @@ export const estateRoadD = (h) => ({ '-300,18': 34, '-820,18': 34, '-440,604': 4
 export const GALLERY = { lx: 22, lz: 0, w: 20, dep: 6.6 };
 
 export function attachCities(api, W, K) {
-  const { THREE, scene, Q, LOW, box } = api; const { put, flush, G, std, rng } = K; const glowMat = K.glowMat;
+  const { THREE, scene, Q, LOW, box } = api; const { put, flush, G, std, rng } = K; const glowMat = K.glowMat; const pbias_ = K.bias || (() => {}); const rb = (rd) => ((ROAD_LAYER[rd.id] ?? 1) - 1) * 5e-7;
   const root = new THREE.Group(); root.name = 'kemy-cities'; scene.add(root);
-  const M = { ground: api.terrainMat || std('#fff', { vc: true, r: 1 }), road: std('#fff', { vc: true, r: 0.92 }), mark: std('#fff', { vc: true, r: 0.55, x: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 } }), wall: std('#fff', { vc: true, r: 0.85 }), roof: std('#fff', { vc: true, r: 0.7 }), trim: std('#fff', { vc: true, r: 0.55 }),
+  const M = { ground: api.terrainMat || std('#fff', { vc: true, r: 1 }), road: std('#fff', { vc: true, r: 0.92 }), mark: std('#fff', { vc: true, r: 0.55, x: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 } }), wall: std('#fff', { vc: true, r: 0.85 }), roof: std('#fff', { vc: true, r: 0.7 }), trim: std('#fff', { vc: true, r: 0.55 }),
     leaf: std('#fff', { vc: true, r: 0.9 }), glow: glowMat || new THREE.MeshBasicMaterial({ vertexColors: true }), water: new THREE.MeshStandardMaterial({ color: '#3fa7d6', roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 }) };
   // water: one plane per river / sea piece (cheap: 2 triangles each). The old sea mesh already covers z < 774 east.
   for (const w of WATER) { const z0 = w.id === 'sea' ? 770 : w.z0, x0 = w.x0, x1 = w.x1, z1 = w.z1; const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 + 16, z1 - z0 + (w.id === 'sea' ? 30 : 16)), M.water); m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, WATER_Y - (w.id === 'sea' ? 0.01 : 0), (z0 + z1) / 2 + (w.id === 'sea' ? 8 : 0)); m.renderOrder = 1; root.add(m); }
@@ -54,13 +54,13 @@ export function attachCities(api, W, K) {
     const col = new THREE.Color(); const big = isBig(x0 + 1, z0 + 1) && isBig(x0 + CH - 1, z0 + CH - 1);
     // ground tile
     if (big) { const n = LOW ? 16 : 28; const gg = new THREE.PlaneGeometry(CH, CH, n, n); gg.rotateX(-Math.PI / 2); gg.translate(x0 + CH / 2, 0, z0 + CH / 2); const p = gg.attributes.position, c = new Float32Array(p.count * 3); const cA = new THREE.Color('#4f9a3f'), cB = new THREE.Color('#6cb350'), cS = new THREE.Color('#d9c38a'), cR = new THREE.Color('#7b8a5a');
-      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); const y = bigGround(x, z); p.setY(i, y - 0.06); const nz = Math.sin(x * 0.13) * Math.cos(z * 0.11) * 0.5 + 0.5; col.copy(cA).lerp(cB, nz); const wd = waterD(x, z); if (wd < 10) col.lerp(cS, 1 - Math.max(0, wd) / 10); if (y > FLAT + 4) col.lerp(cR, Math.min(1, (y - FLAT - 4) / 10)); c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); const y = worldGround(x, z, bigGround(x, z)); p.setY(i, y - 0.06); const nz = Math.sin(x * 0.13) * Math.cos(z * 0.11) * 0.5 + 0.5; col.copy(cA).lerp(cB, nz); const wd = waterD(x, z); if (wd < 10) col.lerp(cS, 1 - Math.max(0, wd) / 10); if (y > FLAT + 4) col.lerp(cR, Math.min(1, (y - FLAT - 4) / 10)); c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
       gg.setAttribute('color', new THREE.BufferAttribute(c, 3)); gg.computeVertexNormals(); const m = new THREE.Mesh(gg, M.ground); m.receiveShadow = true; g.add(m); }
     // roads (+ sidewalks on city streets, dashed centre lines, shoulders on highways)
-    const y = FLAT + 0.035; for (const R of P.roads) { const { r, a, b } = R; const len = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[0] - a[0], b[1] - a[1]), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2; const ext = (R.first || R.last) ? Math.min(r.w * 0.22, 1.4) : 0.02; const seam = ((r.id && r.id.charCodeAt(r.id.length - 1)) || 0) & 1 ? 0.008 : 0;
-      put(k + 'road', G.plane, r.hw ? '#3a3c46' : '#41434d', cx, y + seam, cz, ang, r.w, 1, len + ext);
+    const y = FLAT + 0.035; for (const R of P.roads) { const { r, a, b } = R; const len = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[0] - a[0], b[1] - a[1]), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2; const extA = R.first ? Math.min(r.w * 0.22, 1.4) / 2 : 0, extB = R.last ? Math.min(r.w * 0.22, 1.4) / 2 : 0; const seam = 0; const ddx = (b[0] - a[0]) / len, ddz = (b[1] - a[1]) / len, sh = (extB - extA) / 2; // pieces of one road meet edge to edge (no 2 cm overlaps = no blinking seams)
+      pbias_(rb(r)); put(k + 'road', G.plane, r.hw ? '#3a3c46' : '#41434d', cx + ddx * sh, y + seam, cz + ddz * sh, ang, r.w, 1, len + extA + extB); pbias_(0);
       if (r.hw) { for (const s of [-1, 1]) put(k + 'mark', G.plane, '#f4f4f5', cx + Math.cos(ang) * s * (r.w / 2 - 0.5), y + seam + 0.014, cz - Math.sin(ang) * s * (r.w / 2 - 0.5), ang, 0.16, 1, len); }
-      else if (r.w >= 8) for (const s of [-1, 1]) { const ox = Math.cos(ang) * s * (r.w / 2 + 1.3), oz = -Math.sin(ang) * s * (r.w / 2 + 1.3); put(k + 'road', G.box, '#c9c4bb', cx + ox, FLAT + 0.09, cz + oz, ang, 2.6, 0.14, len + ext); }
+      else if (r.w >= 8) for (const s of [-1, 1]) { const ox = Math.cos(ang) * s * (r.w / 2 + 1.3), oz = -Math.sin(ang) * s * (r.w / 2 + 1.3); put(k + 'road', G.box, '#c9c4bb', cx + ox + ddx * sh, FLAT + 0.09, cz + oz + ddz * sh, ang, 2.6, 0.14, len + extA + extB); }
       for (let t = 2; t < len - 2; t += r.hw ? 6 : 4) { const q = t / len; put(k + 'mark', G.plane, r.hw ? '#ffd84a' : '#f2f2f2', a[0] + (b[0] - a[0]) * q, y + seam + 0.016, a[1] + (b[1] - a[1]) * q, ang, 0.16, 1, r.hw ? 3 : 2); } }
     // bridges: deck, side rails (colliders), pillars down into the water
     for (const B of P.bridges) { const { b, a, c } = B; const len = Math.hypot(c[0] - a[0], c[1] - a[1]), ang = Math.atan2(c[0] - a[0], c[1] - a[1]), cx = (a[0] + c[0]) / 2, cz = (a[1] + c[1]) / 2;

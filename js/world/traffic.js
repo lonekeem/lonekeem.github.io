@@ -51,7 +51,7 @@ export function attachTraffic(api, W) { const { THREE, scene, Q, P, ground } = a
   const st = { cars: 0, cap: CAP, signals: 0, junctions: 0, edges: 0, shownSig: 0, stoppedRed: 0 }; window.__kt = st;
   const tm = new THREE.Matrix4(), tq = new THREE.Quaternion(), tv = new THREE.Vector3(), ts = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   // ---------------------------------------------------------------- markings (per tile InstancedMesh, built lazily)
-  const markMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const markMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 });
   const quad = new THREE.PlaneGeometry(1, 1); quad.rotateX(-Math.PI / 2); const tiles = new Map(); const TILE = 400;
   const fillMat = new THREE.MeshStandardMaterial({ color: '#3a3c46', roughness: 0.92 }); const disc = new THREE.CircleGeometry(1, 20); disc.rotateX(-Math.PI / 2);
   function marks() { const L = []; const add = (x, z, ang, w, l, c) => L.push([x, z, ang, w, l, c]); const done = new Set();
@@ -70,7 +70,7 @@ export function attachTraffic(api, W) { const { THREE, scene, Q, P, ground } = a
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false; im.receiveShadow = false; im.visible = false; const [i, j] = k.split(',').map(Number); im.userData.c = [(i + 0.5) * TILE, (j + 0.5) * TILE]; root.add(im); tiles.set(k, im); n += L.length; }
     // rounded corner fills where two roads meet at an angle (smooth curves instead of notched corners)
     const corners = G.nodes.filter((n2) => n2.deg === 2 && Math.abs(n2.out[0].dx * n2.out[1].dx + n2.out[0].dz * n2.out[1].dz) < 0.7);
-    if (corners.length) { const im = new THREE.InstancedMesh(disc, fillMat, corners.length); corners.forEach((c, i) => { const w = Math.max(c.out[0].r.w, c.out[1].r.w) / 2 + 0.2; tm.compose(tv.set(c.x, FLAT + 0.028, c.z), tq.identity(), ts.set(w, 1, w)); im.setMatrixAt(i, tm); }); im.computeBoundingSphere(); root.add(im); }
+    if (corners.length) { const im = new THREE.InstancedMesh(disc, fillMat, corners.length); corners.forEach((c, i) => { const w = Math.max(c.out[0].r.w, c.out[1].r.w) / 2 + 0.2; tm.compose(tv.set(c.x, FLAT + 0.02, c.z), tq.identity(), ts.set(w, 1, w)); im.setMatrixAt(i, tm); }); im.computeBoundingSphere(); root.add(im); }
     st.marks = n; st.corners = corners.length; }
   // ---------------------------------------------------------------- stoplights (nearby junctions packed into shared instanced meshes)
   const poleG = new THREE.CylinderGeometry(0.1, 0.12, 5.2, 6); poleG.translate(0, 2.6, 0); const armG = new THREE.BoxGeometry(1, 0.12, 0.12); armG.translate(0.5, 0, 0);

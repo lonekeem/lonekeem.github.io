@@ -252,10 +252,27 @@ export function bigGround(x, z) { let h = FLAT;
   if (x < OLD.x0 && x > -150 && z < 88) h += 13 * sstep(-150, -102, x) * sstep(95, 70, z);
   const wd = waterD(x, z); if (wd < 8) h = Math.min(h, FLAT - 3.6 * (1 - sstep(-3, 8, wd)));
   return h; }
+// 🛣️ road flicker fix: rim hills at the east edge of the big map (x > 375) climbed over the east shoulder of the SE highway
+// (x 363..381). Where grass rises through the asphalt the two surfaces cross and blink. Cap the ground under every road at street level FLAT
+// (3.5 cm below the road surface, same as everywhere else), easing back to the normal hills 6 m past the road edge. Only lowers, never raises,
+// and only beside roads, so hills away from roads and flat streets are unchanged (walking/driving height on roads stays FLAT).
+// Roads are bucketed into 64 m cells (built once) so each ground sample only checks the few roads near it.
+const RC_CELL = 64; let RC_GRID = null;
+function roadCut(x, z, h) { if (h <= FLAT) return h;
+  if (!RC_GRID) { RC_GRID = new Map(); for (const r of ALL_ROADS()) { const x0 = Math.min(r.a[0], r.b[0]) - r.w / 2 - 6, x1 = Math.max(r.a[0], r.b[0]) + r.w / 2 + 6, z0 = Math.min(r.a[1], r.b[1]) - r.w / 2 - 6, z1 = Math.max(r.a[1], r.b[1]) + r.w / 2 + 6;
+      for (let i = Math.floor(x0 / RC_CELL); i <= Math.floor(x1 / RC_CELL); i++) for (let j = Math.floor(z0 / RC_CELL); j <= Math.floor(z1 / RC_CELL); j++) { const k = i + ',' + j; if (!RC_GRID.has(k)) RC_GRID.set(k, []); RC_GRID.get(k).push(r); } } }
+  const list = RC_GRID.get(Math.floor(x / RC_CELL) + ',' + Math.floor(z / RC_CELL)); if (!list) return h; let d = 1e9;
+  for (let i = 0; i < list.length; i++) { const r = list[i]; const dd = segD(x, z, r) - r.w / 2; if (dd < d) d = dd; if (d <= 0) break; }
+  // 6 m ease only on the streamed big map (SE highway by the east rim hills). In the old east area the snowy peaks and red mesas
+  // start right at the edge of hW2 / hE2 (z 296..332); easing there cut a green band into the snow, so there the ground is only capped under the road.
+  const ease = isBig(x, z) ? 6 : 0;
+  if (d > ease) return h; if (d <= 0) return FLAT; const k = 1 - sstep(0, ease, d); return h + (FLAT - h) * k; }
 // Pal Park calls this with its own park height h (already including its rim hills): the south edge melts into the flat
 // street level and the outer world rim gets gentle hills.
 export function worldGround(x, z, h) { const { W, H } = PARK;
   if (x > ROMS_X) return FLAT;
+  return roadCut(x, z, worldGround1(x, z, h)); }
+function worldGround1(x, z, h) { const { W, H } = PARK;
   { const f = DEALER; if (x > f.x0 - 8 && x < f.x1 + 10 && z > f.z0 - 12 && z < f.z1 + 8) { const k = Math.min(sstep(f.x0 - 8, f.x0, x), 1 - sstep(f.x1 + 4, f.x1 + 10, x), sstep(f.z0 - 12, f.z0 - 4, z), 1 - sstep(f.z1, f.z1 + 8, z)); if (k >= 1) return FLAT; if (k > 0) return FLAT + (worldGround0(x, z, h) - FLAT) * (1 - k); } }
   { const f = THEATER.flat; if (x > f.x0 - 6 && x < f.x1 + 6 && z > f.z0 - 6 && z < f.z1 + 6) { const k = Math.min(sstep(f.x0 - 6, f.x0, x), 1 - sstep(f.x1, f.x1 + 6, x), sstep(f.z0 - 6, f.z0, z), 1 - sstep(f.z1, f.z1 + 6, z)); if (k >= 1) return FLAT; if (k > 0) return FLAT * k + worldGround0(x, z, h) * (1 - k); } }
   return worldGround0(x, z, h); }
@@ -266,7 +283,11 @@ function worldGround0(x, z, h) { const { W, H } = PARK;
   // neighborhood rim (west + south of the street) fades out toward the east side
   // (the south side of the street is now the Open Plains: only the far west / far south edges rise)
   const pl = x < PLAINS.x1 + 4 ? sstep(PLAINS.z0 - 8, PLAINS.z0, z) : 0;
-  const rimN = Math.max(BOUNDS.x0 + 10 - x, (z - 164) * (1 - east) * (1 - pl), (z - PLAINS.z1) * (1 - east), 0);
+  // 🛣️ road flicker fix: the old south rim term (z - 164) made a grass ridge ~1 m high across z 165..173 (the south end of Kemy
+  // Street, where the road into the Open Plains runs). The ridge rose through the flat road, so grass covered a band of asphalt and the
+  // two surfaces fought for the depth buffer where they crossed (blinking road). The Open Plains starts flat at z 174, so the south rim
+  // now only rises past the far south edge of the plains (z - PLAINS.z1), as the comment above says.
+  const rimN = Math.max(BOUNDS.x0 + 10 - x, (z - PLAINS.z1) * (1 - east), 0);
   // east side: outer rim hills, rolling countryside, beach slope down to the sea
   const rimE = Math.max(x - 374, -66 - z, 0) * east;
   // rim hills are capped (soft) at ~16 m: they used to grow quadratically into km-high walls whose stretched grass
@@ -311,3 +332,30 @@ export const DEAD_ENDS = (() => { const all = ALL_ROADS(), out = [];
   for (const r of ROADS.concat(ROADS2, ROADS3)) { if (r.w <= 6 || r.id === 'e0') continue; for (const e of ['a', 'b']) { const p = r[e], q = e === 'a' ? r.b : r.a;
     if (all.some((o) => o !== r && segD(p[0], p[1], o) <= o.w / 2 + 1)) continue; const L = Math.hypot(p[0] - q[0], p[1] - q[1]);
     out.push({ id: r.id, x: p[0], z: p[1], w: r.w, dx: (p[0] - q[0]) / L, dz: (p[1] - q[1]) / L }); } } return out; })();
+
+// 🛣️ Road surface layers (road flicker fix). Where two different roads overlap (crossings, T-junctions, end-to-end joins)
+// their asphalt planes used to sit at the same height, so the depth buffer could not tell them apart and the spot blinked.
+// Each road gets a layer 1..4 so that any two roads that overlap get different layers. The road meshes are not moved; the layer only
+// picks a tiny depth-buffer bias in the road shader (see roadBiasMat in kemyworld.js), so there is no visible step.
+// Pure math, runs once when the layout loads (a few ms).
+const ROAD_LAYER_RAW = (() => {
+  const roads = ALL_ROADS(), adj = roads.map(() => new Set());
+  const rect = (r) => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), dx = (r.b[0] - r.a[0]) / L, dz = (r.b[1] - r.a[1]) / L, e = Math.min(r.w * 0.22, 1.4) / 2 + 0.01;
+    const a = [r.a[0] - dx * e, r.a[1] - dz * e], b = [r.b[0] + dx * e, r.b[1] + dz * e], nx = -dz * (r.w / 2 + 0.01), nz = dx * (r.w / 2 + 0.01);
+    const q = [[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]]; let s = 0; for (let i = 0; i < 4; i++) { const A = q[i], B = q[(i + 1) % 4]; s += A[0] * B[1] - B[0] * A[1]; } return s < 0 ? q.reverse() : q; };
+  const polys = roads.map(rect);
+  const bb = polys.map((q) => [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))]);
+  const clipArea = (subj, cl) => { let out = subj;
+    for (let i = 0; i < cl.length && out.length; i++) { const A = cl[i], B = cl[(i + 1) % cl.length], inp = out; out = [];
+      const inside = (P) => (B[0] - A[0]) * (P[1] - A[1]) - (B[1] - A[1]) * (P[0] - A[0]) >= 0;
+      const inter = (P, Q) => { const a1 = B[1] - A[1], b1 = A[0] - B[0], c1 = a1 * A[0] + b1 * A[1], a2 = Q[1] - P[1], b2 = P[0] - Q[0], c2 = a2 * P[0] + b2 * P[1], d = a1 * b2 - a2 * b1; return [(b2 * c1 - b1 * c2) / d, (a1 * c2 - a2 * c1) / d]; };
+      for (let j = 0; j < inp.length; j++) { const P = inp[j], Q = inp[(j + 1) % inp.length]; if (inside(Q)) { if (!inside(P)) out.push(inter(P, Q)); out.push(Q); } else if (inside(P)) out.push(inter(P, Q)); } }
+    let s = 0; for (let i = 0; i < out.length; i++) { const A = out[i], B = out[(i + 1) % out.length]; s += A[0] * B[1] - B[0] * A[1]; } return Math.abs(s) / 2; };
+  for (let i = 0; i < roads.length; i++) for (let j = i + 1; j < roads.length; j++) {
+    if (bb[i][0] > bb[j][2] || bb[j][0] > bb[i][2] || bb[i][1] > bb[j][3] || bb[j][1] > bb[i][3]) continue;
+    if (clipArea(polys[i], polys[j]) > 0.05) { adj[i].add(j); adj[j].add(i); } }
+  const layer = new Array(roads.length); const order = roads.map((_, i) => i).sort((a, b) => adj[b].size - adj[a].size);
+  for (const i of order) { const used = new Set([...adj[i]].map((j) => layer[j])); let c = 0; while (used.has(c)) c++; layer[i] = c; }
+  return Object.fromEntries(roads.map((r, i) => [r.id, layer[i]]));
+})();
+export const ROAD_LAYER = Object.fromEntries(Object.entries(ROAD_LAYER_RAW).map(([id, c]) => [id, c + 1]));

@@ -2,12 +2,12 @@
 // Sunny Shore beach. Geometry is merged per 64 m chunk and whole chunks are hidden when far (chunked streaming /
 // culling); trees, palms, lamps and umbrellas are instanced. NPC cars drive the loop both ways and always stop for
 // people. All names and designs are original. Written by Lone Keem.
-import { ROADS2, HWY, DOWNTOWN, FIELDS, SHORE, SEA_Y, FLAT, EAST, segD, SNOW, DESERT, LAKE, TOWNS, HOUSES, poleClear, LOOP_SIGN, placeSign, bannerAt } from './layout.js';
+import { ROADS2, ROAD_LAYER, HWY, DOWNTOWN, FIELDS, SHORE, SEA_Y, FLAT, EAST, segD, SNOW, DESERT, LAKE, TOWNS, HOUSES, poleClear, LOOP_SIGN, placeSign, bannerAt } from './layout.js';
 import { buildCar, poseCar, CARS } from './cars.js';
 
 const CH = 64;
 export function attachEast(api, W, K) {
-  const { THREE, scene, Q, LOW, box, cyl, P } = api; const { put, flush, G, std, rng } = K; const ground = api.ground;
+  const { THREE, scene, Q, LOW, box, cyl, P } = api; const { put, flush, G, std, rng } = K; const pbias_ = K.bias || (() => {}); const rb = (rd) => ((ROAD_LAYER[rd.id] ?? 1) - 1) * 5e-7; const ground = api.ground;
   const root = new THREE.Group(); root.name = 'kemy-east'; scene.add(root); const r = rng(9001);
   const chunks = new Map(); const chunkOf = (x, z) => { const k = Math.floor(x / CH) + ',' + Math.floor(z / CH); if (!chunks.has(k)) { const g = new THREE.Group(); g.userData.c = [(Math.floor(x / CH) + 0.5) * CH, (Math.floor(z / CH) + 0.5) * CH]; root.add(g); chunks.set(k, g); } return k; };
   const keys = new Set(); const P2 = (k, geo, color, x, y, z, ...rest) => { const ck = k + '|' + chunkOf(x, z); keys.add(ck); put(ck, geo, color, x, y, z, ...rest); };
@@ -34,7 +34,8 @@ export function attachEast(api, W, K) {
   // ---------------------------------------------------------------- roads (highway: 3 lanes worth, dashed white + yellow edges; town roads with sidewalks)
   { const y = FLAT + 0.035;
     for (const rd of ROADS2) { const [ax, az] = rd.a, [bx, bz] = rd.b; const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az), dx = (bx - ax) / len, dz = (bz - az) / len;
-      for (let t = 0; t < len; t += 32) { const l = Math.min(32, len - t), k = (t + l / 2) / len, cx = ax + (bx - ax) * k, cz = az + (bz - az) * k; const cap = t === 0 || t + l >= len ? Math.min(rd.w * 0.22, 1.4) : 0.02; P2('road', G.plane, rd.hw ? '#34363f' : '#3b3d48', cx, y + (rd.hw ? 0 : 0.003), cz, ang, rd.w, 1, l + cap);
+      for (let t = 0; t < len; t += 32) { const l = Math.min(32, len - t), k = (t + l / 2) / len, cx = ax + (bx - ax) * k, cz = az + (bz - az) * k; const capA = t === 0 ? Math.min(rd.w * 0.22, 1.4) / 2 : 0, capB = t + l >= len ? Math.min(rd.w * 0.22, 1.4) / 2 : 0; const sh = (capB - capA) / 2; // end caps only stick out past the road's own ends: pieces of one road meet edge to edge (they used to overlap 2 cm, and a first/last piece ran 0.7 m into the next = blinking seams)
+        pbias_(rb(rd)); P2('road', G.plane, rd.hw ? '#34363f' : '#3b3d48', cx + dx * sh, y + (rd.hw ? 0 : 0.003), cz + dz * sh, ang, rd.w, 1, l + capA + capB); pbias_(0);
         if (rd.hw) for (const s of [-1, 1]) P2('mark', G.plane, '#ffd84a', cx - dz * s * (rd.w / 2 - 0.5), y + 0.016, cz + dx * s * (rd.w / 2 - 0.5), ang, 0.2, 1, l);
         else if (!(rd.id === 'd2' && (cz < DOWNTOWN.z0 - 10 || cz > DOWNTOWN.z1 + 12))) for (const s of [-1, 1]) P2('walk', G.box, '#c9c4bb', cx - dz * s * (rd.w / 2 + 1.3), FLAT + 0.09, cz + dx * s * (rd.w / 2 + 1.3), ang, 2.6, 0.14, l); }
       for (let t = 3; t < len - 3; t += rd.hw ? 7 : 4) { const k = t / len; P2('mark', G.plane, rd.hw ? '#f5f5f5' : '#ffd84a', ax + (bx - ax) * k, y + 0.018, az + (bz - az) * k, ang, 0.18, 1, rd.hw ? 3 : 2); } }
@@ -131,7 +132,7 @@ export function attachEast(api, W, K) {
     for (const s of [-1, 1]) { P2('trim', G.cyl, '#fde68a', bxx + s * 2.4, gy + 2.2, bzz - s * 2.4, 0, 0.22, 4.4, 0.22); cyl.push({ x: bxx + s * 2.4, z: bzz - s * 2.4, r: 0.15, top: 99 }); } }
   W.townLabels = TOWNS;
   // ---------------------------------------------------------------- flush merged chunks
-  const MAT = { road: std('#fff', { vc: true, r: 0.92 }), mark: std('#fff', { vc: true, r: 0.6, x: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 } }), walk: std('#fff', { vc: true, r: 0.85 }), bld: std('#fff', { vc: true, r: 0.75 }), trim: std('#fff', { vc: true, r: 0.6 }), win: std('#fff', { vc: true, e: '#ffe9a8', ei: 0.45, r: 0.3 }), wood: std('#fff', { vc: true, r: 0.9 }), roof: std('#fff', { vc: true, r: 0.7 }), crop: std('#fff', { vc: true, r: 0.95 }), hay: std('#fff', { vc: true, r: 1 }), sand: std('#fff', { vc: true, r: 1 }), water: std('#fff', { vc: true, r: 0.1 }) };
+  const MAT = { road: std('#fff', { vc: true, r: 0.92 }), mark: std('#fff', { vc: true, r: 0.6, x: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 } }), walk: std('#fff', { vc: true, r: 0.85 }), bld: std('#fff', { vc: true, r: 0.75 }), trim: std('#fff', { vc: true, r: 0.6 }), win: std('#fff', { vc: true, e: '#ffe9a8', ei: 0.45, r: 0.3 }), wood: std('#fff', { vc: true, r: 0.9 }), roof: std('#fff', { vc: true, r: 0.7 }), crop: std('#fff', { vc: true, r: 0.95 }), hay: std('#fff', { vc: true, r: 1 }), sand: std('#fff', { vc: true, r: 1 }), water: std('#fff', { vc: true, r: 0.1 }) };
   for (const ck of keys) { const [k, c] = ck.split('|'); flush(ck, MAT[k] || MAT.trim, !['road', 'mark', 'walk', 'crop', 'win'].includes(k), chunks.get(c)); }
   // shop signs (canvas textures, original names)
   for (const [name, x, y, z, c] of signs) { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 256, 64); g.fillStyle = '#fff'; g.font = 'bold 30px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128, 34);
