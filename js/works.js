@@ -367,7 +367,7 @@ export function createWorks(ctx) {
     const w = p.work, isSong = p.type === 'song', art = artOf(p);
     const el = document.createElement('article'); el.className = 'card wpage ' + p.type; el.dataset.postId = p.id;
     const player18 = blurred(p);
-    const ytEmbed = w.yt ? (isYtBlocked(w.yt) ? `<p class="muted small">This YouTube video can’t play in Kemy. <a href="https://www.youtube.com/watch?v=${esc(w.yt)}" target="_blank" rel="noopener">Open on YouTube</a></p>`
+    const ytEmbed = w.yt ? (isYtBlocked(w.yt) ? `<p class="muted small">This YouTube video can’t play in Kemy. <a data-ext-link href="https://www.youtube.com/watch?v=${esc(w.yt)}" target="_blank" rel="noopener">Open on YouTube</a></p>`
       : `<div class="wplayer yt"><div class="embed"><iframe data-kemy-yt="${esc(w.yt)}" data-post-id="${esc(p.id)}" src="https://www.youtube-nocookie.com/embed/${esc(w.yt)}?enablejsapi=1&autoplay=0&mute=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}" title="${esc(w.title)}" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture; fullscreen"></iframe></div></div>`) : '';
     el.innerHTML = `
       ${isSong ? `<div class="wsong-top"><div class="wcover" style="${art ? '' : `background:${gradientCss(p.id + w.title)}`}">${art ? `<img src="${esc(art)}" alt="Cover art for ${esc(w.title)}" onerror="this.parentNode.style.background='linear-gradient(135deg,#5b21b6,#c026d3 70%,#f5b301)';this.remove()">` : `<b class="wart-t">${esc(w.title)}</b>`}</div>

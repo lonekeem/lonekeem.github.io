@@ -861,7 +861,7 @@ export function createLive(ctx) {
         });
       } catch { fallback(); }
       // Not started yet / offline: YouTube shows its own "waiting" screen; add a gentle hint.
-      timers.push(setTimeout(() => { if (!playing && !left && $('#lv-ytnote')?.hidden) note(`Waiting for the stream to start… If nothing plays, the live may not have started on YouTube yet. <a href="${ytUrl}" target="_blank" rel="noopener">Open on YouTube</a>`); }, 15000));
+      timers.push(setTimeout(() => { if (!playing && !left && $('#lv-ytnote')?.hidden) note(`Waiting for the stream to start… If nothing plays, the live may not have started on YouTube yet. <a data-ext-link href="${ytUrl}" target="_blank" rel="noopener">Open on YouTube</a>`); }, 15000));
     })();
     $('#lv-unmute').onclick = () => { try { player.unMute(); player.playVideo(); } catch {} $('#lv-unmute').hidden = true; };
     $('#lv-tapplay').onclick = () => { try { player.playVideo(); } catch {} $('#lv-tapplay').hidden = true; };

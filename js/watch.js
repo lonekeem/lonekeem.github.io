@@ -22,6 +22,7 @@ import { sheriffCard, sheriffFeedPost, SHERIFF_COUNT } from './sheriff-card.js';
 import { sheriffOk } from './sheriff-age.js';
 import { isSheriffPost, sheriffEpOf, sheriffPostId } from './sheriff-data.js';
 import * as ages from './agegate.js';
+const kidNoLinks = () => document.body.classList.contains('kid-nolinks'); // under-13 / unknown-age accounts: no outside links (see safety.syncKidLinks)
 let soundMod = null, sounds = null;
 function loadSounds() {
   if (!soundMod) soundMod = import('./sounds.js').then((m) => { sounds = m; return m; }).catch(() => null);
@@ -136,7 +137,7 @@ export function createWatch(ctx) {
            <p class="vnews-src">📰 ${esc(p.source)}</p>
            <h2 class="vnews-title">${esc(p.text)}</h2>
            ${p.summary ? `<p class="vnews-sum">${esc(p.summary)}</p>` : ''}
-           <a class="btn vnews-go" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-a="outlink">Read on ${esc(p.source)} ↗</a>
+           <a class="btn vnews-go" data-ext-link href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-a="outlink">Read on ${esc(p.source)} ↗</a>
          </div>`;
     return `
       <section class="vslide vext${yt && p.short ? ' vshort' : ''}" data-i="${i}" data-id="${esc(p.id)}" data-kind="${yt ? 'youtube' : 'news'}" data-cat="${esc(p.cat || '')}" aria-roledescription="${yt ? 'video' : 'news story'}" aria-label="${esc(label)} · ${esc(p.source)}: ${esc(p.text.slice(0, 80))}">
@@ -145,13 +146,13 @@ export function createWatch(ctx) {
         <div class="vgrad" aria-hidden="true"></div>
         <div class="vmeta">
           <div class="vcreator"><span class="vext-badge">${yt ? '▶ ' + label : '📰 News'}</span>
-            ${p.sourceUrl ? `<a class="vname" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(p.source)}</a>` : `<span class="vname">${esc(p.source)}</span>`}</div>
+            ${p.sourceUrl && !kidNoLinks() ? `<a class="vname" data-ext-link href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(p.source)}</a>` : `<span class="vname">${esc(p.source)}</span>`}</div>
           ${yt && p.own ? `<p class="vsub vown-credit">${p.short ? 'YouTube Shorts' : 'YouTube'} · views count on the channel</p>` : ''}
           ${yt ? `<p class="vcaption">${esc(p.text)}</p>` : ''}
-          <p class="vsub">${esc(ago(p.published))} ago${catChip(p)} · ${yt ? 'Shown with YouTube’s player' : 'Opens the original story'}</p>
+          <p class="vsub">${esc(ago(p.published))} ago${catChip(p)} · ${yt ? 'Shown with YouTube’s player' : kidNoLinks() ? 'News story' : 'Opens the original story'}</p>
         </div>
         <div class="vrail">
-          <a class="vact" href="${esc(yt ? p.linkUrl : p.url)}" target="_blank" rel="noopener noreferrer" data-a="outlink" aria-label="Open on ${yt ? 'YouTube' : esc(p.source)}"><span class="vext-ic" aria-hidden="true">↗</span><span>${yt ? 'YouTube' : 'Open'}</span></a>
+          <a class="vact" data-ext-link href="${esc(yt ? p.linkUrl : p.url)}" target="_blank" rel="noopener noreferrer" data-a="outlink" aria-label="Open on ${yt ? 'YouTube' : esc(p.source)}"><span class="vext-ic" aria-hidden="true">↗</span><span>${yt ? 'YouTube' : 'Open'}</span></a>
           <button class="vact" data-a="share" aria-label="Share">${IC.share}<span>Share</span></button>
         </div>
       </section>`;
