@@ -2,7 +2,7 @@
 // still does caching, the share target, and notifications. Written by Lone Keem.
 self.__kemyShell = true;
 try { importScripts('./firebase-messaging-sw.js'); } catch (e) { /* push is optional; cache and share-target still work */ }
-const CACHE = 'lks-v304';
+const CACHE = 'lks-v305';
 // Small app shell only (other files are cached as they are used); a big precache on every version bump
 // slowed phones down on first open after each update.
 const CORE = [
@@ -42,15 +42,21 @@ self.addEventListener('fetch', e => {
   // Only same-origin GETs; skip media streams and Firebase auth helper paths.
   if (req.method !== 'GET' || req.headers.has('range') || url.pathname.includes('/__/') ||
       /\.(mp4|mov|mp3|m4a|wav|ogg|opus)$/i.test(url.pathname)) return;
-  // Network first, cache fallback for offline.
-  // Network first with a time limit: on a slow or stalled phone connection fall back to the cached copy
-  // after 3.5s (the network copy still refreshes the cache in the background) so the app never hangs.
-  // One quick retry on a network error: a single dropped request must not fail a whole screen's module graph.
-  const net = fetch(req.clone(), { cache: 'no-cache' }).catch(() => new Promise(r => setTimeout(r, 400)).then(() => fetch(req.clone(), { cache: 'reload' }))).then(res => {
-    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-    return res;
-  });
+  // Pages (HTML), the Discover feed data, the manifest and anything unusual: network first with a time limit.
+  // On a slow or stalled phone connection fall back to the cached copy after 3.5s (the network copy still
+  // refreshes the cache in the background) so the app never hangs. One quick retry on a network error.
+  const fresh = req.mode === 'navigate' || /\.(html?|webmanifest)$/i.test(url.pathname) || /\/data\//.test(url.pathname) || /\/$/.test(url.pathname);
+  const store = (res) => { if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); } return res; };
   const fallback = () => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : undefined));
+  if (!fresh) {
+    // Static files (JS, CSS, images, fonts, sounds data): cache first. The cache is named by the version above and
+    // is thrown away whenever the version changes, so a file is fetched from the network once per release and never
+    // re-checked on every load. A cache miss fetches past the browser's HTTP cache, so a new release never stores
+    // an old copy. If the network fails, the cached copy (if any) is already served.
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req.clone(), { cache: 'reload' }).catch(() => new Promise(r => setTimeout(r, 400)).then(() => fetch(req.clone(), { cache: 'reload' }))).then(store)));
+    return;
+  }
+  const net = fetch(req.clone(), { cache: 'no-cache' }).catch(() => new Promise(r => setTimeout(r, 400)).then(() => fetch(req.clone(), { cache: 'reload' }))).then(store);
   e.respondWith(new Promise(resolve => {
     let done = false; const finish = (r) => { if (!done && r) { done = true; resolve(r); } };
     const t = setTimeout(() => fallback().then(finish), 3500);
