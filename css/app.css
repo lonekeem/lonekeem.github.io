@@ -104,7 +104,7 @@ textarea { resize: vertical; min-height: 96px; }
   font-family: "Space Grotesk", sans-serif; font-weight: 700; color: #fff; font-size: .95rem; text-decoration: none;
   background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 45%, #000)); border: 1px solid rgba(255,255,255,.15);
 }
-.avatar.studio { background: #000 url(../logo.png) center/cover; color: transparent; }
+.avatar.studio { background: #000 url(../logo-192.webp) center/cover; color: transparent; }
 .avatar.sm { width: 32px; height: 32px; font-size: .78rem; }
 .avatar.lg { width: 88px; height: 88px; font-size: 1.8rem; }
 .badge { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--blue); color: #000; font-size: 10px; font-weight: 800; vertical-align: 1px; margin-left: 3px; }

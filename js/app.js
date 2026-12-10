@@ -619,7 +619,7 @@ async function showWelcome() {
   S.profile.welcomed = true;
   openModal(`
     <button class="icon-btn close" data-close aria-label="Close">✕</button>
-    <img class="logo" src="kemy-logo.png" alt="Kemy app icon" width="84" height="84" style="border-radius:22%">
+    <img class="logo" src="kemy-logo.webp" alt="Kemy app icon" width="84" height="84" style="border-radius:22%">
     <h2 id="welcome-title">Welcome to Kemy, ${esc(name)}!</h2>
     <p>Kemy is the free app from Lone Keem Studios, where AI meets imagination. Watch our latest drop, follow the studio for new movies and music, and share what you create with the community.</p>
     <div class="btns">
@@ -883,7 +883,7 @@ async function pageFeed(token) {
   if (!S.user || !S.profile) {
     main.innerHTML = `${feedToggle('feed')}<a class="pk-quick" href="#/park" aria-label="Open Pal Park"><span class="pk-quick-ic" aria-hidden="true">🌳</span><span><b>Pal Park</b><small>Hang out with friends in 3D</small></span><span class="pk-quick-go">Play ›</span></a>
       <section class="card pad center stack">
-        <img class="auth-logo" src="kemy-logo.png" alt="" width="64" height="64" style="border-radius:22%">
+        <img class="auth-logo" src="kemy-logo.webp" alt="" width="64" height="64" style="border-radius:22%">
         <h1 class="page-title" style="margin:0">Join the community</h1>
         <p class="muted" style="margin:6px 0 0">Follow the studio for new movies and music, star and comment on drops, save favorites, share your own creations, and message other fans.</p>
         <div class="row" style="justify-content:center;flex-wrap:wrap"><a class="btn" href="#/signup">Create account</a><a class="btn btn-ghost" href="#/login">Log in</a></div>
@@ -1600,7 +1600,7 @@ const nextHash = () => {
 };
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 function authShell(title, sub, body) {
-  main.innerHTML = `<section class="card pad auth-card"><div class="center"><img class="auth-logo" src="kemy-logo.png" alt="Kemy app icon" width="64" height="64" style="border-radius:22%">
+  main.innerHTML = `<section class="card pad auth-card"><div class="center"><img class="auth-logo" src="kemy-logo.webp" alt="Kemy app icon" width="64" height="64" style="border-radius:22%">
     <h1 style="font-size:1.5rem">${title}</h1><p class="muted" style="margin:6px 0 18px">${sub}</p></div>${body}</section>`;
 }
 const googleBlock = `<div class="divider">or</div><button class="btn btn-block google-btn" type="button" id="google">${ICON.google}Continue with Google</button>`;

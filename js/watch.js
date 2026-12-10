@@ -250,11 +250,11 @@ export function createWatch(ctx) {
   }
   function endHtml(count, tab = 'foryou') {
     const following = S.following.has(STUDIO_UID);
-    if (!count && tab === 'following') return `<section class="vslide vend" data-kind="end" data-i="0" aria-label="End of feed"><div class="vend-inner"><img src="logo.png" alt="Lone Keem Studios KL logo" width="84" height="84"><h2>Nobody to show yet</h2><p>Follow creators and their videos land here, newest first.</p><a class="btn" href="#/watch">Find creators in For You</a></div></section>`;
+    if (!count && tab === 'following') return `<section class="vslide vend" data-kind="end" data-i="0" aria-label="End of feed"><div class="vend-inner"><img src="logo-192.webp" alt="Lone Keem Studios KL logo" width="84" height="84"><h2>Nobody to show yet</h2><p>Follow creators and their videos land here, newest first.</p><a class="btn" href="#/watch">Find creators in For You</a></div></section>`;
     return `
       <section class="vslide vend" data-kind="end" data-i="${count}" aria-label="End of feed">
         <div class="vend-inner">
-          <img src="logo.png" alt="Lone Keem Studios KL logo" width="84" height="84">
+          <img src="logo-192.webp" alt="Lone Keem Studios KL logo" width="84" height="84">
           <h2>${count ? 'More drops coming soon' : 'Videos are on the way'}</h2>
           <p>${count ? 'You’re all caught up. ' : ''}Follow Lone Keem Studios to catch the next music video and movie the moment it lands.</p>
           <button class="btn vfollow-studio ${following ? 'btn-ghost' : ''}" data-a="follow" data-uid="${STUDIO_UID}" aria-pressed="${following}">${following ? 'Following Lone Keem Studios ✓' : 'Follow Lone Keem Studios'}</button>
@@ -274,7 +274,7 @@ export function createWatch(ctx) {
     const next = encodeURIComponent('#/watch' + (postId ? '/' + postId : ''));
     openModal(`
       <button class="icon-btn close" data-close aria-label="Close">✕</button>
-      <img class="logo" src="logo.png" alt="Lone Keem Studios KL logo" width="72" height="72">
+      <img class="logo" src="logo-192.webp" alt="Lone Keem Studios KL logo" width="72" height="72">
       <h2 id="signin-title">Sign in to ${esc(what)}</h2>
       <p>Watching is free for everyone. Create a free account to give stars, comment, save favorites and follow creators.</p>
       <div class="btns">
@@ -319,7 +319,7 @@ export function createWatch(ctx) {
     }
 
     main.innerHTML = `
-      <a class="vhome" href="index.html?home" aria-label="Lone Keem Studios home page"><img src="logo.png" alt="" width="34" height="34"><span>Lone Keem Studios</span></a>
+      <a class="vhome" href="index.html?home" aria-label="Lone Keem Studios home page"><img src="logo-192.webp" alt="" width="34" height="34"><span>Lone Keem Studios</span></a>
       <div class="vwrap" id="vwrap">
         <div class="vtop ${S.user && S.profile ? 'has-story' : ''}">
           ${S.user && S.profile ? `<button class="vstory" id="vstory" aria-label="Add to your story">${avatar({ ...S.profile, uid: S.user.uid }, 'sm', false)}<span class="vplus" aria-hidden="true">+</span></button>` : ''}

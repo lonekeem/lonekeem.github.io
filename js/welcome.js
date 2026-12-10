@@ -38,7 +38,7 @@
     const el = document.createElement('div');
     el.id = 'kw-ov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Kemy intro');
     el.innerHTML = `<div class="kw-card"><div class="kw-head"><span aria-hidden="true">🦎</span><b class="kw-title"></b><span class="kw-part"></span></div>
-<div class="kw-vid"><video playsinline preload="auto"></video><button type="button" class="kw-tap" hidden>🔊 Tap for sound</button></div>
+<div class="kw-vid"><video playsinline preload="metadata"></video><button type="button" class="kw-tap" hidden>🔊 Tap for sound</button></div>
 <div class="kw-row"><button type="button" class="kw-mute">🔊 Mute</button><div class="kw-btns"><button type="button" class="kw-next">Next ▶</button><button type="button" class="kw-skip">Skip intro</button></div></div>
 <p class="kw-credit">Written by Lone Keem</p></div>`;
     document.body.appendChild(el);
@@ -72,7 +72,10 @@
     const h = e.target.closest && e.target.closest('[data-watch-howto]'); if (h) { e.preventDefault(); show(1, true); } });
   let seen = true; try { seen = !!localStorage.getItem(KEY); } catch (e) {}
   if (!seen && !BOT) {
-    const go = () => setTimeout(() => show(0), 600);
+    // The 4 MB video never competes with the first screen: wait for the page load, then for an idle moment
+    // (and a short pause so the feed's first images land), and only then open the intro. Hidden tabs wait.
+    const idle = (fn) => { if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: 4000 }); else setTimeout(fn, 1500); };
+    const go = () => setTimeout(() => idle(function again() { if (document.hidden) { document.addEventListener('visibilitychange', () => idle(again), { once: true }); return; } show(0); }), 1500);
     if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true });
   }
 })();
