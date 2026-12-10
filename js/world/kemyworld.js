@@ -4,7 +4,7 @@
 // Knock on doors for candy + Star Coins (per-house cooldown + daily cap, coins through the existing kemy:coins path).
 // Kid-safe: nothing scary, cars always stop for people and only ever push gently. Written by Lone Keem.
 import { tickKustoms } from './kustom-look.js';
-import { DEAD_ENDS, ROADS3, PLAINS, HOUSES, ROADS, SIDEWALK, GATE, PARK_CORNER, STATION, STREET, PARK, FLAT, roadD, segD, BOUNDS, ALL_ROADS, areaAt, TOWN_PAL, OLD, GV, WATER, housesNear, streetLamps, STREET_SIGNS, placeSign } from './layout.js';
+import { DEAD_ENDS, ROADS3, ROAD_LAYER, PLAINS, HOUSES, ROADS, SIDEWALK, GATE, PARK_CORNER, STATION, STREET, PARK, FLAT, roadD, segD, BOUNDS, ALL_ROADS, areaAt, TOWN_PAL, OLD, GV, WATER, housesNear, streetLamps, STREET_SIGNS, placeSign } from './layout.js';
 import { attachCities, applyExt, forgetTagged } from './cities.js';
 import { attachMap } from './map.js';
 import { nearPlayers, drawPlayer } from './mapdots.js';
@@ -41,9 +41,16 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
   const batches = {}; const batch = (k) => (batches[k] = batches[k] || []); let ptag = null; const tagged = new Map(); // tag 'h02|w' -> [{ m, s, n, orig }] (owner paint)
   function put(k, geo, color, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) { const g = geo.index ? geo.toNonIndexed() : geo.clone(); tq.setFromEuler(new THREE.Euler(rx, ry, rz)); tmpM.compose(tv.set(x, y, z), tq, ts.set(sx, sy, sz)); g.applyMatrix4(tmpM);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-    const n = g.attributes.position.count, c = new Float32Array(n * 3); col.set(color); for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); if (ptag) g.userData.tg = ptag; batch(k).push(g); }
+    const n = g.attributes.position.count, c = new Float32Array(n * 3); col.set(color); for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); if (ptag) g.userData.tg = ptag; if (pbias) g.userData.rb = pbias; batch(k).push(g); }
+  // 🛣️ road depth bias (road flicker fix): overlapping road surfaces get a tiny clip-space depth offset by road layer, so the
+  // depth buffer always picks the same one. It is a fixed number of depth steps, so it scales with distance like the precision does,
+  // and it never moves the geometry (no visible step). Only batches that contain biased pieces carry the attribute.
+  let pbias = 0;
+  const ROAD_BIAS_UNIT = 5e-7; // clip-z per layer ~= 4 depth steps (24-bit): layers 1..4 -> 0, 4, 8, 12 steps apart (enough to stop ties, small enough not to draw roads over cars/sidewalks far away)
+  const roadBiasMat = (m) => { if (m.userData.roadBias) return m; m.userData.roadBias = 1; m.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute float roadBias;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z -= roadBias * gl_Position.w;'); }; m.customProgramCacheKey = () => 'roadbias'; return m; };
   function flush(k, material, shadow = true, parent = root) { const gs = batches[k]; if (!gs || !gs.length) return null; let n = 0; gs.forEach((g) => (n += g.attributes.position.count));
-    const out = new THREE.BufferGeometry(); for (const [a, s] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) { const arr = new Float32Array(n * s); let o = 0; for (const g of gs) { arr.set(g.attributes[a].array, o); o += g.attributes[a].array.length; } out.setAttribute(a, new THREE.BufferAttribute(arr, s)); }
+    const out = new THREE.BufferGeometry(); const attrs = [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]; const hasBias = gs.some((g) => g.userData.rb); for (const [a, s] of attrs) { const arr = new Float32Array(n * s); let o = 0; for (const g of gs) { arr.set(g.attributes[a].array, o); o += g.attributes[a].array.length; } out.setAttribute(a, new THREE.BufferAttribute(arr, s)); }
+    if (hasBias) { const arr = new Float32Array(n); let o = 0; for (const g of gs) { if (g.userData.rb) arr.fill(g.userData.rb, o, o + g.attributes.position.count); o += g.attributes.position.count; } out.setAttribute('roadBias', new THREE.BufferAttribute(arr, 1)); roadBiasMat(material); }
     out.computeBoundingSphere(); const m = new THREE.Mesh(out, material); { let v = 0; for (const g of gs) { const c = g.attributes.position.count; if (g.userData.tg) { const L = tagged.get(g.userData.tg) || []; L.push({ m, s: v, n: c, orig: g.attributes.color.array.slice(0, 3) }); tagged.set(g.userData.tg, L); } v += c; } } m.castShadow = shadow && !LOW; m.receiveShadow = true; parent.add(m); gs.forEach((g) => g.dispose()); delete batches[k]; return m; }
   const G = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 12), cyl6: new THREE.CylinderGeometry(0.5, 0.5, 1, 6), prism: new THREE.CylinderGeometry(1, 1, 1, 3), cone4: new THREE.ConeGeometry(0.7071, 1, 4), cone: new THREE.ConeGeometry(0.5, 1, 16), sph: new THREE.SphereGeometry(0.5, 14, 10), plane: new THREE.PlaneGeometry(1, 1) };
   G.plane.rotateX(-Math.PI / 2);
@@ -61,9 +68,8 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
 
   // ---------------------------------------------------------------- roads, sidewalks, crosswalks, lane marks
   { const asphalt = std('#3a3c46', { r: 0.92, vc: true }); const y = FLAT + 0.035;
-    const seamOf = (r) => ((r.id && r.id.charCodeAt(0)) % 2 ? 0.008 : 0);
-    for (const r of ROADS) { const [ax, az] = r.a, [bx, bz] = r.b; const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2; const seam = seamOf(r);
-      put('road', G.plane, '#3b3d48', cx, y + seam, cz, ang, r.w, 1, len + Math.min(r.w * 0.22, 1.4));
+    for (const r of ROADS) { const [ax, az] = r.a, [bx, bz] = r.b; const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2; const seam = 0; const lvl = (ROAD_LAYER[r.id] ?? 1) - 1;
+      pbias = lvl * ROAD_BIAS_UNIT; put('road', G.plane, '#3b3d48', cx, y + seam, cz, ang, r.w, 1, len + Math.min(r.w * 0.22, 1.4)); pbias = 0;
       for (const s of [-1, 1]) { const ox = Math.cos(ang) * s * (r.w / 2 + SIDEWALK / 2), oz = -Math.sin(ang) * s * (r.w / 2 + SIDEWALK / 2); put('walk', G.box, '#c9c4bb', cx + ox, FLAT + 0.09, cz + oz, ang, SIDEWALK, 0.14, len + r.w + SIDEWALK * 2);
         const kx = Math.cos(ang) * s * (r.w / 2 + 0.06), kz = -Math.sin(ang) * s * (r.w / 2 + 0.06); put('walk', G.box, '#9c968c', cx + kx, FLAT + 0.1, cz + kz, ang, 0.14, 0.18, len); }
       for (let t = 2; t < len - 2; t += 4) { const k = t / len; put('mark', G.plane, '#ffd84a', ax + (bx - ax) * k, y + seam + 0.016, az + (bz - az) * k, ang, 0.16, 1, 2); } }
@@ -72,16 +78,16 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
     for (const [x, z] of X) for (const [dx, dz, rot] of [[0, -6.2, 0], [0, 6.2, 0], [-6.2, 0, Math.PI / 2], [6.2, 0, Math.PI / 2]]) for (let i = -3; i <= 3; i++) put('mark', G.plane, '#f2f2f2', x + dx + (rot ? 0 : i * 1.05), y + 0.02, z + dz + (rot ? i * 1.05 : 0), rot, 0.55, 1, 2.4);
     put('walk', G.box, '#d8cdb8', 0, FLAT + 0.06, (PARK.H - 8 + 96) / 2, 0, 4.5, 0.1, 96 - PARK.H + 8); // path from the park
     // Open Plains country roads: asphalt, dashed yellow centre, white edge lines (merged into the same batches = no extra draw calls)
-    for (const r of ROADS3) { const [ax, az] = r.a, [bx, bz] = r.b; const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2, dx = (bx - ax) / len, dz = (bz - az) / len; const seam = seamOf(r);
-      put('road', G.plane, '#3b3d48', cx, y - 0.004 + seam, cz, ang, r.w, 1, len + Math.min(r.w * 0.22, 1.4));
+    for (const r of ROADS3) { const [ax, az] = r.a, [bx, bz] = r.b; const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2, dx = (bx - ax) / len, dz = (bz - az) / len; const seam = 0; const lvl = (ROAD_LAYER[r.id] ?? 1) - 1;
+      pbias = lvl * ROAD_BIAS_UNIT; put('road', G.plane, '#3b3d48', cx, y - 0.004 + seam, cz, ang, r.w, 1, len + Math.min(r.w * 0.22, 1.4)); pbias = 0;
       for (const s2 of [-1, 1]) put('mark', G.plane, '#e8e8e8', cx - dz * s2 * (r.w / 2 - 0.35), y + seam + 0.014, cz + dx * s2 * (r.w / 2 - 0.35), ang, 0.16, 1, len);
       for (let t = 3; t < len - 3; t += 6) { const k = t / len; put('mark', G.plane, '#ffd84a', ax + (bx - ax) * k, y + seam + 0.016, az + (bz - az) * k, ang, 0.16, 1, 3); } }
     // 🛑 dead-end caps: round turnaround pad + red/white barrier (posts + rail) just past the road end
-    for (const d of DEAD_ENDS) { const R = d.w * 0.75, ang = Math.atan2(d.dx, d.dz); put('road', G.cyl, '#3b3d48', d.x, y - 0.03, d.z, 0, R * 2, 0.05, R * 2);
+    for (const d of DEAD_ENDS) { const R = d.w * 0.75, ang = Math.atan2(d.dx, d.dz); pbias = ((ROAD_LAYER[d.id] ?? 1) - 1) * ROAD_BIAS_UNIT; put('road', G.cyl, '#3b3d48', d.x, y - 0.03, d.z, 0, R * 2, 0.05, R * 2); pbias = 0; // same depth layer as its road (the pad top is 5 mm under it)
       const bx = d.x + d.dx * (R + 0.4), bz = d.z + d.dz * (R + 0.4), px = -d.dz, pz = d.dx, n = 4, seg = d.w / n;
       for (let i = 0; i < n; i++) { const o = -d.w / 2 + seg * (i + 0.5); put('walk', G.box, i % 2 ? '#f4f4f5' : '#e8434f', bx + px * o, FLAT + 0.75, bz + pz * o, ang, seg, 0.28, 0.12); }
       for (const o of [-d.w / 2, d.w / 2]) put('walk', G.box, '#6b7280', bx + px * o, FLAT + 0.45, bz + pz * o, ang, 0.16, 0.9, 0.16); }
-    const markMat = std('#fff', { vc: true, r: 0.6, x: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 } });
+    const markMat = std('#fff', { vc: true, r: 0.6, x: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 } });
     flush('road', asphalt, false); flush('walk', std('#fff', { vc: true, r: 0.85 }), false); flush('mark', markMat, false); }
 
   // ---------------------------------------------------------------- houses (4 original styles, merged by material)
@@ -445,7 +451,7 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
   }
   const prevKkAct = api.onAction; api.onAction = (a) => { if (a === 'kustoms') { if (W.drive && W.drive.openKustoms) W.drive.openKustoms(); } else if (prevKkAct) prevKkAct(a); };
   const D = attachDrive(api, W); W.drive = D;
-  const E = (() => { try { return attachEast(api, W, { put, flush, G, std, rng, loopAt, cars, glowMat, lightSpots }); } finally { GV.nob = false; } })();
+  const E = (() => { try { return attachEast(api, W, { put, flush, G, std, rng, loopAt, cars, glowMat, lightSpots, bias: (v) => { pbias = v; } }); } finally { GV.nob = false; } })();
   const Hm = attachHomes(api, W, { put, flush, G, std, rng, doors, glowMat });
   const Dl = attachDealer(api, W, { put, flush, G, std, say, hud });
   { const pl = W.landmarks; W.landmarks = () => (pl ? pl() : []).concat([{ name: '🔧 Kemy Kustoms', x: KKB.x, z: KKB.z, gx: KKB.x, gz: KKB.door[1] }]);
@@ -457,7 +463,7 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
   const Th = attachTheaterGate(api, W, { put, flush, G, std, rng, glowMat, say, hud, tag: (o, t, x, y, z) => tag(o, t, x, y, z), hideTag: (o) => hideTag(o) }); // 🎬 Lone Keem Studio (details lazy-load near it)
   const Rs = attachRespawn(api, W);
   const Kh = attachHelper(api, W);
-  const Ci = attachCities(api, W, { put, flush, G, std, rng, glowMat, tag: (t) => { ptag = t; }, forget: (group) => { const meshes = []; group.traverse((o) => { if (o.isMesh) meshes.push(o); }); forgetTagged(tagged, meshes); } }); const Mp = attachMap(api, W);
+  const Ci = attachCities(api, W, { put, flush, G, std, rng, glowMat, bias: (v) => { pbias = v; }, tag: (t) => { ptag = t; }, forget: (group) => { const meshes = []; group.traverse((o) => { if (o.isMesh) meshes.push(o); }); forgetTagged(tagged, meshes); } }); const Mp = attachMap(api, W);
   W.peds = () => bots.map((b) => ({ x: b.x, z: b.z })); const Tf = attachTraffic(api, W); W.traffic = Tf;
   window.__kwApi.buildAround = (x, z) => W.buildAround && W.buildAround(x, z);
   W.update = (dt, now) => { tickKustoms(now); D.update(dt, now); E.update(dt, now); Ci.update(dt, now); Hm.update(dt, now); Dl.update(dt, now); Th.update(dt, now); Mp.update(dt, now); Kh.update(dt); Rs.update(dt); Tf.update(dt, now); update(dt, now); };

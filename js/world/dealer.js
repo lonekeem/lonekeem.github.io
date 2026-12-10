@@ -22,8 +22,8 @@ export function attachDealer(api, W, K) { const SELL = () => !!(W.drive && W.dri
   // ---------------------------------------------------------------- lot: asphalt, curbs, painted stalls, driveways
   const px = (D.x0 + D.x1) / 2, pz = (D.z0 + D.z1) / 2;
   put(k('pave'), G.plane, '#3b3f48', px, Y + 0.03, pz, 0, D.x1 - D.x0, 1, D.z1 - D.z0);
-  put(k('pave'), G.plane, '#3b3f48', D.gateN[0], Y + 0.031, (D.gateN[1] + D.z0) / 2 - 0.2, 0, 12, 1, D.z0 - D.gateN[1] + 1.2); // entrance off pb
-  put(k('pave'), G.plane, '#3b3f48', (D.x1 + D.gateE[0]) / 2 + 0.2, Y + 0.031, D.gateE[1], 0, D.gateE[0] - D.x1 + 1.2, 1, 12); // entrance off pa
+  put(k('pave'), G.plane, '#3b3f48', D.gateN[0], Y + 0.019, (D.gateN[1] + D.z0) / 2 - 0.2, 0, 12, 1, D.z0 - D.gateN[1] + 1.2); // entrance off pb (1.6 cm under the pb road surface where they overlap: no flicker)
+  put(k('pave'), G.plane, '#3b3f48', (D.x1 + D.gateE[0]) / 2 + 0.2, Y + 0.019, D.gateE[1], 0, D.gateE[0] - D.x1 + 1.2, 1, 12); // entrance off pa
   for (const [x0, x1, z0, z1] of [[D.x0, D.gateN[0] - 6, D.z0, D.z0], [D.gateN[0] + 6, D.x1, D.z0, D.z0], [D.x0, D.x0, D.z0, D.z1], [D.x1, D.x1, D.z0, D.gateE[1] - 6], [D.x1, D.x1, D.gateE[1] + 6, D.z1], [D.x0, D.x1, D.z1, D.z1]]) {
     const w = Math.max(0.3, x1 - x0), d = Math.max(0.3, z1 - z0); put(k('trim'), G.box, '#d6d3cc', (x0 + x1) / 2, Y + 0.09, (z0 + z1) / 2, 0, w, 0.18, d); }
   for (const z of [301, 323]) for (let j = 0; j <= 14; j++) put(k('mark'), G.plane, '#f8fafc', -17 - 3.45 + j * 6.9, Y + 0.045, z, 0, 0.16, 1, 6.6);
