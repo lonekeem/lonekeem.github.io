@@ -49,7 +49,7 @@ export function createTrivia(ctx) {
   let quiz = null, run = null;
   function reset() {
     if (run) { clearInterval(run.clockT); clearTimeout(run.flashT); run.tw.forEach((t) => cancelAnimationFrame(t)); }
-    run = { streak: 0, best: 0, right: 0, hist: [], settled: -1, tick: '', clockT: 0, flashT: 0, els: {}, shown: {}, tw: new Map() };
+    run = { streak: 0, best: 0, right: 0, fast: 0, hist: [], settled: -1, tick: '', clockT: 0, flashT: 0, els: {}, shown: {}, tw: new Map() };
     quiz = null;
   }
   const sec = (v) => Math.max(0, Math.ceil((v.deadline - Date.now()) / 1000));
@@ -123,7 +123,7 @@ export function createTrivia(ctx) {
     const ok = v.picked === 0, miss = v.picked == null;
     const had = run.streak;
     run.hist[v.round] = ok ? 'r' : miss ? 'n' : 'w';
-    if (ok) { run.streak++; run.right++; run.best = Math.max(run.best, run.streak); } else run.streak = 0;
+    if (ok) { run.streak++; run.right++; run.best = Math.max(run.best, run.streak); if (mine - 500 >= 250) run.fast++; } else run.streak = 0;
     const pip = qwrap.querySelector(`[data-pip="${v.round}"]`); if (pip) pip.className = 'on ' + run.hist[v.round];
     const sk = qwrap.querySelector('#tg-streak');
     if (sk) {
@@ -208,7 +208,7 @@ export function createTrivia(ctx) {
     box.innerHTML = `<div class="tg-final"><h2>Final scores</h2>${podium(rows)}${scoreList(players, scores)}</div>`;
     const conf = Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--dl:${((i * 53) % 90) / 100}s;--c:${['#ffc83d', '#ff6b8f', '#4db8ff', '#5cf0a8', '#b78cff', '#ff8a2a'][i % 6]};--r:${(i * 47) % 360}deg;--w:${6 + (i % 3) * 3}px"></i>`).join('');
     const mine = rows.find(isMe);
-    if (run.best) import('../retention/track.js').then((t) => t.track('trivia-streak', run.best)).catch(() => {});
+    if (run.right) import('../retention/track.js').then((t) => { t.track('trivia-streak', run.best); t.track('trivia-right', run.right); if (run.fast) t.track('trivia-fast', run.fast); if (run.right >= ROUNDS) t.track('trivia-perfect'); }).catch(() => {});
     ui.resultModal({ title, sub, win, vsBot, buttons, pts: (mine || {}).s, cls: 'tgr-result',
       html: `<div class="tgr"><div class="tgr-conf" aria-hidden="true">${conf}</div><div class="tgr-ttl">${win ? '🏆' : tie ? '🤝' : '🎤'}</div><h2>${esc(title)}</h2><p class="tgr-sub">${esc(sub)}</p>${podium(rows)}<p class="tgr-stats"><span>✅ ${run.right}/${ROUNDS} right</span><span>🔥 Best streak ${run.best}</span></p></div>` });
   }

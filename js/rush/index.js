@@ -163,7 +163,7 @@ export async function page(ctx, b, params, token) {
 
   async function soloEnd(r, s) {
     const nb = st.best(s.id, r.dist); const got = st.addStars(r.stars);
-    import('../retention/track.js').then((t) => { t.track('rush-dist', Math.round(r.dist || 0)); t.track('rush-flips', r.flips | 0); }).catch(() => {});
+    import('../retention/track.js').then((t) => { const dm = Math.round(r.dist || 0); t.track('rush-dist', dm); t.track('rush-flips', r.flips | 0); t.track('rush-runs', 1); t.track('rush-air', Math.round((r.air || 0) * 10)); t.track('rush-stars', r.stars | 0); if (r.dias) t.track('rush-dias', r.dias | 0); if (r.reason !== 'crash') t.track('rush-clean', dm); }).catch(() => {});
     // real wallets: Star Coins for a good run, diamonds found on the road (both capped per run and per day)
     // pass holders already have ∞ Star Coins + diamonds (the wallets skip earning for them), so nothing is sent
     let coins = 0, dias = 0; const signed = ui.signedIn() && !pass;
@@ -184,6 +184,7 @@ export async function page(ctx, b, params, token) {
     const field = (r.field || []).slice().sort((a, b) => (b.fin - a.fin) || (a.fin ? a.ft - b.ft : b.d - a.d)); const place = field.findIndex((x) => x.me) + 1; const win = place === 1 && r.fin;
     const got = st.addStars(Math.round(r.stars + (r.fin ? [0, 60, 35, 20, 10][place] || 0 : 0)));
     if (ui.addCpuResult) try { ui.addCpuResult('rush', win ? 'w' : 'l'); } catch { /* optional */ }
+    import('../retention/track.js').then((t) => { t.track('rush-runs', 1); t.track('rush-stars', r.stars | 0); if (win) t.track('rush-race', 1); }).catch(() => {});
     const ORD = ['', '1st', '2nd', '3rd', '4th'];
     ui.resultModal({ title: win ? 'You win!' : ORD[place] + ' place', win, vsBot: true, noReward: !win, cls: 'rush-result',
       html: `<h2>${win ? '🏆 You win!' : `🏁 You came ${ORD[place]}`}</h2><p>${r.fin ? 'Finished in ' + r.ft.toFixed(1) + ' s' : 'Out of time at ' + fmt(r.dist) + ' m'}</p>

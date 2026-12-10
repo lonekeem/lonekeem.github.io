@@ -682,6 +682,7 @@ export function createPark3D(ctx) {
       if (!gate.ok) return false;
       t = gate.text;
       if (!spamOk('park', t)) return false;
+      import('../retention/track.js').then((m) => m.track('chat')).catch(() => {}); // daily challenges: once per chat line
       // Quick lines wait their turn (2.5 s apart, 6 per 30 s; the newest waiting line wins), never refused.
       sayNext = t;
       const out = () => { sayT = 0; const now = Date.now(); lastSay = now; burst.push(now); P.say = clean(sayNext).slice(0, 60); P.sayAt = now; dirty = true; try { send(true); logMsg(S.profile.displayName + ' (you)', P.say, S.profile.color, { uid: S.user.uid }); } catch { /* left the park */ } };
@@ -698,10 +699,10 @@ export function createPark3D(ctx) {
     loadOwnedEmotes(db, S.user.uid);
     function openEmotes() { panel.hidden = true; loadOwnedEmotes(db, S.user.uid).then(() => openWheel({ onEmote: emoteDance, reactions: EMOTES, onReact: (x) => emote(x), onShop: () => dispatchEvent(new Event('kemy:dance-shop')), onLocked: (d) => { toast(`🔒 ${d.name} is in the Dance Shop`); dispatchEvent(new Event('kemy:dance-shop')); } })); }
     // a wheel emote/dance: synced to everyone through the existing dance-name field (dn), cleared when it ends
-    function emoteDance(id) { const d = EMOTE_BY_ID[id]; P.dance = id; P.danceUntil = Date.now() + emoteMs(id); P.tgt = ''; dirty = true; send(true); hint(`${(d && d.icon) || '💃'} ${(d && d.name) || 'Dance!'}`); paintDanceBtn(); }
+    function emoteDance(id) { import('../retention/track.js').then((m) => m.track('dance')).catch(() => {}); const d = EMOTE_BY_ID[id]; P.dance = id; P.danceUntil = Date.now() + emoteMs(id); P.tgt = ''; dirty = true; send(true); hint(`${(d && d.icon) || '💃'} ${(d && d.name) || 'Dance!'}`); paintDanceBtn(); }
     function paintDanceBtn() { const b = tc.root.querySelector('[data-b=dance]'); if (b) b.classList.toggle('lock', !!(P.dance && WORLD_DANCE_BY_ID[P.dance] && Date.now() < P.danceUntil)); }
     function stopWorldDance() { if (P.dance === 'sit' || (P.dance && P.dance[0] === '~')) return; P.dance = ''; P.danceUntil = 0; dirty = true; send(true); paintDanceBtn(); }
-    function startWorldDance(id) { const d = WORLD_DANCE_BY_ID[id]; if (!d) return; P.dance = d.id; P.danceUntil = Date.now() + 864e5; P.tgt = ''; dirty = true; send(true); hint(`${d.icon} ${d.name}`); paintDanceBtn(); import('../gamemusic.js').then((gm) => { if (!gm.isPlaying()) gm.playStation('theme', { volume: 0.14 }); }).catch(() => {}); }
+    function startWorldDance(id) { const d = WORLD_DANCE_BY_ID[id]; if (!d) return; import('../retention/track.js').then((m) => m.track('dance')).catch(() => {}); P.dance = d.id; P.danceUntil = Date.now() + 864e5; P.tgt = ''; dirty = true; send(true); hint(`${d.icon} ${d.name}`); paintDanceBtn(); import('../gamemusic.js').then((gm) => { if (!gm.isPlaying()) gm.playStation('theme', { volume: 0.14 }); }).catch(() => {}); }
     function openDances() { if (!toggle('d')) return; const cur = P.dance; panel.innerHTML = `<div class="p3-dances">${WORLD_DANCES.map((d) => `<button type="button" data-wd="${d.id}" class="${cur === d.id ? 'on' : ''}"><span class="ic" aria-hidden="true">${d.icon}</span>${d.name}</button>`).join('')}<button type="button" data-wd-stop class="stop">Stop</button></div>`; }
     panel.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.wd) { startWorldDance(b.dataset.wd); panel.hidden = true; } if (b.dataset.gs) { panel.hidden = true; startStyle(b.dataset.gs); } if (b.dataset.wdStop != null) { stopWorldDance(); panel.hidden = true; hint('Dance stopped'); } if (b.dataset.e) { emote(b.dataset.e); panel.hidden = true; } if (b.dataset.say) { say(b.dataset.say); panel.hidden = true; } });
     function emote(x, tgt = '') { P.e = x; P.eAt = Date.now(); P.tgt = tgt; if (EMO_DANCE[x]) { P.dance = EMO_DANCE[x]; P.danceUntil = Date.now() + 6000; } dirty = true; send(true); }

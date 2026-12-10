@@ -2,14 +2,15 @@
 // unlockables and friend invites. Loads only on this route. Real Star Coins / Diamonds go through the
 // existing server-capped wallets (no new database rules). No outside links anywhere on this page.
 // Written by Lone Keem.
-import { load, save, dayStr, giftFor, GIFTS, nextStreak, liveStreak, giftReady, todays, chDone, CH_COINS, CH_FALLBACK_DIA, CH_BONUS_DIA,
+import { load, save, dayStr, giftFor, GIFTS, nextStreak, liveStreak, giftReady, todays, chDone, TIERS, CH_BONUS_DIA, weeklyFor, wkDone, WK_COINS, WK_DIA, WK_FB,
   INVITE_DIA, WELCOME_DIA, UNLOCKS, needText, progressOf, met, UID_KEY } from './state.js';
+import { track, confetti } from './track.js';
 import { doc, getDoc, getDocs, collection, query, where, orderBy, limit } from '../fsq.js';
 
 const INVITE_WINDOW = 14 * 864e5, INVITE_MAX = 20;
 export function loadCss() {
   if (document.getElementById('rt-css')) return;
-  const l = document.createElement('link'); l.id = 'rt-css'; l.rel = 'stylesheet'; l.href = 'css/retention.css?v=1'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.id = 'rt-css'; l.rel = 'stylesheet'; l.href = 'css/retention.css?v=2'; document.head.appendChild(l);
 }
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
 const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
@@ -85,9 +86,15 @@ export async function page(main, ctx) {
     const track = GIFTS.map((g, i) => { const n = i + 1, done = ready ? n < dayIdx : n <= dayIdx, now = ready && n === dayIdx;
       return `<li class="${done ? 'done' : ''} ${now ? 'now' : ''}"><small>Day ${n}${n === 7 ? '+' : ''}</small><b>💎${g}</b>${done ? '<i aria-label="opened">✓</i>' : ''}</li>`; }).join('');
     const chs = todays(d.ch.day); const allDone = chs.every((c) => d.ch.claimed.includes(c.id));
-    const chRows = chs.map((c) => { const p = Math.min(d.ch.prog[c.id] || 0, c.goal), done = chDone(d, c), got = d.ch.claimed.includes(c.id);
-      return `<li class="rt-ch ${got ? 'got' : done ? 'ready' : ''}"><span class="rt-ic" aria-hidden="true">${c.icon}</span><span class="rt-chm"><b>${esc(c.text)}</b><span class="rt-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${c.goal}" aria-valuenow="${p}"><s style="width:${Math.round((100 * p) / c.goal)}%"></s></span><small>${fmt(p)} / ${fmt(c.goal)}${c.unit ? ' ' + c.unit : ''}</small></span>
-        ${got ? '<span class="rt-got">✓ Done</span>' : done ? `<button type="button" class="btn btn-sm rt-claim" data-claim="${c.id}">Claim ⭐${CH_COINS}</button>` : `<a class="btn btn-sm btn-ghost" href="${c.href}">Go</a>`}</li>`; }).join('');
+    const fmtV = (c, v) => (c.unit === 's' && c.div === 1 ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}` : c.div > 1 ? (v / c.div).toFixed(1) : fmt(v));
+    const bar = (c, p) => `<span class="rt-bar" role="progressbar" aria-label="${esc(c.name)}" aria-valuemin="0" aria-valuemax="${c.goal}" aria-valuenow="${p}"><s style="width:${Math.round((100 * p) / c.goal)}%"></s></span><small>${fmtV(c, p)} / ${fmtV(c, c.goal)}${c.unit && c.unit !== 's' ? ' ' + c.unit : c.unit === 's' && c.div > 1 ? ' s' : ''}</small>`;
+    const rewardTxt = (t) => `⭐${t.coins}${t.dia ? ' +💎' + t.dia : ''}`;
+    const chRows = chs.map((c) => { const p = Math.min(d.ch.prog[c.id] || 0, c.goal), done = chDone(d, c), got = d.ch.claimed.includes(c.id), t = TIERS[c.tier];
+      return `<li class="rt-ch ${got ? 'got' : done ? 'ready' : ''}" style="--tc:${t.color}"><span class="rt-ic" aria-hidden="true">${c.icon}</span><span class="rt-chm"><span class="rt-tier">${t.name} · ${rewardTxt(t)}</span><b>${esc(c.name)}</b><span class="rt-sub">${esc(c.text)}</span>${bar(c, p)}</span>
+        ${got ? '<span class="rt-got">✓ Done</span>' : done ? `<button type="button" class="btn btn-sm rt-claim" data-claim="${c.id}">Claim</button>` : `<a class="btn btn-sm btn-ghost" href="${c.href}">Go</a>`}</li>`; }).join('');
+    const wc = weeklyFor(d.wk.id), wp = Math.min(d.wk.n, wc.goal), wdone = wkDone(d);
+    const wkRow = `<li class="rt-ch rt-wk ${d.wk.claimed ? 'got' : wdone ? 'ready' : ''}" style="--tc:#ff5fb0"><span class="rt-ic" aria-hidden="true">${wc.icon}</span><span class="rt-chm"><span class="rt-tier">Weekly · ⭐${WK_COINS} +💎${WK_DIA}</span><b>${esc(wc.name)}</b><span class="rt-sub">${esc(wc.text)}</span>${bar(wc, wp)}</span>
+        ${d.wk.claimed ? '<span class="rt-got">✓ Done</span>' : wdone ? '<button type="button" class="btn btn-sm rt-claim" data-wclaim="1">Claim</button>' : `<a class="btn btn-sm btn-ghost" href="${wc.href}">Go</a>`}</li>`;
     const unl = UNLOCKS.map((u) => { const ok = met(d, u.need), [a, b] = progressOf(d, u.need);
       const where = u.kind === 'car' ? 'Hill Rush → Garage → Paint' : u.kind === 'outfit' ? 'Pal Shop → Clothes' : 'Your house → Decorate';
       return `<li class="rt-un ${ok ? 'ok' : ''}"><span class="rt-ic" aria-hidden="true">${ok ? u.icon : '🔒'}</span><span><b>${esc(u.name)}</b><small>${ok ? 'Unlocked! Find it in ' + where : esc(needText(u.need)) + ` (${a}/${b})`}</small></span></li>`; }).join('');
@@ -106,7 +113,8 @@ export async function page(main, ctx) {
         <p class="small muted">Come back every day to grow your gift. Miss a day and it starts again at Day 1.${d.pend > 0 ? ` <span class="rt-pend">💎${d.pend} on the way to your wallet…</span>` : ''}</p></div>
       <div class="rt-card"><h2>Today’s challenges</h2><ul class="rt-chs">${chRows}</ul>
         <p class="rt-bonus ${allDone ? 'got' : ''}">${d.ch.bonus ? '✓ All 3 done today: bonus 💎' + CH_BONUS_DIA + ' collected!' : `Finish all 3 for a bonus 💎${CH_BONUS_DIA}`}</p>
-        <p class="small muted">New challenges every day. Finished so far: <b>${d.chTotal}</b></p></div>
+        <p class="small muted">One easy, one medium and one hard, new every day. Finished so far: <b>${d.chTotal}</b></p></div>
+      <div class="rt-card"><h2>🏅 Weekly challenge</h2><ul class="rt-chs">${wkRow}</ul><p class="small muted">Adds up all week and starts fresh every Monday. Harder challenges pay more.</p></div>
       <div class="rt-card"><h2>🏆 This week’s top players</h2><div class="rt-boards">${BOARDS.map(([g, n]) => `<div class="rt-board" data-board="${g}"><h3>${n}</h3><ol><li class="muted small">Loading…</li></ol><a class="small" href="#/scores/${g}?tab=week">Full board ›</a></div>`).join('')}</div>
         <p class="small muted">Boards reset every Monday. Win games this week to climb.</p></div>
       <div class="rt-card"><h2>✨ Unlockables</h2><p class="small muted">Earned by playing: car paints for Hill Rush, Pal outfits and house decorations.</p><ul class="rt-uns">${unl}</ul></div>
@@ -120,7 +128,7 @@ export async function page(main, ctx) {
       open.disabled = true; const d = load(uid); if (!giftReady(d)) return render();
       const s = nextStreak(d), g = giftFor(s);
       d.streak = s; d.best = Math.max(d.best, s); d.last = dayStr(); d.gifts += 1; d.pend = (d.pend || 0) + g; save(uid, d);
-      toast(`🎁 Day ${s} gift: +💎${g}!`); render(); open.disabled = false;
+      toast(`🎁 Day ${s} gift: +💎${g}!`); track('gift'); render(); open.disabled = false;
       coins(ctx, uid, 'daily', 50).then((c) => { if (c) toast(`Daily bonus: +${c} Star Coins ★`); });
       try { localStorage.setItem('kemy-coins-day-' + uid, new Date().toDateString()); } catch { /* ok */ }
       deliver(ctx, uid).then(() => { if (document.body.contains(main.querySelector('.rt-page'))) render(); });
@@ -128,12 +136,20 @@ export async function page(main, ctx) {
     main.querySelectorAll('[data-claim]').forEach((b) => b.onclick = async () => {
       b.disabled = true; const id = b.dataset.claim; const d = load(uid); const c = todays(d.ch.day).find((x) => x.id === id);
       if (!c || !chDone(d, c) || d.ch.claimed.includes(id)) return render();
-      d.ch.claimed.push(id); d.chTotal += 1; save(uid, d);
-      const got = await coins(ctx, uid, 'win', CH_COINS);
-      if (got) toast(`Challenge reward: +${got} Star Coins ★`); else { addPend(uid, CH_FALLBACK_DIA); toast(`Challenge reward: +💎${CH_FALLBACK_DIA} (today’s Star Coins are maxed)`); }
-      const d2 = load(uid); if (!d2.ch.bonus && todays(d2.ch.day).every((x) => d2.ch.claimed.includes(x.id))) { d2.ch.bonus = true; d2.pend = (d2.pend || 0) + CH_BONUS_DIA; save(uid, d2); toast(`All 3 done! Bonus +💎${CH_BONUS_DIA} 🎉`); }
+      d.ch.claimed.push(id); d.chTotal += 1; save(uid, d); const t = TIERS[c.tier]; confetti(18);
+      const got = await coins(ctx, uid, 'win', t.coins);
+      if (got) { toast(`${c.name}: +${got} Star Coins ★${t.dia ? ' and +💎' + t.dia : ''}`); if (t.dia) addPend(uid, t.dia); } else { addPend(uid, t.fb); toast(`${c.name}: +💎${t.fb} (today’s Star Coins are maxed)`); }
+      track('chal');
+      const d2 = load(uid); if (!d2.ch.bonus && todays(d2.ch.day).every((x) => d2.ch.claimed.includes(x.id))) { d2.ch.bonus = true; d2.pend = (d2.pend || 0) + CH_BONUS_DIA; save(uid, d2); toast(`All 3 done! Bonus +💎${CH_BONUS_DIA} 🎉`); confetti(32); }
       render(); deliver(ctx, uid).then(() => { if (document.body.contains(main.querySelector('.rt-page'))) render(); });
     });
+    const wb = $('[data-wclaim]'); if (wb) wb.onclick = async () => {
+      wb.disabled = true; const d = load(uid); if (!wkDone(d) || d.wk.claimed) return render();
+      d.wk.claimed = true; d.pend = (d.pend || 0) + WK_DIA; save(uid, d); confetti(40);
+      const got = await coins(ctx, uid, 'win', WK_COINS); if (!got) addPend(uid, WK_FB);
+      toast(`Weekly challenge done! +💎${WK_DIA}${got ? ' and +' + got + ' Star Coins ★' : ' and +💎' + WK_FB + ' more'} 🏅`);
+      render(); deliver(ctx, uid).then(() => { if (document.body.contains(main.querySelector('.rt-page'))) render(); });
+    };
     const cp = $('#rt-copy'); if (cp) cp.onclick = async () => { const t = S.profile.username || ''; try { await navigator.clipboard.writeText(t); toast('Code copied'); } catch { toast('Your code: ' + t); } };
     const f = $('#rt-redeem'); if (f) f.onsubmit = async (e) => {
       e.preventDefault(); const btn = f.querySelector('button'); const raw = f.querySelector('input').value.trim().toLowerCase().replace(/^@/, '');

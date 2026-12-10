@@ -34,7 +34,7 @@ async function me() {
 }
 const chain = { p: Promise.resolve() };
 // r: 'w' | 'l' | 'd' for matches; pts = this game's points (trivia, Pal games); quest: { stars, levels } absolute totals.
-export function recordScore(game, o = {}) { const job = chain.p.then(() => write(game, o)).catch((e) => { console.warn('scoreboard', e.code || e.message); return null; }); chain.p = job; return job; }
+export function recordScore(game, o = {}) { if (game === 'pals') import('./retention/track.js').then((m) => m.track('pals-play')).catch(() => {}); const job = chain.p.then(() => write(game, o)).catch((e) => { console.warn('scoreboard', e.code || e.message); return null; }); chain.p = job; return job; }
 async function write(game, o) {
   const prof = await me(); if (!prof || !LB_GAMES.some((g) => g.id === game) || game === 'all') return null;
   const uid = prof.uid, wk = weekId();

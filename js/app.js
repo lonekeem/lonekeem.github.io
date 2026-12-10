@@ -786,6 +786,9 @@ async function route() {
   // Accept short deep links like app.html#watch/<postId> as well as #/watch/<postId>.
   const hash = (location.hash || '#/watch').replace(/^#watch\b/, '#/watch').replace(/^#game\//, '#/game/').replace(/^#series\//, '#/series/');
   armRotate(hash);
+  // daily challenges: time spent in the Kemy world, reported once when you leave it (never while you play)
+  if (/^#\/park$/.test(hash)) { if (!window.__rtW) window.__rtW = Date.now(); }
+  else if (window.__rtW) { const sec = Math.round((Date.now() - window.__rtW) / 1000); window.__rtW = 0; if (sec >= 5) import('./retention/track.js').then((m) => m.track('world-sec', Math.min(sec, 1200))).catch(() => {}); }
   const token = ++routeToken;
   for (const [re, fn, nav] of routes) {
     const m = hash.match(re);

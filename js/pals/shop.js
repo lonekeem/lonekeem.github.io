@@ -62,7 +62,7 @@ export function createShopUI(ctx) {
       if (t.dataset.look) { const l = looks.find((x) => x.id === t.dataset.look); for (const s of SLOTS) fit[s] = l.outfit[s] && inv[l.outfit[s]] ? l.outfit[s] : ''; items(); toast(`Outfit “${l.name}” on`); }
       if (t.id === 'cl-addlook') { const name = (prompt('Name this outfit', 'My look') || '').trim(); if (!name) return; const id = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6'].find((x) => !looks.some((l) => l.id === x));
         try { await e.saveLook(id, name, { ...fit }); looks = await e.looks(); lookRow(); toast('Outfit saved'); } catch (er) { toast(friendlyError(er)); } }
-      if (t.id === 'cl-save') { t.disabled = true; const out = {}; for (const s of SLOTS) out[s] = fit[s] || ''; try { await save(out); closeModal(); toast(`${p.name} looks amazing! ✨`); } catch (er) { t.disabled = false; toast(friendlyError(er)); } }
+      if (t.id === 'cl-save') { t.disabled = true; const out = {}; for (const s of SLOTS) out[s] = fit[s] || ''; try { await save(out); import('../retention/track.js').then((m) => m.track('outfit')).catch(() => {}); closeModal(); toast(`${p.name} looks amazing! ✨`); } catch (er) { t.disabled = false; toast(friendlyError(er)); } }
     });
   }
   // ---------------------------------------------------------------- shop page (#/pals/shop)
