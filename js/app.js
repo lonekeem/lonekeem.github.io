@@ -382,7 +382,7 @@ function mediaHtml(p) {
     const yt = youTubeId(p.linkUrl);
     if (yt && /^[\w-]+$/.test(yt)) {
       const tall = p.linkUrl.includes('/shorts/');
-      if (p.ytBlocked || isYtBlocked(yt)) return `<p class="muted small">This YouTube video can’t play in Kemy. <a href="${esc(p.linkUrl)}" target="_blank" rel="noopener nofollow ugc">Open on YouTube</a></p>`;
+      if (p.ytBlocked || isYtBlocked(yt)) return `<p class="muted small">This YouTube video can’t play in Kemy. <a data-ext-link href="${esc(p.linkUrl)}" target="_blank" rel="noopener nofollow ugc">Open on YouTube</a></p>`;
       return `<div class="post-media"><div class="embed ${tall ? 'tall' : ''}"><iframe data-kemy-yt="${esc(yt)}" data-post-id="${esc(p.id || '')}" src="https://www.youtube-nocookie.com/embed/${esc(yt)}?enablejsapi=1&autoplay=0&mute=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}" title="YouTube video" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture; fullscreen"></iframe></div></div>`;
     }
     const tt = tikTokId(p.linkUrl);
@@ -1941,7 +1941,7 @@ startInput({ toast });
 getRedirectResult(auth).catch((e) => toast(friendlyError(e)));
 onAuthStateChanged(auth, async (user) => {
   S.ready = false;
-  S.user = user; S.profile = null; S.liked.clear();
+  S.user = user; S.profile = null; S.liked.clear(); safety.syncKidLinks();
   S.following = new Set(); S.blocked = new BlockSet([], S.hidden); S.saved = new Set();
   S.globalUnsubs.forEach((u) => u()); S.globalUnsubs = []; S.unreadNotes = S.unreadChats = false; friendsUser(false);
   if (user) {

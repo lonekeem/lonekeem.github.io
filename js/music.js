@@ -21,7 +21,7 @@ export function openYouTube(v, { openModal, esc, onClose } = {}) {
   openModal(`<button class="icon-btn close" data-close aria-label="Close">✕</button>
     <div class="yt-sheet"><div class="yt-frame${v.short ? ' short' : ''}"><iframe data-kemy-yt="${esc(v.ytId)}" data-ap-modal="1" src="${src}" title="${esc(v.text)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <h2 style="font-size:1.05rem;margin:10px 0 2px">${esc(v.text)}</h2>
-    <p class="muted small" style="margin:0">From YouTube · <a href="${esc(v.sourceUrl || 'https://www.youtube.com')}" target="_blank" rel="noopener">${esc(v.source)}</a> · <a href="${esc(v.linkUrl)}" target="_blank" rel="noopener">Open on YouTube</a></p></div>`);
+    <p class="muted small" style="margin:0">From YouTube · <a data-ext-link href="${esc(v.sourceUrl || 'https://www.youtube.com')}" target="_blank" rel="noopener">${esc(v.source)}</a> · <a data-ext-link href="${esc(v.linkUrl)}" target="_blank" rel="noopener">Open on YouTube</a></p></div>`);
   onClose && onClose();
 }
 export function wireYouTube(root, items, ctx) {

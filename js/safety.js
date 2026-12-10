@@ -17,6 +17,16 @@ export function limited() {
   if (flagCache.uid === S.user.uid && flagCache.v === true) return true;
   return !is13(S.profile);
 }
+// Kid areas get no tappable outside links. Links marked data-ext-link ("Read on source", "Open on YouTube",
+// source names) are hidden by CSS and blocked on tap whenever the signed-in account is under 13, has no
+// birthday on file, or has the moderator under-13 flag. Users 13+ and signed-out visitors keep them.
+let kidClickGuard = false;
+export function syncKidLinks() {
+  try {
+    if (!kidClickGuard) { kidClickGuard = true; document.addEventListener('click', (e) => { const a = e.target && e.target.closest && e.target.closest('a[data-ext-link]'); if (a && document.body.classList.contains('kid-nolinks')) { e.preventDefault(); e.stopPropagation(); } }, true); }
+    document.body.classList.toggle('kid-nolinks', limited());
+  } catch { /* no document yet */ }
+}
 // Viewer's age in whole years for creator age limits (posts with minAge 13 / 17).
 // null = signed out or no birthday yet (they get the "I'm 13+" / "I'm 17+" check instead).
 export function viewerAge() {
@@ -38,6 +48,7 @@ export function syncChatMode() {
   const known = !!(user && S.profile && Number.isInteger(S.profile.birthY) && flagCache.uid === user.uid && flagCache.v !== null);
   const young = !known || !is13(S.profile) || flagCache.v === true;
   window.kemyPhraseOnly = admin ? false : young;
+  syncKidLinks();
   window.kemyNeedsBirthday = needsBirthday; window.kemyUnlockTyping = unlockTyping;
   try { dispatchEvent(new Event('kemy:chat-mode')); } catch { /* no window yet */ }
 }
