@@ -263,7 +263,10 @@ function roadCut(x, z, h) { if (h <= FLAT) return h;
       for (let i = Math.floor(x0 / RC_CELL); i <= Math.floor(x1 / RC_CELL); i++) for (let j = Math.floor(z0 / RC_CELL); j <= Math.floor(z1 / RC_CELL); j++) { const k = i + ',' + j; if (!RC_GRID.has(k)) RC_GRID.set(k, []); RC_GRID.get(k).push(r); } } }
   const list = RC_GRID.get(Math.floor(x / RC_CELL) + ',' + Math.floor(z / RC_CELL)); if (!list) return h; let d = 1e9;
   for (let i = 0; i < list.length; i++) { const r = list[i]; const dd = segD(x, z, r) - r.w / 2; if (dd < d) d = dd; if (d <= 0) break; }
-  if (d >= 6) return h; const k = d <= 0 ? 1 : 1 - sstep(0, 6, d); return h + (FLAT - h) * k; }
+  // 6 m ease only on the streamed big map (SE highway by the east rim hills). In the old east area the snowy peaks and red mesas
+  // start right at the edge of hW2 / hE2 (z 296..332); easing there cut a green band into the snow, so there the ground is only capped under the road.
+  const ease = isBig(x, z) ? 6 : 0;
+  if (d > ease) return h; if (d <= 0) return FLAT; const k = 1 - sstep(0, ease, d); return h + (FLAT - h) * k; }
 // Pal Park calls this with its own park height h (already including its rim hills): the south edge melts into the flat
 // street level and the outer world rim gets gentle hills.
 export function worldGround(x, z, h) { const { W, H } = PARK;
