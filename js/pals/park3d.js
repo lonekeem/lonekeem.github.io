@@ -436,6 +436,7 @@ export function createPark3D(ctx) {
       tgt.set(P.x, P.y + 1.2, P.z);
       const inR = !!roomState.box, pit = inR ? Math.min(C.pitch, 0.22) : C.pitch; const dir = new THREE.Vector3(Math.sin(C.yaw) * Math.cos(pit), Math.sin(pit), Math.cos(C.yaw) * Math.cos(pit));
       let d = inR ? Math.min(C.dist, 4.2) : C.dist; for (let i = 1; i <= 28; i++) { const s = (i / 28) * (inR ? Math.min(C.dist, 4.2) : C.dist); if (camBlocked(tgt.x + dir.x * s, tgt.y + dir.y * s, tgt.z + dir.z * s)) { d = Math.max(0.3, s - 0.3); break; } }
+      if (inR && roomState.box.cam) { const rb = roomState.box; let lim = d; for (let i = 1; i <= 28; i++) { const s = (i / 28) * d; const cx = tgt.x + dir.x * s, cz = tgt.z + dir.z * s; if (cx < rb.x0 || cx > rb.x1 || cz < rb.z0 || cz > rb.z1) { lim = s - 0.15; break; } } d = Math.min(d, Math.max(0.7, lim)); } // home rooms: the camera stays inside the walls, so walking in always looks into the room
       C.cur += (d - C.cur) * Math.min(1, (d < C.cur ? 18 : 4) * dt);
       cam.position.copy(tgt).addScaledVector(dir, C.cur); cam.lookAt(tgt); }
 
