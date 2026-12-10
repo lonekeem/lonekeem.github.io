@@ -339,6 +339,8 @@ function activateFocus() {
 }
 
 function closeTop() {
+  const mapX = document.querySelector('.km-ov:not([hidden]) [data-x]');
+  if (mapX) { mapX.click(); return true; }
   const done = document.querySelector('.kg-ov [data-close], .kc-set [data-done], .kc-tut button, .ks-panel [data-close], .ew-ov [data-close], .zw-ov [data-x], .zw-ov [data-close], .kd-plate [data-x]');
   if (done) { done.click(); return true; }
   const modal = document.querySelector('#modal-root [data-close]');

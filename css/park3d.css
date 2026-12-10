@@ -50,6 +50,8 @@ body.p3-on .gm.top-right { z-index: 95; }
 @media (prefers-reduced-motion: reduce) { .p3-hint { transition: none; } }
 .p3-top, .p3-chat, .p3-log, .p3-panel, .p3-hint { z-index: 6; } .p3-tags { z-index: 4; } .p3-load { z-index: 9; }
 .p3-view .kc { --kc-bottom: 56px; } .p3-view .kc-b[data-kc=cam].on { background: #7c3aed; }
+/* The drive HUD paints above the walk controls. Lift the settings sheet over the speedometer. */
+.p3-view .kc:has(.kc-set), .p3-view .kc:has(.kc-tut) { z-index: 30; }
 @media (max-width: 420px) { .p3-view .kc { --kc-bottom: 62px; } }
 .p3-view .kc-btns { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px); }
 .p3-view .kc-b.lock { background: #f59e0b; } .p3-view .kc-b[hidden] { display: none !important; } /* 🕺 Dance only shows while music plays */ .p3-view .kc-b[data-b=cam].on { background: #7c3aed; }

@@ -64,7 +64,7 @@ export async function startRun(opts) {
   const span = (def) => { const xs = def.hull.map((v) => v[0]); return Math.max(...xs) - Math.min(...xs); };
   let behind = 4;
   const bots = (opts.bots || []).map((b, i) => {
-    behind -= (span(me.def) + span(tuned(b.vid, b.ups || {}))) / 2 + 0.85;
+    behind -= (span(me.def) + span(tuned(b.vid, b.ups || {}))) / 2 + 2.6;
     const r = mkCar(b.vid, b.ups, b.pal, behind); r.name = b.name; r.skill = b.skill ?? 0.7; r.car.pace = b.pace || 1; r.tag = TAGC[(i + 1) % 4]; r.bot = true; return r;
   });
   const remotes = new Map(); // uid -> { name, def, drv, samples:[], d, fin, ft, tag }
