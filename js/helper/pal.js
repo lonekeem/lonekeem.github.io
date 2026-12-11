@@ -628,7 +628,7 @@ export function attachHelper(api, W) {
       if (d < closest) { closest = d; closestM = m; }
     }
     const talk = closestM && closest < 2.8 && (closestM.role !== 'drive' || closestM.onFoot || closestM.hold || closest < 2.6);
-    btn.hidden = !talk;
+    if (btn.hidden !== !talk) btn.hidden = !talk;
     if (talk) {
       focus = closestM;
       const label = closestM.lead ? 'Kemy Helper' : closestM.name;

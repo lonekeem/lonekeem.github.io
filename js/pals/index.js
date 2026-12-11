@@ -17,6 +17,7 @@ import { openWheel, wheelButton, loadOwnedEmotes } from './emote-wheel.js';
 import { emoteMs } from './emotes.js';
 import { createDanceUI, initFloat, registerDanceItems } from './dance-ui.js';
 import { ITEM } from './catalog.js';
+import { whenQuiet, busy as popBusy } from '../popq.js';
 import { TRICKS, TRICK, trickPose, boostPct, nextBoostLv, unlockedTricks, nextTrick, newlyUnlocked, rememberLevel, TRICK_XP, TRICK_XP_GAP } from './perks.js';
 import { createStore, liveStats, moodOf, patPal, readPet, firstPet, formName, isNight, xpToLevel, MAX_PALS, tsMs, listPals, getActivePal, playdate, newPlaydates } from './core.js';
 
@@ -93,6 +94,7 @@ export function createPals(ctx) {
     host && host(); return true;
   }
   function glowUp(p) {
+    if (document.querySelector('#modal-root .modal-backdrop') || popBusy()) { toast(`✨ ${p.name} glowed up into ${formName(p)}! Close this to see it.`); whenQuiet(() => glowUp(p), { key: 'glow-' + p.id }); return; }
     snd('glow');
     openModal(`<div class="pal-glow"><div class="pal-glow-stage"></div><h2>Glow up!</h2><p>${esc(p.name)} glowed up into <b>${esc(formName(p))}</b>!</p><button class="btn" data-close>Yay!</button></div>`);
     const host = document.querySelector('.pal-glow-stage'); const s = stage(host, 260, 200); const fx = particles(); const frm = { ...p, level: p.level < 12 ? 4 : 11 };
@@ -220,6 +222,8 @@ export function createPals(ctx) {
       <p class="small" style="text-align:center"><a href="#/pals/shop" data-close>🛒 Food & treat shop (Star Coins)</a></p>
       <details class="pal-about"><summary>About Pals</summary><p>${esc(PALS_COPY)}</p><p class="small">${esc(SPEC[p.species].blurb)} Vibe: ${VIBES[SPEC[p.species].vibe].name}.</p></details>
       ${debug() ? '<button class="btn btn-sm btn-ghost" data-dbg>Test: +60 XP</button>' : ''}</div>`);
+    { const lv0 = p.level || 1, mr = document.getElementById('modal-root'); // closing the sheet refreshes the profile Pal card if the level changed (it showed the old level)
+      const mo = new MutationObserver(() => { if (mr.querySelector('.pal-sheet')) return; mo.disconnect(); const el = document.getElementById('ppal'); if (el && S.user && (p.level || 1) !== lv0 && /^#\/me(\b|$)/.test(location.hash)) renderProfile(el, S.user.uid, S.profile, true); }); mo.observe(mr, { childList: true }); }
     const root = document.querySelector('.pal-sheet'); root.querySelectorAll('[data-store]').forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); sessionStorage.setItem('kemy-store-pal', p.id); closeModal(); location.hash = b.dataset.store === 'bg' ? '#/pals/store-bg' : '#/pals/store'; }); const W = Math.min(320, root.clientWidth || 320), H = 250; const s = stage(root.querySelector('.pal-scene'), W, H);
     const fx = particles(); const PX = W / 2, PY = H - 30, SIZE = 140;
     // emote wheel on the Care stage: your Pal does the emote right here (favourites + shop shortcut)
@@ -451,16 +455,32 @@ export function createPals(ctx) {
     const k = 'kemy-pals-collected-' + (S.user ? S.user.uid : ''); const set = new Set(JSON.parse(localStorage.getItem(k) || '[]'));
     if (mine) mine.list.forEach((p) => set.add(SPEC[p.species] ? SPEC[p.species].id : p.species)); localStorage.setItem(k, JSON.stringify([...set])); return set;
   }
-  let galIO = null;
+  let galIO = null, galCycle = 0; const galSnaps = new Map();
   async function gallery(main) {
     if (S.user && S.profile) await myPals(); const got = collected();
     main.innerHTML = `<section class="card pad pal-box"><div class="pal-box-head"><h1>Pal Gallery</h1><span class="pal-count">${got.size}/${SPECIES.length} collected</span></div>
       <p class="muted small">Every Pal has a baby, kid and grown-up glow-up form. Hatch one to add it to your collection.</p>
       <div class="pal-gal">${SPECIES.map((s) => `<div class="pal-gcard ${got.has(s.id) ? 'got' : ''}"><div class="pal-thumb" data-g="${s.id}"></div><b>${esc(s.name)}</b><small style="color:${VIBES[s.vibe].c}">${VIBES[s.vibe].name}</small><small>${esc(s.forms.join(' → '))}</small>${got.has(s.id) ? '<span class="pal-got">Collected</span>' : ''}</div>`).join('')}</div>
       <a class="btn btn-sm btn-ghost" href="#/pals">← Pal Box</a></section>`;
-    // 129 animated thumbnails: only animate the ones on screen (each draws once first, then pauses while scrolled away)
-    if (galIO) galIO.disconnect(); galIO = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => { e.target._vis = e.isIntersecting; }), { rootMargin: '120px' }) : null;
-    main.querySelectorAll('[data-g]').forEach((el) => { const sp = el.dataset.g; const q = stage(el, 96, 84); let lv = 1; if (galIO) galIO.observe(el); const fn = (t) => { if (galIO && t > 1 && !el._vis) return; if (t % 180 === 0) lv = lv === 1 ? 5 : lv === 5 ? 12 : 1; q.c.clearRect(0, 0, 96, 84); drawPal(q.c, 48, 80, 64, { species: sp, level: lv }, { t, mode: t % 180 > 130 ? 'react' : 'idle' }); if (!got.has(sp)) { q.c.globalCompositeOperation = 'source-atop'; q.c.fillStyle = 'rgba(40,20,80,.55)'; q.c.fillRect(0, 0, 96, 84); q.c.globalCompositeOperation = 'source-over'; } }; fn.el = q.cv; if (RM()) fn(1); else loop(fn); });
+    // 129 thumbnails, lag-free on slow phones: each one is a still snapshot (no per-card animation loop). Only cards on
+    // screen are drawn, at most one 3D draw per frame, and each species + form is drawn once and kept (small LRU), so
+    // scrolling and the baby -> kid -> grown-up cycle (every 3 s, on-screen cards only) cost almost nothing after the first pass.
+    if (galIO) galIO.disconnect(); clearInterval(galCycle);
+    const cards = []; const todo = new Set(); let pumping = false;
+    const paint = (th) => { const key = th.sp + '|' + th.lv + (got.has(th.sp) ? '' : '|x'); let snap = galSnaps.get(key);
+      if (!snap) { if (pal3DWaiting()) { th.q.c.clearRect(0, 0, 96, 84); drawPal(th.q.c, 48, 80, 64, { species: th.sp, level: th.lv }, { t: 40 }); return false; } /* placeholder; this also starts the 3D loader */ snap = document.createElement('canvas'); snap.width = th.q.cv.width; snap.height = th.q.cv.height; const c = snap.getContext('2d'); const k = snap.width / 96; c.setTransform(k, 0, 0, k, 0, 0);
+        drawPal(c, 48, 80, 64, { species: th.sp, level: th.lv }, { t: 40, mode: 'idle', still: true });
+        if (!got.has(th.sp)) { c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(40,20,80,.55)'; c.fillRect(0, 0, 96, 84); c.globalCompositeOperation = 'source-over'; }
+        galSnaps.set(key, snap); while (galSnaps.size > 120) galSnaps.delete(galSnaps.keys().next().value); }
+      else { galSnaps.delete(key); galSnaps.set(key, snap); }
+      const c = th.q.c; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, th.q.cv.width, th.q.cv.height); c.drawImage(snap, 0, 0); c.restore(); th.shown = th.lv; return true; };
+    const pump = () => { if (pumping) return; pumping = true; const step = () => { if (!document.body.contains(main) || !cards.length || !document.body.contains(cards[0].q.cv)) { pumping = false; todo.clear(); return; }
+      const th = todo.values().next().value; if (!th) { pumping = false; return; } todo.delete(th); if (th.vis && th.shown !== th.lv && !paint(th)) todo.add(th); requestAnimationFrame(step); }; requestAnimationFrame(step); };
+    galIO = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => { const th = e.target._th; if (!th) return; th.vis = e.isIntersecting; if (th.vis && th.shown !== th.lv) { todo.add(th); pump(); } }), { rootMargin: '160px' }) : null;
+    main.querySelectorAll('[data-g]').forEach((el) => { const th = { sp: el.dataset.g, q: stage(el, 96, 84), lv: 1, shown: 0, vis: !galIO }; el._th = th; cards.push(th); if (galIO) galIO.observe(el); else todo.add(th); });
+    pump();
+    if (!RM()) galCycle = setInterval(() => { if (!cards.length || !document.body.contains(cards[0].q.cv)) { clearInterval(galCycle); return; } if (document.hidden) return;
+      for (const th of cards) { th.lv = th.lv === 1 ? 5 : th.lv === 5 ? 12 : 1; if (th.vis) todo.add(th); } pump(); }, 3000);
   }
   addEventListener('kemy:coins', (e) => { const d = e.detail || {}; if (S.user && d.src) shop.earn(d.src, d.n || 1, d.why); });
   // XP from activity elsewhere in the app: dispatchEvent(new CustomEvent('kemy:xp', { detail: { n } }))

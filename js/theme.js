@@ -1,4 +1,5 @@
 import { heard } from './volume.js';
+import { busy as popBusy, cardUp, whenQuiet } from './popq.js';
 // Kemy's theme song. To swap the song, change THEME_FILE + THEME_TITLE (one place; kemy/index.html reads these too).
 // Rules: only ever starts after a user tap, plays LOW (default 20%) through Web Audio so the volume also works on
 // iPhone (iOS ignores audio.volume), fades in/out over ~1.5 s, never plays over videos, lives, songs, Movie Maker
@@ -154,6 +155,7 @@ function paintFab() {
 }
 export function ask() {
   if (getMode() !== '' || document.getElementById('theme-ask')) return;
+  if (popBusy() || cardUp()) { whenQuiet(() => { if (calmNow() && getMode() === '') ask(); }, { key: 'theme-ask', skip: cardUp }); return; } // never on top of a sheet, tour or nudge
   const d = document.createElement('div'); d.id = 'theme-ask'; d.className = 'theme-ask'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Theme song');
   d.innerHTML = `<p><b>Play Kemy’s theme song?</b><small>${THEME_TITLE} · plays softly, stops for videos</small></p><div><button type="button" class="btn btn-sm" data-m="play">🎵 Play</button><button type="button" class="btn btn-sm btn-ghost" data-m="mute">🔇 Mute</button><button type="button" class="btn btn-sm btn-ghost" data-m="off">Turn off</button></div>`;
   d.addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; d.remove(); setMode(b.dataset.m, { start: false }); if (b.dataset.m === 'play') play({ fromStart: true }); });

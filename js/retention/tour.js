@@ -1,5 +1,6 @@
 // First-minute tour for new players: 5 short cards (world, Pal, games, rewards). Skippable, shown once.
 // Plain DOM, no images, nothing loads until it is needed. Written by Lone Keem.
+import { busy as popBusy } from '../popq.js';
 const DONE = 'kemy-tour-v1';
 const STEPS = [
   { ic: '👋', t: 'Welcome to Kemy!', b: 'Here’s a 30-second look around. You can skip any time.' },
@@ -55,7 +56,7 @@ export function maybeTour(S, tries = 0) {
   const p = S && S.profile; if (!p || p.welcomed === false) { if (tries < 20) setTimeout(() => maybeTour(S, tries + 1), 6000); return; }
   const made = p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0;
   if (!made || Date.now() - made > 3 * 864e5) { finish(); return; } // existing players never see it
-  const busy = document.querySelector('#modal-root .modal, #modal-root .modal-backdrop') || GAME.test(location.hash) || document.hidden;
+  const busy = popBusy() || document.querySelector('#modal-root .modal') || GAME.test(location.hash) || document.hidden;
   if (busy) { if (tries < 20) setTimeout(() => maybeTour(S, tries + 1), 5000); return; }
   startTour();
 }

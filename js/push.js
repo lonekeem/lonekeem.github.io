@@ -8,6 +8,7 @@ import { app, db, EMU, VAPID_KEY, VAPID_READY } from './firebase-init.js';
 import { doc, getDoc, setDoc, deleteDoc, serverTimestamp } from './fsq.js';
 import { deviceId, deviceLabel } from './devices.js';
 import { pushAllowed } from './safety.js';
+import { busy as popBusy, cardUp } from './popq.js';
 import { chimeOn, setChimeOn, playChime, chimeSound, setChimeSound, previewSound, CHIME_SOUNDS, validChime, DEFAULT_CHIME } from './chime.js';
 
 const TYPES = [
@@ -480,8 +481,8 @@ export function maybeNudge(kind = 'gift') {
   const started = Date.now();
   const tick = () => {
     if (!uid || (prefs && prefs.enabled)) return;
-    if (document.querySelector('.modal-backdrop')) {
-      if (Date.now() - started > 20000) return;
+    if (document.querySelector('.modal-backdrop') || popBusy() || cardUp()) {
+      if (Date.now() - started > 90000) { askedThisSession = false; return; }
       nudgeTimer = setTimeout(tick, 400);
       return;
     }

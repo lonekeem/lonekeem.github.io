@@ -22,12 +22,12 @@ export function createLink() {
   const paint = () => {
     if (!el || !el.isConnected) return;
     const g = grade();
-    el.className = 'k-link' + (g === 'good' ? '' : ' ' + g);
-    el.dataset.s = g;
+    const cls = 'k-link' + (g === 'good' ? '' : ' ' + g); if (el.className !== cls) el.className = cls; // only write on a change (paint runs often)
+    if (el.dataset.s !== g) el.dataset.s = g;
     const t = LABEL[g];
     if (el.dataset.t !== t) { el.dataset.t = t; el.innerHTML = `<i></i><span>${t}</span>`; }
-    el.title = rtt ? `Connection ${t}, about ${Math.round(rtt)} ms` : `Connection ${t}`;
-    el.setAttribute('aria-label', el.title);
+    const ti = rtt ? `Connection ${t}, about ${Math.round(rtt / 10) * 10} ms` : `Connection ${t}`;
+    if (el.title !== ti) { el.title = ti; el.setAttribute('aria-label', ti); }
   };
   function grade() {
     if (down || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 're';
