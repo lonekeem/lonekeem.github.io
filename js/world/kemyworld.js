@@ -466,8 +466,10 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
   const Ci = attachCities(api, W, { put, flush, G, std, rng, glowMat, bias: (v) => { pbias = v; }, tag: (t) => { ptag = t; }, forget: (group) => { const meshes = []; group.traverse((o) => { if (o.isMesh) meshes.push(o); }); forgetTagged(tagged, meshes); } }); const Mp = attachMap(api, W);
   W.peds = () => bots.map((b) => ({ x: b.x, z: b.z })); const Tf = attachTraffic(api, W); W.traffic = Tf;
   window.__kwApi.buildAround = (x, z) => W.buildAround && W.buildAround(x, z);
-  W.update = (dt, now) => { tickKustoms(now); D.update(dt, now); E.update(dt, now); Ci.update(dt, now); Hm.update(dt, now); Dl.update(dt, now); Th.update(dt, now); Mp.update(dt, now); Kh.update(dt); Rs.update(dt); Tf.update(dt, now); update(dt, now); };
-  W.destroy = () => { for (const x of [D, E, Ci, Hm, Dl, Th, Mp, Rs, Kh, Tf]) try { x.destroy(); } catch { /* */ } destroy(); };
+  // ⭐ weekly Golden Stars + 🛹 Stunt Strip: lazy, a few seconds after the world is up (never part of the first frame)
+  let Gs = null, gsDead = false; setTimeout(() => { if (gsDead) return; import('./starhunt.js').then((m) => { if (!gsDead) Gs = m.attachStarHunt(api, W); }).catch((e) => console.warn('star hunt', e)); }, 2500);
+  W.update = (dt, now) => { if (Gs) Gs.update(dt, now); tickKustoms(now); D.update(dt, now); E.update(dt, now); Ci.update(dt, now); Hm.update(dt, now); Dl.update(dt, now); Th.update(dt, now); Mp.update(dt, now); Kh.update(dt); Rs.update(dt); Tf.update(dt, now); update(dt, now); };
+  W.destroy = () => { gsDead = true; if (Gs) try { Gs.destroy(); } catch { /* */ } for (const x of [D, E, Ci, Hm, Dl, Th, Mp, Rs, Kh, Tf]) try { x.destroy(); } catch { /* */ } destroy(); };
   return W;
 }
 export const WORLDS = [{ id: 'park', name: 'Pal Park', emoji: '🌳', href: '#/park' }, { id: 'street', name: 'Kemy Street', emoji: '🎃', href: '#/street', tag: 'Halloween' }];

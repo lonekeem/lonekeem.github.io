@@ -2,12 +2,13 @@
 import { GAME_NAME, STAGES, STAGE, VEHICLES, VEHICLE, UPGRADES, MAX_LV, upgradeCost, tuned, DIA_RUN_CAP, DIA_DAY_CAP, COIN_RUN_CAP, COIN_DAY_CAP, RACE_LEN, PAINTS } from './data.js';
 import { unlocked as rtUnlocked, UNLOCK as RT_UNLOCK, needText as rtNeed } from '../retention/state.js';
 import { rushStore } from './store.js';
+import * as GHOST from './ghost.js'; // tiny: Time Trial personal bests + ghost replays
 import { drawScene } from './scene.js';
 import { KEMY, CAPY, snap } from './driver.js';
 
 export function loadCss() {
   if (document.getElementById('rush-css')) return;
-  const l = document.createElement('link'); l.id = 'rush-css'; l.rel = 'stylesheet'; l.href = 'css/rush.css?v=4'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.id = 'rush-css'; l.rel = 'stylesheet'; l.href = 'css/rush.css?v=5'; document.head.appendChild(l);
 }
 // Menus keep the wide now-playing pill at the bottom so it does not sit on Pal Park,
 // Arcade, and All games. A race is full screen, so the button moves to the top-right.
@@ -46,6 +47,7 @@ export async function page(ctx, b, params, token) {
   const st = rushStore(uid);
   const [pass, pal0] = await Promise.all([passOf(uid), myPal(ctx)]); let pal = pal0; if (ctx.stale && ctx.stale(token)) return; st.setPass(pass);
   const D = () => st.d; const $ = (s) => main.querySelector(s);
+  const ghostMod = GHOST; const ghostLib = async () => GHOST;
   const bank = () => `<span class="rush-bank" title="Rush Stars buy cars, upgrades and stages">⭐ ${fmt(D().stars)} <small>Rush Stars</small></span>${pass ? `<span class="rush-pass" title="Every car and stage is open, upgrades are free">${PASS_LABEL[pass]} · all open</span>` : ''}`;
   const tap = () => ui.sfx.play('tap');
   if (b === 'garage') return garage(); if (b === 'stages') return stages();
@@ -61,6 +63,7 @@ export async function page(ctx, b, params, token) {
       <div class="rush-modes">
         <button type="button" class="rush-mode go" data-m="solo"><b>🚙 Drive</b><small>${esc(s.name)} · best ${fmt(st.best(s.id))} m</small></button>
         <button type="button" class="rush-mode cpu" data-m="cpu"><b>🤖 Play vs computer</b><small>Race 3 bots to ${RACE_LEN.sprint} m</small></button>
+        <button type="button" class="rush-mode trial" data-m="trial"><b>⏱️ Time Trial</b><small>${ghostMod && ghostMod.bestTime(uid, s.id) ? `Beat your ghost · PB ${ghostMod.fmtT(ghostMod.bestTime(uid, s.id))}` : `Set a time on ${esc(s.name)} · race your ghost`}</small></button>
         <button type="button" class="rush-mode on" data-m="online" aria-expanded="false"><b>🌍 Online race</b><small>2–4 players, same hills</small></button>
       </div>
       <div class="rush-on" id="rush-on" hidden>
@@ -81,7 +84,7 @@ export async function page(ctx, b, params, token) {
     paint($('#rush-hc'), { stage: s, camX: 34, ax: 0.42, ay: 0.64, cars: [{ vid: v.id, pal, x: 34, ups: st.ups(v.id), mood: 'happy' }], items: [{ t: 'star', x: 40 }, { t: 'star', x: 42 }, { t: 'dia', x: 45, y: undefined }, { t: 'fuel', x: 49 }], t: 2 });
     $('#rush-go').onclick = () => { tap(); solo(); };
     main.querySelectorAll('.rush-page [data-m]').forEach((el) => el.onclick = () => { tap(); const m = el.dataset.m;
-      if (m === 'solo') solo(); else if (m === 'cpu') cpu(); else { const p = $('#rush-on'); p.hidden = !p.hidden; el.setAttribute('aria-expanded', String(!p.hidden)); } });
+      if (m === 'solo') solo(); else if (m === 'cpu') cpu(); else if (m === 'trial') run('trial'); else { const p = $('#rush-on'); p.hidden = !p.hidden; el.setAttribute('aria-expanded', String(!p.hidden)); } });
     if (params.do === 'quick' || params.do === 'friend') { const p = $('#rush-on'); if (p) { p.hidden = false; main.querySelector('[data-m=online]')?.setAttribute('aria-expanded', 'true'); } }
     import('../games/code-join.js').then((cj) => { const f = $('#rush-code-f'); if (!f) return; f.innerHTML = cj.codeFormHtml('rush-code', '🎟️ Join with code');
       cj.wireCodeForms(f, { db: ctx.db, getDoc: (r) => ui.net.fs.getDoc(r), doc: (...a) => ui.net.fs.doc(...a), uid: () => uid, toast, needAuth: () => { if (ui.signedIn()) return true; ctx.requireAuth(); return false; } }); });
@@ -148,11 +151,27 @@ export async function page(ctx, b, params, token) {
     const { startRun } = await import('./game.js');
     const s = STAGE[D().stage], vid = D().vid; pal = await myPal(ctx);
     const bots = mode === 'cpu' ? botField(s) : [];
-    const g = await startRun({ stage: s, vid, ups: st.ups(vid), pal: pal || KEMY, name: mode === 'cpu' ? 'You' : myName(ctx), seed: (Math.random() * 1e9) | 0, mode, raceLen: RACE_LEN.sprint, timeLimit: mode === 'cpu' ? 150 : 0, bots, diaCap: pass ? Infinity : DIA_RUN_CAP,
-      startAt: mode === 'cpu' ? Date.now() + 3200 : 0, sfx: ui.sfx,
-      onQuit: () => menu(), onRestart: () => run(mode), onEnd: (r) => { g.stop(); mode === 'cpu' ? cpuEnd(r) : soloEnd(r, s); } });
+    const trial = mode === 'trial', gm = trial ? await ghostLib() : null, ghost = gm ? gm.loadGhost(uid, s.id) : null;
+    const g = await startRun({ stage: s, vid, ups: st.ups(vid), pal: pal || KEMY, name: mode === 'cpu' ? 'You' : myName(ctx), seed: trial ? gm.trialSeed(s.id) : (Math.random() * 1e9) | 0, mode, raceLen: RACE_LEN.sprint, timeLimit: mode === 'cpu' || trial ? 150 : 0, bots, diaCap: pass ? Infinity : DIA_RUN_CAP,
+      startAt: mode === 'cpu' || trial ? Date.now() + 3200 : 0, sfx: ui.sfx, ghost, bestDist: mode === 'solo' ? st.best(s.id) : 0,
+      onQuit: () => menu(), onRestart: () => run(mode), onEnd: (r) => { g.stop(); mode === 'cpu' ? cpuEnd(r) : trial ? trialEnd(r, s, gm) : soloEnd(r, s); } });
   }
   function solo() { run('solo'); }
+  // ⏱️ Time Trial result: personal best per stage + ghost saved on this device (ghost.js). Rush Stars as usual; no coins
+  // (the hills repeat, so coins stay with normal drives and races).
+  function trialEnd(r, s, gm) {
+    const got = st.addStars(r.stars | 0); let pb = { pb: false, prev: gm.bestTime(uid, s.id) };
+    if (r.fin && r.rec) { r.rec.t = r.ft; pb = gm.offerRun(uid, s.id, r.rec); }
+    import('../retention/track.js').then((t) => { t.track('rush-runs', 1); t.track('rush-stars', r.stars | 0); if (r.flips) t.track('rush-flips', r.flips | 0); }).catch(() => {});
+    if (pb.pb) { import('../retention/track.js').then((t) => t.confetti(30)).catch(() => {}); }
+    const rows = [['Your time', r.fin ? gm.fmtT(r.ft) : 'Did not finish'], ['Personal best', gm.fmtT(pb.pb ? r.ft : pb.prev)]];
+    if (pb.pb && pb.prev) rows.push(['Improved by', (pb.prev - r.ft).toFixed(2) + ' s']); else if (r.fin && pb.prev) rows.push(['Ghost gap', gm.fmtD(r.ft - pb.prev) + ' s']);
+    rows.push(['Rush Stars', pass ? '⭐ ∞ (+' + fmt(got) + ')' : '⭐ +' + fmt(got)], ['Flips', r.flips | 0]);
+    const title = pb.pb ? (pb.prev ? '🏆 New personal best!' : '⏱️ Time set!') : r.fin ? '🏁 Finish!' : '⏱️ Time!';
+    ui.resultModal({ title, win: pb.pb, noReward: true, cls: 'rush-result', html: `<h2>${title}</h2><p>${pb.pb ? 'Your ghost will race you next time on ' + esc(s.name) + '.' : r.fin ? 'So close! Your ghost is still faster.' : 'Reach the finish to set a time.'}</p><div class="rush-res">${rows.map(([a, b]) => `<div><span>${a}</span><span>${b}</span></div>`).join('')}</div>`,
+      buttons: [{ label: '⏱️ Race your ghost', onClick: () => run('trial') }, { label: 'Menu', onClick: () => menu() }] });
+    menu();
+  }
   function cpu() { run('cpu'); }
   // bots drive YOUR car (fair race): two a little slower, one even (a notch faster on the late stages)
   function botField(s) {

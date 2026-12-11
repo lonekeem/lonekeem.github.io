@@ -139,7 +139,7 @@ export function attachTraffic(api, W) { const { THREE, scene, Q, P, ground } = a
     if (c.turn) { if (c.s >= c.turn.len) { const T2 = c.turn; T2.node.occ.delete(c); c.e = T2.to; c.lane = T2.lane2; c.s = c.e.s0; c.turn = null; c.next = null; c.vmax = vmaxOf(c.e.r); } }
     else if (c.s >= c.e.s1) { c.s = c.s - c.e.s1; startTurn(c); }
     const q = posOn(c); let dy = q[2] - (c.yaw ?? q[2]); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw = (c.yaw ?? q[2]) + dy * Math.min(1, dt * 10); c.x = q[0]; c.z = q[1]; c.spin += c.v / (c.m.userData.def.wr || 0.34) * dt;
-    poseCar(c.m, { x: c.x, y: ground(c.x, c.z), z: c.z, yaw: c.yaw, pitch: 0 }, Math.max(-0.5, Math.min(0.5, dy * 6)), c.spin);
+    poseCar(c.m, { x: c.x, y: ground(c.x, c.z) + (api.carLift ? api.carLift(c.x, c.z) : 0), z: c.z, yaw: c.yaw, pitch: 0 }, Math.max(-0.5, Math.min(0.5, dy * 6)), c.spin);
     if (c.brakeOn !== c.brake) { c.brake = c.brakeOn; setBrakeLights(c.m, c.brake); } }
   function init() { const g0 = performance.now(); G = buildGraph(); st.edges = G.edges.length; st.junctions = G.nodes.filter((n) => n.deg >= 3).length; st.signals = G.nodes.filter((n) => n.signal).length; st.nodes = G.nodes.length;
     try { buildTiles(); } catch (err) { console.warn('[traffic] markings', err); } st.initMs = Math.round(performance.now() - g0); ready = true; }

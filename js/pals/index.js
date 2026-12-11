@@ -17,6 +17,7 @@ import { openWheel, wheelButton, loadOwnedEmotes } from './emote-wheel.js';
 import { emoteMs } from './emotes.js';
 import { createDanceUI, initFloat, registerDanceItems } from './dance-ui.js';
 import { ITEM } from './catalog.js';
+import { TRICKS, TRICK, trickPose, boostPct, nextBoostLv, unlockedTricks, nextTrick, newlyUnlocked, rememberLevel, TRICK_XP, TRICK_XP_GAP } from './perks.js';
 import { createStore, liveStats, moodOf, patPal, readPet, firstPet, formName, isNight, xpToLevel, MAX_PALS, tsMs, listPals, getActivePal, playdate, newPlaydates } from './core.js';
 
 const FAVS = { panda: 'bamboo', redpanda: 'bamboo', koala: 'leaf', lamb: 'leaf', giraffe: 'leaf', turtle: 'leaf', bunny: 'carrot', kitten: 'fish', penguin: 'fish', seal: 'fish', otter: 'fish', lion: 'fish', tiger: 'fish', bear: 'honey', hamster: 'seed', chick: 'seed', duckling: 'seed', owl: 'seed', elephant: 'apple', piglet: 'apple', dragon: 'apple', puppy: 'cookie', unicorn: 'cake', starsprite: 'cake', cloudpuff: 'cake' };
@@ -30,6 +31,8 @@ const PAT_LABEL = { none: 'Plain', spots: 'Spots', stripes: 'Stripes', sparkle: 
 // ---------------------------------------------------------------- tiny synth
 let ac = null;
 const TOYS = [['🧸', 'f_teddy'], ['🏀', 'f_bball'], ['🎈', 'f_balloon_red'], ['🪄', 'f_wand_gold'], ['🎸', 'bigguitar_red'], ['☎️', 'f_phone_purple']];
+// reward sounds + light vibration (js/juice.js, loaded on first use); the Pals mute keeps them quiet (vibration still follows Settings)
+const juice = (n) => import('../juice.js').then((m) => { if (localStorage.getItem('kemy-pals-mute') === '1') m.vibrate((m.SOUNDS[n] || [])[1] || 10); else m.play(n); }).catch(() => {});
 function snd(kind) {
   if (localStorage.getItem('kemy-pals-mute') === '1') return;
   try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
@@ -52,7 +55,7 @@ function particles() {
 }
 export function createPals(ctx) {
   const { S, db, esc, toast, openModal, closeModal, friendlyError, requireAuth } = ctx; const notify = ctx.notify || (() => {});
-  if (!document.getElementById('pals-css')) { const l = document.createElement('link'); l.id = 'pals-css'; l.rel = 'stylesheet'; l.href = 'css/pals.css?v=4'; document.head.appendChild(l); }
+  if (!document.getElementById('pals-css')) { const l = document.createElement('link'); l.id = 'pals-css'; l.rel = 'stylesheet'; l.href = 'css/pals.css?v=5'; document.head.appendChild(l); }
   let mine = null; // { uid, list, store }
   const pop = popups({ S, db });
   const shop = createShopUI(ctx);
@@ -64,6 +67,7 @@ export function createPals(ctx) {
   async function myPals(force) {
     if (!S.user || !S.profile) return null;
     if (!mine || mine.uid !== S.user.uid || force) { const store = createStore(db, S.user.uid); mine = { uid: S.user.uid, store, list: await store.list() }; }
+    try { const a = activeOf(mine); if (a) rememberLevel(mine.uid, a.level || 1); } catch { /* */ } // Pal coin perk (perks.js)
     return mine;
   }
   const activeOf = (m) => m.list.find((p) => p.id === S.profile.activePet) || m.list[0] || null;
@@ -82,7 +86,10 @@ export function createPals(ctx) {
     const before = stageOf(p.level || 1), lvBefore = p.level || 1;
     try { await mine.store.save(p, patch); } catch (e) { console.warn('Pal save failed', e); toast(friendlyError(e)); return false; }
     if (host && patch.xpGain > 0 && patch.xpGain < 60) { shop.earn('care', 5, 'for caring'); import('../retention/track.js').then((t) => t.track('care')).catch(() => {}); }
-    if (stageOf(p.level) > before) glowUp(p); else if (p.level > lvBefore) toast(`${p.name} reached level ${p.level}!`);
+    if (p.level > lvBefore) { try { const a = activeOf(mine); if (a && a.id === p.id) rememberLevel(mine.uid, p.level); } catch { /* */ }
+      juice('levelup'); const nu = newlyUnlocked(lvBefore, p.level), bp = boostPct(p.level) > boostPct(lvBefore) ? boostPct(p.level) : 0;
+      if (stageOf(p.level) <= before) toast(`${p.name} reached level ${p.level}!` + (nu.length ? ` New trick: ${nu.map((t) => t.icon + ' ' + t.name).join(', ')}!` : '') + (bp ? ` Coin boost is now +${bp}%!` : '')); }
+    if (stageOf(p.level) > before) glowUp(p);
     host && host(); return true;
   }
   function glowUp(p) {
@@ -209,6 +216,7 @@ export function createPals(ctx) {
         <button data-m="shower">🛁<span>Shower</span></button><button data-m="feed">🍓<span>Feed</span></button><button data-m="brush">🪮<span>Brush</span></button>
         <button data-m="catch">⚾<span>Catch</span></button><button data-m="bed">🌙<span>Bed</span></button><button data-m="bandage">🩹<span>Bandage</span></button><button data-m="toys">🧸<span>Toys</span></button>
       </div>
+      <div class="pal-perks" aria-label="Pal tricks and perks"></div>
       <p class="small" style="text-align:center"><a href="#/pals/shop" data-close>🛒 Food & treat shop (Star Coins)</a></p>
       <details class="pal-about"><summary>About Pals</summary><p>${esc(PALS_COPY)}</p><p class="small">${esc(SPEC[p.species].blurb)} Vibe: ${VIBES[SPEC[p.species].vibe].name}.</p></details>
       ${debug() ? '<button class="btn btn-sm btn-ghost" data-dbg>Test: +60 XP</button>' : ''}</div>`);
@@ -222,7 +230,21 @@ export function createPals(ctx) {
     function meters() { const L = { happy: ['💖', 'Happy'], hunger: ['🍓', 'Food'], energy: ['⚡', 'Energy'], clean: ['🫧', 'Clean'] };
       root.querySelector('.pal-meters').innerHTML = Object.keys(L).map((k) => `<div class="pal-m ${st[k] < 30 ? 'low' : ''}" title="${L[k][1]} ${st[k]}%"><span>${L[k][0]}</span><i><b style="width:${st[k]}%"></b></i><small>${L[k][1]}</small></div>`).join('');
       root.querySelector('[data-lv]').textContent = p.level; root.querySelector('.pal-xp i').style.width = (p.xp % 100) + '%';
-      root.querySelector('[data-m=bandage]').classList.toggle('glow', mood.low); }
+      root.querySelector('[data-m=bandage]').classList.toggle('glow', mood.low); perks(); }
+    // ---- Pal perks + tricks (perks.js): level unlocks tricks; every 5 levels = +5% Star Coins (max +20%)
+    let perkLv = 0;
+    function perks() { const box = root.querySelector('.pal-perks'); if (!box) return; const lv = p.level || 1; if (perkLv === lv && box.firstChild) return; perkLv = lv;
+      const bp = boostPct(lv), nb = nextBoostLv(lv), nt = nextTrick(lv);
+      box.innerHTML = `<div class="pal-perk-row"><span class="pal-perk-chip" title="Extra Star Coins on every reward (still inside the daily limits)">🪙 Coin boost <b>${bp ? '+' + bp + '%' : 'none yet'}</b></span><small class="muted">${nb ? `+${Math.min(20, bp + 5)}% at Lv ${nb}` : 'Max boost!'}${nt ? ` · ${nt.icon} ${esc(nt.name)} at Lv ${nt.lv}` : ''}</small></div>
+        <div class="pal-tricks" role="group" aria-label="Tricks">${TRICKS.map((t) => lv >= t.lv ? `<button type="button" data-trick="${t.id}" aria-label="${esc(t.name)}">${t.icon}<span>${esc(t.name)}</span></button>` : `<button type="button" class="locked" data-trick-lock="${t.lv}" aria-label="${esc(t.name)}, unlocks at level ${t.lv}">🔒<span>Lv ${t.lv}</span></button>`).join('')}</div>`;
+      box.querySelectorAll('[data-trick]').forEach((b) => b.onclick = () => doTrick(b.dataset.trick));
+      box.querySelectorAll('[data-trick-lock]').forEach((b) => b.onclick = () => hint(`Keep caring for ${p.name} to reach level ${b.dataset.trickLock} and unlock this trick!`)); }
+    let trickXpAt = 0;
+    function doTrick(id) { const tk = TRICK[id]; if (!tk || (p.level || 1) < tk.lv) return; if (G.trick && performance.now() - G.trick.t0 < G.trick.ms * 0.6) return;
+      G.mode = 'home'; G.emo = null; G.trick = { id, t0: performance.now(), ms: tk.ms }; G.react = 60; juice(tk.sfx); cute();
+      const cx = G.palX, cy = PY - SIZE * 0.6; fx.add(cx, cy, tk.fx, id === 'hearts' ? 14 : id === 'sparkle' ? 10 : 6); if (id === 'sparkle') setTimeout(() => fx.add(cx, cy - 20, 'star', 10), 700);
+      hint(`${tk.icon} ${p.name} did a ${tk.name}!`);
+      if (Date.now() - trickXpAt > TRICK_XP_GAP) { trickXpAt = Date.now(); st.happy = Math.min(100, st.happy + 2); commit(p, { stats: { ...st }, xpGain: TRICK_XP }).then(() => meters()); } }
     meters();
     const cute = () => { try { if (localStorage.getItem('kemy-pals-mute') !== '1') sfx(SPECIES_SOUND[p.species] || 'chirp'); } catch { /* */ } };
     const finish = (delta, xp, msg) => { cute(); G.react = 70; for (const k in delta) st[k] = Math.max(5, Math.min(100, st[k] + delta[k])); mood = moodOf(st); meters(); hint(msg); G.mode = 'home'; commit(p, { stats: { ...st }, xpGain: xp }, meters); };
@@ -290,7 +312,9 @@ export function createPals(ctx) {
       }
       const faceTo = G.mode === 'catch' && G.ball ? Math.sign(G.ball.x - G.palX) || 1 : 1;
       const playing = G.mode === 'toys' && G.toy;
-      drawPal(c, G.palX, PY, SIZE, G.eat > 0 && G.eatFood ? { ...p, outfit: { ...(p.outfit || {}), held: 'f_food_' + G.eatFood } } : playing ? { ...p, outfit: { ...(p.outfit || {}), held: G.toy.id } } : p, G.emo && G.mode === 'home' && performance.now() < G.emoUntil ? { t, mode: 'idle', dance3d: G.emo, beat: performance.now() / 1000 * 116 / 60, amt: 1, dance: G.emo } : playing ? { t, mode: 'idle', dance3d: 'happyshimmy', beat: t / 20, amt: 0.8, dance: 'happyshimmy' } : { t, mode: mode === 'idle' && G.mode === 'catch' ? 'idle' : mode, face: faceTo, mood: { dirty: mood.dirty && !(G.mode === 'shower' && G.lather > 0.3), sad: mood.sad && G.react <= 0, bandage: G.bandage || mood.low && G.mode === 'home' && false } });
+      const tr = G.trick && G.mode === 'home' ? (performance.now() - G.trick.t0) / G.trick.ms : -1; if (tr >= 1) G.trick = null;
+      const tp = tr >= 0 && tr < 1 ? trickPose(G.trick.id, tr) : null; if (tp) { const cy = PY - SIZE * 0.4; c.save(); c.translate(G.palX, cy + tp.y); c.rotate(tp.rot); c.scale(tp.sx || 1, tp.sy || 1); c.translate(-G.palX, -cy); if (G.trick.id === 'sparkle' && t % 9 === 0) fx.add(G.palX + (Math.random() - 0.5) * SIZE * 0.8, PY - SIZE * (0.3 + Math.random() * 0.6), 'star', 1); }
+      drawPal(c, G.palX, PY, SIZE, tp && G.trick.id === 'sparkle' ? p : G.eat > 0 && G.eatFood ? { ...p, outfit: { ...(p.outfit || {}), held: 'f_food_' + G.eatFood } } : playing ? { ...p, outfit: { ...(p.outfit || {}), held: G.toy.id } } : p, tp ? (G.trick.id === 'sparkle' ? { t, mode: 'idle', dance3d: 'happyshimmy', beat: t / 12, amt: 1, dance: 'happyshimmy' } : { t, mode: 'happy', face: 1 }) : G.emo && G.mode === 'home' && performance.now() < G.emoUntil ? { t, mode: 'idle', dance3d: G.emo, beat: performance.now() / 1000 * 116 / 60, amt: 1, dance: G.emo } : playing ? { t, mode: 'idle', dance3d: 'happyshimmy', beat: t / 20, amt: 0.8, dance: 'happyshimmy' } : { t, mode: mode === 'idle' && G.mode === 'catch' ? 'idle' : mode, face: faceTo, mood: { dirty: mood.dirty && !(G.mode === 'shower' && G.lather > 0.3), sad: mood.sad && G.react <= 0, bandage: G.bandage || mood.low && G.mode === 'home' && false } }); if (tp) c.restore();
       // shower layer
       if (G.mode === 'shower') {
         for (const bb of G.bubbles) drawBubble(c, bb.x + Math.sin(t * 0.05 + bb.r) * 0.6, bb.y, bb.r);
