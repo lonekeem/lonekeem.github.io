@@ -150,7 +150,86 @@ function hashOnly(path) {
   return (i >= 0 ? path.slice(i) : '#/feed').slice(0, 100);
 }
 
+// ---------------------------------------------------------------- evening daily reminder
+// One reminder a day at most, around 6pm in the player's time zone, only if they haven't opened
+// Kemy that day. Players gone more than 30 days get nothing. Short copy, no links. Written by Lone Keem.
+const EVENING_HOURS = [18, 19];         // the hourly job sends in the first of these it reaches
+const INACTIVE_DAYS = 30;
+const TOKEN_MAX_AGE_DAYS = 60;          // tokens not refreshed this long are deleted (the app re-saves on open)
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const dayNum = (ymd) => (YMD.test(ymd || '') ? Math.floor(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) / 86400000) : NaN);
+
+const DAILY_COPY = {
+  gift: [
+    ['🎁 Your daily gift is waiting', 'Open it before the day runs out.'],
+    ['🎁 Gift ready!', 'Today’s Kemy gift has your name on it.'],
+    ['🎁 Don’t leave it wrapped', 'Your daily gift is ready to open.']
+  ],
+  streak: [
+    ['🔥 {n}-day streak on the line', 'Open today’s gift to keep it going.'],
+    ['🔥 Don’t break the streak!', 'You’re on {n} days. One tap keeps it alive.'],
+    ['🔥 Day {n1} is waiting', 'Keep your streak: today’s gift is ready.']
+  ],
+  chal: [
+    ['🎯 New challenges are up', 'Three fresh ones today: easy, medium and hard.'],
+    ['🎯 Today’s challenges just dropped', 'Finish all 3 for a bonus 💎.'],
+    ['🎯 Can you beat today’s hard one?', 'New daily challenges are waiting in Rewards.']
+  ]
+};
+
+// rows: [{ tz, tzOffset, updatedAtMs, day, gift, streak }] for one player (one row per device).
+// Returns { send: false, reason } or { send: true, day, msg }.
+function dailyPlan(rows, now = new Date()) {
+  const list = (rows || []).filter(Boolean);
+  if (!list.length) return { send: false, reason: 'no-token' };
+  const nowMs = now.getTime();
+  const fresh = list.filter((r) => Number(r.updatedAtMs) > 0 && nowMs - r.updatedAtMs <= INACTIVE_DAYS * 86400000);
+  let newest = null;
+  for (const r of list) if (!newest || (Number(r.updatedAtMs) || 0) >= (Number(newest.updatedAtMs) || 0)) newest = r;
+  const clock = clockFrom(newest.tz, typeof newest.tzOffset === 'number' ? newest.tzOffset : undefined, now);
+  if (!EVENING_HOURS.includes(clock.hour)) return { send: false, reason: 'hour' };
+  // last play: the newest local date any device saved; older tokens fall back to their save time
+  let last = '';
+  for (const r of list) {
+    let d = YMD.test(r.day || '') ? r.day : '';
+    if (!d && Number(r.updatedAtMs) > 0) d = clockFrom(r.tz, typeof r.tzOffset === 'number' ? r.tzOffset : undefined, new Date(r.updatedAtMs)).day;
+    if (d > last) last = d;
+  }
+  const today = dayNum(clock.day);
+  if (last === clock.day || dayNum(last) > today) return { send: false, reason: 'played' };
+  if (!last || !fresh.length || today - dayNum(last) > INACTIVE_DAYS) return { send: false, reason: 'inactive' };
+  // streak: from the device that opened the gift most recently
+  let gift = '';
+  for (const r of list) if (YMD.test(r.gift || '') && r.gift > gift) gift = r.gift;
+  let streak = 0;
+  for (const r of list) if (gift && r.gift === gift) streak = Math.max(streak, Math.min(100000, Number(r.streak) | 0));
+  const pick = (arr) => arr[((today % arr.length) + arr.length) % arr.length];
+  let kind, row;
+  if (gift && today - dayNum(gift) === 1 && streak >= 2) {
+    kind = 'streak';
+    row = pick(DAILY_COPY.streak).map((t) => t.replace('{n1}', String(streak + 1)).replace('{n}', String(streak)));
+  } else {
+    kind = today % 2 === 0 ? 'gift' : 'chal';
+    row = pick(DAILY_COPY[kind]);
+  }
+  return {
+    send: true, day: clock.day, hour: clock.hour, kind,
+    msg: { type: 'daily', title: row[0], body: row[1], url: 'app.html#/rewards', tag: 'daily-' + clock.day, inbox: false }
+  };
+}
+function tokenTooOld(updatedAtMs, nowMs) {
+  const t = Number(updatedAtMs) || 0;
+  return t > 0 && nowMs - t > TOKEN_MAX_AGE_DAYS * 86400000;
+}
+// Same 13+ test as firestore.rules knownTeen(): month and year saved, at least 156 months old.
+function knownTeen(profile, now = new Date()) {
+  const y = profile && profile.birthY, m = profile && profile.birthM;
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) return false;
+  return (now.getUTCFullYear() - y) * 12 + (now.getUTCMonth() + 1 - m) >= 156;
+}
+
 module.exports = {
   ADMIN_EMAIL, NON_GAME_CAP, GAME_NAMES, isAdminToken, clockFrom, decideSend,
-  turnRecipient, inboxPush, turnMessage, safePath, buildAnnouncement, hashOnly, clip, joinIsLive
+  turnRecipient, inboxPush, turnMessage, safePath, buildAnnouncement, hashOnly, clip, joinIsLive,
+  DAILY_COPY, EVENING_HOURS, INACTIVE_DAYS, dailyPlan, tokenTooOld, knownTeen
 };

@@ -1,5 +1,5 @@
-// Sends Kemy web pushes. Triggers cover invites, house visits and turns. The daily reminder
-// is scheduled. Announcements are an admin-only callable gated by ADMIN_EMAIL.
+// Sends Kemy web pushes. Triggers cover invites, house visits and turns. The evening daily
+// reminder is scheduled. Announcements are an admin-only callable gated by ADMIN_EMAIL.
 // Tokens live in users/{uid}/fcmTokens. Quota lives in users/{uid}/pushQuota/state (Admin SDK only).
 // Written by Lone Keem.
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
@@ -138,24 +138,58 @@ const pushTurn = onDocumentUpdated('games/{gid}', async (event) => {
   await sendToUser(uid, policy.turnMessage(after, event.params.gid));
 });
 
-const pushDailyReady = onSchedule({ schedule: 'every 60 minutes', timeoutSeconds: 120 }, async () => {
-  const qs = await db().collectionGroup('prefs').where('enabled', '==', true).get();
-  const utcDay = Math.floor(Date.now() / 86400000);
-  for (const doc of qs.docs) {
-    if (doc.id !== 'push' || doc.get('daily') === false) continue;
-    const parent = doc.ref.parent && doc.ref.parent.parent;
-    const uid = parent && parent.id;
-    if (!uid) continue;
-    try {
-      const w = await db().doc(`users/${uid}/pal/wallet`).get();
-      if (w.exists && w.get('day') === utcDay && ((w.get('earned') || {}).daily > 0)) continue;
-      await sendToUser(uid, {
-        type: 'daily', title: 'Daily Star Coins', body: 'Your daily Star Coins are ready.',
-        url: 'app.html#/pals', tag: 'daily-' + utcDay, inbox: true
-      });
-    } catch (e) { console.error('daily', uid, e.message); }
+// Evening daily reminder (gift ready, streak about to break, or new challenges). Runs hourly and
+// sends around 6pm in each player's own time zone, once a day at most, only if they haven't opened
+// Kemy that day and played within 30 days. Walks the fcmTokens collection group, so no extra index.
+// Under-13, unknown-age and flagged accounts get nothing and their tokens are removed.
+const pushDailyReady = onSchedule({ schedule: 'every 60 minutes', timeoutSeconds: 300 }, async () => {
+  const now = new Date();
+  const qs = await db().collectionGroup('fcmTokens').get();
+  const byUid = new Map();
+  for (const d of qs.docs) {
+    const parent = d.ref.parent && d.ref.parent.parent;
+    if (!parent || parent.parent.id !== 'users') continue;
+    const row = { id: d.id, ...d.data() };
+    row.updatedAtMs = row.updatedAt && typeof row.updatedAt.toMillis === 'function' ? row.updatedAt.toMillis() : 0;
+    if (!byUid.has(parent.id)) byUid.set(parent.id, []);
+    byUid.get(parent.id).push(row);
   }
+  let sent = 0;
+  for (const [uid, rows] of byUid) {
+    try { if (await dailyFor(uid, rows, now)) sent++; } catch (e) { console.error('daily', uid, e.message); }
+  }
+  console.log('daily reminders', { players: byUid.size, sent });
 });
+
+async function dailyFor(uid, rows, now) {
+  const nowMs = now.getTime();
+  const old = rows.filter((r) => policy.tokenTooOld(r.updatedAtMs, nowMs));
+  if (old.length) await Promise.all(old.map((r) => db().doc(`users/${uid}/fcmTokens/${r.id}`).delete().catch(() => {})));
+  const live = rows.filter((r) => !policy.tokenTooOld(r.updatedAtMs, nowMs));
+  const plan = policy.dailyPlan(live, now);
+  if (!plan.send) return false;
+  const pref = await prefsOf(uid);
+  if (!pref || pref.enabled !== true || pref.daily === false) return false;
+  if (!(await teenOk(uid, now))) {
+    await Promise.all(live.map((r) => db().doc(`users/${uid}/fcmTokens/${r.id}`).delete().catch(() => {})));
+    return false;
+  }
+  const decision = await reserve(uid, 'daily', { hour: plan.hour, day: plan.day });
+  if (!decision.ok) return false;
+  const res = await deliver(uid, live, plan.msg);
+  if (!res.ok) { if (decision.next) await refund(uid, 'daily', plan.day); return false; }
+  return true;
+}
+// 13+ birthday on file and no under-13 flag. The admin account always passes.
+async function teenOk(uid, now) {
+  const [u, flag] = await Promise.all([db().doc(`users/${uid}`).get(), db().doc(`underage/${uid}`).get()]);
+  if (flag.exists) return false;
+  if (u.exists && policy.knownTeen(u.data(), now)) return true;
+  try {
+    const au = await admin.auth().getUser(uid);
+    return policy.isAdminToken({ email: au.email, email_verified: au.emailVerified });
+  } catch { return false; }
+}
 
 const sendAnnouncement = onCall({ timeoutSeconds: 120 }, async (req) => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');

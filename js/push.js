@@ -1,23 +1,31 @@
-// Optional Kemy push (Firebase Cloud Messaging). Never asks on first load.
-// The browser prompt runs only after Turn on notifications, in Settings or after a win.
+// Optional Kemy push (Firebase Cloud Messaging). Never asks on first load or on the first day.
+// The browser prompt runs only after Turn on notifications, in Settings or after a good moment
+// (opening the daily gift or finishing a challenge). A "Not now" is final: Kemy never asks again.
+// Under-13, unknown-age and flagged accounts get no prompt and no token.
+// The Firebase messaging SDK loads only for players who turn this on (or already did).
 // Written by Lone Keem.
 import { app, db, EMU, VAPID_KEY, VAPID_READY } from './firebase-init.js';
 import { doc, getDoc, setDoc, deleteDoc, serverTimestamp } from './fsq.js';
-import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-messaging.js';
-import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-functions.js';
 import { deviceId, deviceLabel } from './devices.js';
+import { pushAllowed } from './safety.js';
 import { chimeOn, setChimeOn, playChime, chimeSound, setChimeSound, previewSound, CHIME_SOUNDS, validChime, DEFAULT_CHIME } from './chime.js';
 
 const TYPES = [
   ['invite', 'Friend invites and game challenges', 'When someone follows you or asks you to play.'],
   ['turn', 'Your turn', 'When it is your move in an online game.'],
   ['house', 'Kemy Street home', 'When someone rings or visits your house.'],
-  ['daily', 'Daily Star Coins', 'A morning reminder when your daily coins are ready.'],
+  ['daily', 'Daily gift and streak', 'One early-evening reminder, only on days you haven’t played yet: your gift, your streak or new challenges.'],
   ['announce', 'Kemy updates', 'Notes from Lone Keem Studios about something new.']
 ];
-const LATER_MS = 7 * 86400000;
+const NO_KEY = 'kemy-push-no';         // "Not now" on the soft ask: never ask again on this device
+const FIRST_KEY = 'kemy-push-first';   // first day this device opened Kemy signed in (no ask that day)
+const SYNC_KEY = () => 'kemy-push-sync:' + uid + ':' + deviceId();
+const SDK = 'https://www.gstatic.com/firebasejs/12.4.0/';
+let msgSdk = null;
+// Loaded on demand only (opt-in, or a player who already opted in). Never at startup.
+const messagingSdk = () => msgSdk || (msgSdk = import(SDK + 'firebase-messaging.js').catch((e) => { msgSdk = null; throw e; }));
 
-let uid = null, prefs = null, toastFn = () => {}, fg = false, fns = null, nudgeTimer = 0, listening = false;
+let uid = null, prefs = null, toastFn = () => {}, fg = false, fns = null, nudgeTimer = 0, allowed = false;
 let saveQ = Promise.resolve();
 // Writes run one at a time. A failed save does not block the next one.
 function queueSave(fn) {
@@ -80,8 +88,9 @@ function banner(title, body, url) {
 
 async function listenForeground() {
   if (fg || EMU || !VAPID_READY) return;
+  const { getMessaging, onMessage, isSupported } = await messagingSdk();
   const ok = await isSupported().catch(() => false);
-  if (!ok) return;
+  if (!ok || fg) return;
   onMessage(getMessaging(app), (payload) => {
     const d = (payload && payload.data) || {};
     const note = payload && payload.notification;
@@ -96,6 +105,7 @@ async function obtainToken() {
     if (!EMU) return null;
     return { token: 'emu_' + deviceId(), local: true };
   }
+  const { getMessaging, getToken, isSupported } = await messagingSdk();
   const ok = await isSupported().catch(() => false);
   if (!ok || !('serviceWorker' in navigator)) return null;
   const reg = await Promise.race([
@@ -107,12 +117,51 @@ async function obtainToken() {
   return token ? { token, local: false } : null;
 }
 
-async function saveToken(got) {
+// Today's play info for the evening reminder: local date, last gift date and the streak.
+// The streak is saved per device (js/retention/state.js), so each device's token carries its own.
+async function playInfo() {
+  try {
+    const st = await import('./retention/state.js');
+    const d = st.load(uid);
+    const day = st.dayStr();
+    const gift = /^\d{4}-\d{2}-\d{2}$/.test(d.last || '') ? d.last : '';
+    return { day, gift, streak: Math.max(0, Math.min(100000, st.liveStreak(d) | 0)) };
+  } catch { return null; }
+}
+function readSync() { try { return JSON.parse(localStorage.getItem(SYNC_KEY()) || 'null'); } catch { return null; } }
+function writeSync(v) { try { if (v) localStorage.setItem(SYNC_KEY(), JSON.stringify(v)); else localStorage.removeItem(SYNC_KEY()); } catch { /* private mode */ } }
+
+// force: always write (first opt-in). Otherwise only when something changed (about once a day).
+async function saveToken(got, force = false) {
   const z = zone();
-  await setDoc(tokenRef(), {
+  const play = await playInfo();
+  const base = {
     token: got.token, label: deviceLabel().slice(0, 60), tz: z.tz, tzOffset: z.tzOffset,
-    local: !!got.local, updatedAt: serverTimestamp()
-  });
+    local: !!got.local
+  };
+  const full = play ? { ...base, ...play } : base;
+  const key = JSON.stringify(full);
+  const prev = readSync();
+  if (!force && prev && prev.k === key) return;
+  try {
+    await setDoc(tokenRef(), { ...full, updatedAt: serverTimestamp() });
+  } catch (e) {
+    // Older database rules (before the reminder fields) still take the plain token.
+    if (!play || !/permission/i.test(String((e && (e.code || e.message)) || ''))) throw e;
+    await setDoc(tokenRef(), { ...base, updatedAt: serverTimestamp() });
+  }
+  writeSync({ k: key, t: got.token });
+}
+// Gift opened or Kemy opened again: refresh the play info on this device's token (no SDK needed).
+export async function touch() {
+  if (!uid || !allowed || !prefs || !prefs.enabled) return;
+  const prev = readSync();
+  if (!prev || !prev.t) return;
+  try { await queueSave(() => saveToken({ token: prev.t, local: String(prev.t).startsWith('emu_') })); } catch { /* next open retries */ }
+}
+async function dropToken() {
+  writeSync(null);
+  try { await deleteDoc(tokenRef()); } catch { /* nothing saved, or offline */ }
 }
 
 async function loadPrefs() {
@@ -125,26 +174,33 @@ async function loadPrefs() {
 
 export async function start(user) {
   uid = user && user.uid;
-  if (!listening) {
-    listening = true;
-    document.addEventListener('kemy:coins', (e) => {
-      if (e.detail && e.detail.src === 'win') maybeNudge();
-    });
-  }
   if (!uid) return;
+  try { if (!localStorage.getItem(FIRST_KEY)) localStorage.setItem(FIRST_KEY, today()); } catch { /* private mode */ }
+  try { allowed = await pushAllowed(); } catch { allowed = false; }
   await loadPrefs();
   await pullChime();
+  if (!uid) return;
+  if (!allowed) {
+    // Under 13, no birthday, or flagged: make sure no token from earlier stays behind.
+    if (prefs && prefs.enabled) await queueSave(dropToken).catch(() => {});
+    return;
+  }
   if (prefs && prefs.enabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
       const got = await obtainToken();
-      if (got) await saveToken(got);
+      if (got) {
+        const prev = readSync();
+        await queueSave(() => saveToken(got, !prev || prev.t !== got.token));
+      }
       listenForeground();
     } catch { /* a quiet refresh should not bother anyone */ }
   }
 }
+function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 export function stop() {
   uid = null;
   prefs = null;
+  allowed = false;
   clearTimeout(nudgeTimer);
   const n = document.getElementById('push-nudge');
   if (n) n.remove();
@@ -161,7 +217,9 @@ function paint() {
   box.appendChild(lead);
   const hint = document.createElement('p');
   hint.className = 'muted small';
-  hint.textContent = 'iPhone: add Kemy to your Home Screen (iOS 16.4 or newer) and open it from that icon. Android and desktop can turn this on right here.';
+  hint.textContent = allowed
+    ? 'iPhone: add Kemy to your Home Screen (iOS 16.4 or newer) and open it from that icon. Android and desktop can turn this on right here.'
+    : 'Phone notifications are for players 13 and older with a birthday saved. The in-app chime below still works.';
   box.appendChild(hint);
   box.appendChild(row(
     'push-chime',
@@ -175,7 +233,9 @@ function paint() {
   ));
   box.appendChild(soundPicker());
 
-  if (!on) {
+  if (!allowed) {
+    // no switch at all for under-13, unknown-age or flagged accounts
+  } else if (!on) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-block';
@@ -226,6 +286,7 @@ function row(id, label, help, checked, onchange) {
 
 async function enable() {
   if (!uid) { say('Sign in first.'); return; }
+  if (!allowed) { say('Notifications are for players 13 and older.'); return; }
   if (iosNeedsInstall()) {
     say('On iPhone, tap Share, then Add to Home Screen. Open Kemy from that icon, then turn notifications on.');
     return;
@@ -244,14 +305,14 @@ async function enable() {
   try {
     await queueSave(async () => {
       await setDoc(prefRef(), { ...next, updatedAt: serverTimestamp() });
-      await saveToken(got);
+      await saveToken(got, true);
     });
   } catch {
     say('Couldn’t save that. Please try again.');
     return;
   }
   prefs = next;
-  try { localStorage.removeItem('kemy-push-later'); } catch { /* ignore */ }
+  try { localStorage.removeItem(NO_KEY); } catch { /* ignore */ }
   listenForeground();
   const n = document.getElementById('push-nudge');
   if (n) n.remove();
@@ -266,7 +327,7 @@ async function setMaster(on) {
   try {
     await queueSave(async () => {
       await setDoc(prefRef(), { ...next, updatedAt: serverTimestamp() });
-      await deleteDoc(tokenRef());
+      await dropToken();
     });
   } catch { say('Couldn’t turn notifications off. Please try again.'); paint(); return; }
   prefs = next;
@@ -360,35 +421,41 @@ function soundPicker() {
 
 export async function wireSettings(toast) {
   toastFn = typeof toast === 'function' ? toast : toastFn;
+  try { allowed = await pushAllowed(); } catch { allowed = false; }
   await loadPrefs();
   await pullChime();
   paint();
 }
 
-function showNudge() {
-  if (!uid || (prefs && prefs.enabled) || document.getElementById('push-nudge')) return;
+const NUDGE_COPY = {
+  gift: ['Gift opened!', 'Want a heads-up when tomorrow’s gift is ready? One reminder a day at most, only on days you haven’t played. Turn it off any time in Settings.'],
+  chal: ['Challenge done!', 'Want a reminder when new challenges drop? One a day at most, only on days you haven’t played. Turn it off any time in Settings.']
+};
+function showNudge(kind) {
+  if (!uid || !allowed || (prefs && prefs.enabled) || document.getElementById('push-nudge')) return;
+  const [title, text] = NUDGE_COPY[kind] || NUDGE_COPY.gift;
   const el = document.createElement('div');
   el.id = 'push-nudge';
   el.className = 'push-nudge';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Turn on notifications');
   const h = document.createElement('b');
-  h.textContent = 'Nice win!';
+  h.textContent = title;
   const p = document.createElement('p');
-  p.textContent = 'Want a ping when it’s your turn or a friend asks you to play? You can turn it off any time in Settings.';
+  p.textContent = text;
   const rowEl = document.createElement('div');
   rowEl.className = 'push-nudge-row';
   const yes = document.createElement('button');
   yes.type = 'button';
   yes.className = 'btn';
-  yes.textContent = 'Turn on notifications';
+  yes.textContent = 'Turn on reminders';
   yes.onclick = () => { el.remove(); enable(); };
   const no = document.createElement('button');
   no.type = 'button';
   no.className = 'btn btn-ghost';
   no.textContent = 'Not now';
   no.onclick = () => {
-    try { localStorage.setItem('kemy-push-later', String(Date.now())); } catch { /* ignore */ }
+    try { localStorage.setItem(NO_KEY, String(Date.now())); } catch { /* ignore */ }
     el.remove();
   };
   rowEl.append(yes, no);
@@ -396,12 +463,20 @@ function showNudge() {
   document.body.appendChild(el);
 }
 
-export function maybeNudge() {
-  if (!uid || (prefs && prefs.enabled)) return;
+// Soft ask after a good moment. Never on the first day, never after "Not now" or a browser "Block",
+// never for iPhone Safari tabs (they must install to the Home Screen first), at most once per session.
+let askedThisSession = false;
+export function maybeNudge(kind = 'gift') {
+  if (askedThisSession || !uid || !allowed || (prefs && prefs.enabled)) return;
+  if (EMU ? false : !VAPID_READY) return;
+  if (typeof Notification === 'undefined' || Notification.permission === 'denied') return;
+  if (iosNeedsInstall()) return;
   try {
-    const t = +localStorage.getItem('kemy-push-later') || 0;
-    if (t && Date.now() - t < LATER_MS) return;
+    if (localStorage.getItem(NO_KEY) || localStorage.getItem('kemy-push-later')) return;
+    const first = localStorage.getItem(FIRST_KEY);
+    if (!first || first === today()) return;
   } catch { return; }
+  askedThisSession = true;
   const started = Date.now();
   const tick = () => {
     if (!uid || (prefs && prefs.enabled)) return;
@@ -410,10 +485,10 @@ export function maybeNudge() {
       nudgeTimer = setTimeout(tick, 400);
       return;
     }
-    showNudge();
+    showNudge(kind);
   };
   clearTimeout(nudgeTimer);
-  nudgeTimer = setTimeout(tick, 500);
+  nudgeTimer = setTimeout(tick, 1600);
 }
 
 export function adminHtml() {
@@ -431,16 +506,18 @@ export function adminHtml() {
   </div>`;
 }
 
-function functionsApp() {
+async function functionsApp() {
+  const m = await import(SDK + 'firebase-functions.js');
   if (!fns) {
-    fns = getFunctions(app, 'us-central1');
-    if (EMU) connectFunctionsEmulator(fns, '127.0.0.1', 5199);
+    fns = m.getFunctions(app, 'us-central1');
+    if (EMU) m.connectFunctionsEmulator(fns, '127.0.0.1', 5199);
   }
-  return fns;
+  return { fns, httpsCallable: m.httpsCallable };
 }
 
 export async function sendAnnounce(data) {
-  const fn = httpsCallable(functionsApp(), 'sendAnnouncement');
+  const { fns: f, httpsCallable } = await functionsApp();
+  const fn = httpsCallable(f, 'sendAnnouncement');
   const res = await fn(data || {});
   return res.data || {};
 }
