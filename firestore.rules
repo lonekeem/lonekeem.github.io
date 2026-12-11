@@ -544,16 +544,21 @@ service cloud.firestore {
       }
 
       // FCM web push tokens. The id is this browser's device id. Only the owner can read or write it.
+      // day / gift / streak feed the evening reminder (last local play date, last gift date, this device's streak).
+      // Only 13+ accounts with no under-13 flag (chatFree) may save one. Anyone may delete their own.
       match /fcmTokens/{id} {
+        function ymd(v) { return v is string && (v == '' || v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
         function validToken(d) {
-          return d.keys().hasOnly(['token', 'label', 'tz', 'tzOffset', 'local', 'updatedAt'])
+          return d.keys().hasOnly(['token', 'label', 'tz', 'tzOffset', 'local', 'updatedAt', 'day', 'gift', 'streak'])
             && isStr(d.token, 10, 4096) && isStr(d.label, 1, 60) && isStr(d.tz, 0, 80)
             && d.tzOffset is int && d.tzOffset >= -840 && d.tzOffset <= 840
-            && d.local is bool && d.updatedAt == Tn();
+            && d.local is bool && d.updatedAt == Tn()
+            && ymd(d.get('day', '')) && ymd(d.get('gift', ''))
+            && d.get('streak', 0) is int && d.get('streak', 0) >= 0 && d.get('streak', 0) <= 100000;
         }
         allow read, delete: if signedIn() && uid == me();
         allow create, update: if signedIn() && uid == me() && exists(userPath(uid)) && sessionOk(uid)
-          && id.matches('^[A-Za-z0-9]{16,40}$') && validToken(Nd());
+          && id.matches('^[A-Za-z0-9]{16,40}$') && validToken(Nd()) && chatFree(uid);
       }
       // Daily send count. Cloud Functions (Admin SDK) write it. The owner may only read or delete it.
       match /pushQuota/{qid} {

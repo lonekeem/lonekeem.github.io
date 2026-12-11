@@ -130,3 +130,73 @@ test('web push public key is set and rules lock tokens to the owner', () => {
   assert.match(sw, /firebase-messaging-sw\.js/);
   assert.equal(fs.existsSync(path.join(root, 'firebase-messaging-sw.js')), true);
 });
+
+// ---------------------------------------------------------------- evening daily reminder
+const NY = 'America/New_York';
+const at = (iso) => new Date(iso);
+const ms = (iso) => Date.parse(iso);
+test('daily: sends around 6pm local only, never in the morning', () => {
+  const rows = [{ tz: NY, tzOffset: 300, updatedAtMs: ms('2026-12-09T15:00:00Z'), day: '2026-12-09', gift: '2026-12-09', streak: 3 }];
+  assert.equal(p.dailyPlan(rows, at('2026-12-10T14:26:00Z')).reason, 'hour'); // 9:26am NY
+  const ok = p.dailyPlan(rows, at('2026-12-10T23:26:00Z'));                   // 6:26pm NY
+  assert.equal(ok.send, true);
+  assert.equal(ok.day, '2026-12-10');
+  assert.equal(ok.msg.type, 'daily');
+  assert.equal(ok.msg.url, 'app.html#/rewards');
+  assert.equal(ok.msg.inbox, false);
+  assert.ok(!/https?:|www\./i.test(ok.msg.title + ok.msg.body), 'no links');
+});
+test('daily: no reminder once they played today', () => {
+  const rows = [{ tz: NY, tzOffset: 300, updatedAtMs: ms('2026-12-10T20:00:00Z'), day: '2026-12-10', gift: '', streak: 0 }];
+  assert.equal(p.dailyPlan(rows, at('2026-12-10T23:26:00Z')).reason, 'played');
+});
+test('daily: streak copy uses the count when the streak is about to break', () => {
+  const rows = [{ tz: NY, tzOffset: 300, updatedAtMs: ms('2026-12-09T15:00:00Z'), day: '2026-12-09', gift: '2026-12-09', streak: 5 }];
+  const r = p.dailyPlan(rows, at('2026-12-10T23:26:00Z'));
+  assert.equal(r.kind, 'streak');
+  assert.match(r.msg.title + ' ' + r.msg.body, /\b[56]\b/);
+  assert.ok(!/\{n/.test(r.msg.title + r.msg.body));
+});
+test('daily: no streak copy when the streak already broke; rotates gift / challenges', () => {
+  const rows = [{ tz: NY, tzOffset: 300, updatedAtMs: ms('2026-12-07T15:00:00Z'), day: '2026-12-07', gift: '2026-12-07', streak: 9 }];
+  const a = p.dailyPlan(rows, at('2026-12-10T23:26:00Z'));
+  const b = p.dailyPlan(rows, at('2026-12-11T23:26:00Z'));
+  assert.ok(['gift', 'chal'].includes(a.kind) && ['gift', 'chal'].includes(b.kind));
+  assert.notEqual(a.kind, b.kind);
+});
+test('daily: players gone more than 30 days get nothing', () => {
+  const rows = [{ tz: NY, tzOffset: 300, updatedAtMs: ms('2026-11-01T15:00:00Z'), day: '2026-11-01', gift: '', streak: 0 }];
+  assert.equal(p.dailyPlan(rows, at('2026-12-10T23:26:00Z')).reason, 'inactive');
+});
+test('daily: older tokens without a day use their save time', () => {
+  const rows = [{ tz: NY, tzOffset: 300, updatedAtMs: ms('2026-12-08T15:00:00Z') }];
+  const r = p.dailyPlan(rows, at('2026-12-10T23:26:00Z'));
+  assert.equal(r.send, true);
+  assert.notEqual(r.kind, 'streak');
+});
+test('daily: picks the newest device for the clock and the newest play day', () => {
+  const rows = [
+    { tz: 'Asia/Tokyo', tzOffset: -540, updatedAtMs: ms('2026-12-01T00:00:00Z'), day: '2026-12-01' },
+    { tz: NY, tzOffset: 300, updatedAtMs: ms('2026-12-10T12:00:00Z'), day: '2026-12-10' }
+  ];
+  assert.equal(p.dailyPlan(rows, at('2026-12-10T23:26:00Z')).reason, 'played');
+});
+test('daily: old tokens are flagged for cleanup', () => {
+  const now = ms('2026-12-10T00:00:00Z');
+  assert.equal(p.tokenTooOld(ms('2026-10-01T00:00:00Z'), now), true);
+  assert.equal(p.tokenTooOld(ms('2026-11-20T00:00:00Z'), now), false);
+  assert.equal(p.tokenTooOld(0, now), false);
+});
+test('daily: 13+ check matches the rules (month and year, 156 months)', () => {
+  const now = at('2026-12-10T00:00:00Z');
+  assert.equal(p.knownTeen({ birthY: 2013, birthM: 12 }, now), true);
+  assert.equal(p.knownTeen({ birthY: 2014, birthM: 1 }, now), false);
+  assert.equal(p.knownTeen({}, now), false);
+  assert.equal(p.knownTeen({ birthY: 2000 }, now), false);
+});
+test('daily: every copy line is short and link-free', () => {
+  for (const k of Object.keys(p.DAILY_COPY)) for (const [t, b] of p.DAILY_COPY[k]) {
+    assert.ok(t.length <= 40 && b.length <= 90, t);
+    assert.ok(!/https?:|www\.|\.com/i.test(t + b), t);
+  }
+});

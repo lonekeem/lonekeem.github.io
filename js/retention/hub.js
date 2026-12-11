@@ -8,6 +8,9 @@ import { track, confetti } from './track.js';
 import { doc, getDoc, getDocs, collection, query, where, orderBy, limit } from '../fsq.js';
 
 const INVITE_WINDOW = 14 * 864e5, INVITE_MAX = 20;
+// Optional reminders (js/push.js, already loaded for signed-in players): refresh the streak on this
+// device's token and maybe offer reminders once. Never throws.
+const push = (fn) => import('../push.js').then(fn).catch(() => {});
 export function loadCss() {
   if (document.getElementById('rt-css')) return;
   const l = document.createElement('link'); l.id = 'rt-css'; l.rel = 'stylesheet'; l.href = 'css/retention.css?v=2'; document.head.appendChild(l);
@@ -129,6 +132,7 @@ export async function page(main, ctx) {
       const s = nextStreak(d), g = giftFor(s);
       d.streak = s; d.best = Math.max(d.best, s); d.last = dayStr(); d.gifts += 1; d.pend = (d.pend || 0) + g; save(uid, d);
       toast(`🎁 Day ${s} gift: +💎${g}!`); track('gift'); render(); open.disabled = false;
+      push((m) => { m.touch(); m.maybeNudge('gift'); });
       coins(ctx, uid, 'daily', 50).then((c) => { if (c) toast(`Daily bonus: +${c} Star Coins ★`); });
       try { localStorage.setItem('kemy-coins-day-' + uid, new Date().toDateString()); } catch { /* ok */ }
       deliver(ctx, uid).then(() => { if (document.body.contains(main.querySelector('.rt-page'))) render(); });
@@ -140,6 +144,7 @@ export async function page(main, ctx) {
       const got = await coins(ctx, uid, 'win', t.coins);
       if (got) { toast(`${c.name}: +${got} Star Coins ★${t.dia ? ' and +💎' + t.dia : ''}`); if (t.dia) addPend(uid, t.dia); } else { addPend(uid, t.fb); toast(`${c.name}: +💎${t.fb} (today’s Star Coins are maxed)`); }
       track('chal');
+      push((m) => m.maybeNudge('chal'));
       const d2 = load(uid); if (!d2.ch.bonus && todays(d2.ch.day).every((x) => d2.ch.claimed.includes(x.id))) { d2.ch.bonus = true; d2.pend = (d2.pend || 0) + CH_BONUS_DIA; save(uid, d2); toast(`All 3 done! Bonus +💎${CH_BONUS_DIA} 🎉`); confetti(32); }
       render(); deliver(ctx, uid).then(() => { if (document.body.contains(main.querySelector('.rt-page'))) render(); });
     });

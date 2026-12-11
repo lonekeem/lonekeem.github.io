@@ -66,6 +66,14 @@ export async function unlockTyping() {
 }
 
 // ---- mod-controlled "under 13" flag (underage/{uid}); cached per session
+// Phone notifications (js/push.js): admins, or a saved 13+ birthday with no under-13 flag.
+// Unknown age, under 13 or flagged: no prompt and no token. firestore.rules checks the same (chatFree).
+export async function pushAllowed() {
+  if (C && C.isAdmin && C.isAdmin()) return true;
+  const S = C && C.S;
+  if (!S || !S.user || !S.profile || !is13(S.profile)) return false;
+  return (await underageFlag(S.user.uid)) === false;
+}
 let flagCache = { uid: '', v: null };
 export async function underageFlag(uid) {
   if (!uid) return false;
