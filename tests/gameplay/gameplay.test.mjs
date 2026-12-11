@@ -99,5 +99,5 @@ for (const f of ['js/app.js', 'app.html', 'index.html']) { const s = text(f); fo
 assert.match(text('js/world/kemyworld.js'), /setTimeout\(\(\) => \{ if \(gsDead\) return; import\('\.\/starhunt\.js'\)/);
 // kid-safe: no outside links in the new code
 for (const f of ['js/juice.js', 'js/world/starhunt.js', 'js/world/starhunt-data.js', 'js/rush/ghost.js', 'js/pals/perks.js']) assert.doesNotMatch(text(f), /https?:\/\//, f + ' has no outside links');
-assert.match(text('sw.js'), /const CACHE = 'lks-v310'/);
+assert.match(text('sw.js'), /const CACHE = 'lks-v311'/);
 console.log('gameplay tests passed');

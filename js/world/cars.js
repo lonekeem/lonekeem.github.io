@@ -340,55 +340,47 @@ export function setDoors(car, k) { for (const d of car.userData.doors) { d.a = k
 
 // ------------------------------------------------------------ vehicle physics (fixed step, raycast suspension per wheel)
 // State in world space: x,z,yaw, local velocity (vf fwd, vl lateral), yaw rate; body heave/pitch/roll on springs.
+export const EASY_TOP = 18; // 🧒 Easy Drive top speed (m/s, ≈ 65 km/h)
 export function createVehicle(def, groundAt) { const c = typeof def === 'string' ? CAR[def] : def;
   const L = c.L * 0.65, a = L * 0.5, b = L * 0.5, m = c.mass, I = m * (c.L * c.L) / 10, g = 9.81, hcg = c.H * 0.4;
   const V = { def: c, x: 0, z: 0, y: 0, yaw: 0, vf: 0, vl: 0, r: 0, steer: 0, thr: 0, brk: 0, gear: 1, rpm: 900, rev: false, heave: 0, hv: 0, pitch: 0, pv: 0, roll: 0, rv: 0, spin: 0, slip: 0, prev: null, acc: 0,
     wheelY: [0, 0, 0, 0], wheelsLocal: [[-1, a], [1, a], [-1, -b], [1, -b]].map(([s, z]) => [s * (c.Wd / 2 - c.wr * 0.2), z]) };
   const torqueAt = (rpm) => { const k = rpm / c.redline; return c.torque * Math.max(0.35, 1 - (k - 0.62) * (k - 0.62) * 2.2); };
-  V.place = (x, z, yaw) => { V.x = x; V.z = z; V.yaw = yaw; V.vf = V.vl = V.r = V.sn = 0; V.y = groundAt(x, z); V.prev = { x, z, yaw, y: V.y, heave: 0, pitch: 0, roll: 0 }; };
+  V.place = (x, z, yaw) => { V.x = x; V.z = z; V.yaw = yaw; V.vf = V.vl = V.r = 0; V.y = groundAt(x, z); V.prev = { x, z, yaw, y: V.y, heave: 0, pitch: 0, roll: 0 }; };
   V.speed = () => Math.abs(V.vf);
   function step(h, inp) { // inp: { thr 0..1, brk 0..1, steer -1..1, hand }
     // smoothed input: gradual throttle, speed-sensitive steering
     // easy-drive assists (on by default): gentle throttle ramp, quick release, firm predictable brakes
-    const arc = V.arcade && !inp.hand && !V.drift; // 🎮 arcade feel (After the Quiet style); handbrake / drift mode fall back to the full tire model
-    const tIn = inp.thr || 0; V.thr += (tIn - V.thr) * Math.min(1, h * (tIn > V.thr ? (arc ? 7 : 2.2) : 7)); V.brk += ((inp.brk || 0) - V.brk) * Math.min(1, h * 9);
-    const spd = Math.abs(V.vf); const maxSt = c.steer / (1 + spd * 0.085) * (V.abs === false && V.brk > 0.8 && spd > 6 ? 0.4 : 1); const sIn = inp.steer || 0; V.steer += ((sIn * maxSt) - V.steer) * Math.min(1, h * (Math.abs(sIn) < 0.05 ? 7 : 4.5)); // speed-scaled, smoothed, self-centring
-    if (arc) { const sp0 = Math.abs(V.vf); V.sn = (V.sn || 0) + (sIn - (V.sn || 0)) * Math.min(1, h * (Math.abs(sIn) < 0.05 ? 8 : 5)); // ATQ: wheel ease-in 5/s, snap back 8/s
-      V.steer = V.sn * c.steer / (1 + sp0 * 0.04); } else V.sn = V.steer / (c.steer || 1);
+    const tIn = inp.thr || 0; V.thr += (tIn - V.thr) * Math.min(1, h * (tIn > V.thr ? 2.2 : 7)); V.brk += ((inp.brk || 0) - V.brk) * Math.min(1, h * 9);
+    // 🧒 Easy Drive (V.easy, kid-friendly): comfortable top speed, gentler + calmer steering that centres itself fast, no fishtailing, easy auto-reverse
+    const ez = !!V.easy, top = ez ? Math.min(c.top, EASY_TOP) : c.top; const hnd = ez ? 0 : inp.hand; // Easy Drive ignores the handbrake
+    const spd = Math.abs(V.vf); const maxSt = c.steer * (ez ? 0.8 : 1) / (1 + spd * (ez ? 0.12 : 0.085)) * (V.abs === false && V.brk > 0.8 && spd > 6 ? 0.4 : 1); const sIn = inp.steer || 0; V.steer += ((sIn * maxSt) - V.steer) * Math.min(1, h * (Math.abs(sIn) < 0.05 ? (ez ? 11 : 7) : (ez ? 3.2 : 4.5))); // speed-scaled, smoothed, self-centring
     // reverse: brake held when (nearly) stopped
-    if (V.brk > 0.5 && V.vf < 1.0 && !V.rev && V.thr < 0.1) V.revT = (V.revT || 0) + h; else V.revT = 0; if (V.revT > 0.2) V.rev = true; if (V.rev && (V.thr > 0.1 || V.vf > 0.3) && V.brk < 0.1) V.rev = false;
+    if (V.brk > (ez ? 0.25 : 0.5) && V.vf < (ez ? 1.8 : 1.0) && !V.rev && V.thr < 0.1) V.revT = (V.revT || 0) + h; else V.revT = 0; if (V.revT > (ez ? 0.1 : 0.2)) V.rev = true; if (V.rev && (V.thr > 0.1 || V.vf > 0.3) && V.brk < 0.1) V.rev = false;
     // gears + rpm (auto box)
     const wheelRpm = Math.abs(V.vf) / c.wr * 60 / (2 * Math.PI); const ratio = (V.rev ? 3.2 : c.gears[V.gear - 1]) * c.fd;
     let rpm = Math.max(900, wheelRpm * ratio); if (!V.rev) { if (V.manual) { if (V.wantShift) { V.gear = Math.max(1, Math.min(c.gears.length, V.gear + V.wantShift)); V.shiftT = 0.2; V.wantShift = 0; } } else if (rpm > c.redline * 0.9 && V.gear < c.gears.length) { V.gear++; V.shiftT = 0.25; V.shifted = 1; } else if (V.gear > 1 && rpm < c.redline * 0.38) V.gear--; } else V.gear = 1;
     V.shiftT = Math.max(0, (V.shiftT || 0) - h); const pedal = V.rev ? V.brk : V.thr;
     rpm = Math.min(c.redline, Math.max(rpm, 900 + pedal * 2200 * (spd < 3 ? 1 : 0.2))); V.rpm += (rpm - V.rpm) * Math.min(1, h * 10);
-    let Fd = (V.shiftT > 0 ? 0.3 : 1) * pedal * torqueAt(V.rpm) * ratio * 0.9 / c.wr; if (V.rpm >= c.redline * 0.995) Fd *= 0.2; if (V.tc && V.slip > 0.5 && !V.drift) Fd *= 0.55; if (V.rev) Fd = -Fd * 0.6;
-    if (spd > c.top && !V.rev) Fd = Math.min(Fd, 0); if (V.rev && V.vf < -6) Fd = Math.max(Fd, 0); // calm reverse speed
-    const brakeF = (V.rev ? 0 : V.brk) * m * g * 1.15 + (inp.hand ? m * g * 0.6 : 0);
+    let Fd = (V.shiftT > 0 ? 0.3 : 1) * pedal * torqueAt(V.rpm) * ratio * 0.9 / c.wr; if (V.rpm >= c.redline * 0.995) Fd *= 0.2; if ((V.tc || ez) && V.slip > (ez ? 0.3 : 0.5) && !V.drift) Fd *= 0.55; if (V.rev) Fd = -Fd * 0.6;
+    if (spd > top && !V.rev) Fd = Math.min(Fd, 0); if (V.rev && V.vf < -6) Fd = Math.max(Fd, 0); // calm reverse speed
+    const brakeF = (V.rev ? 0 : V.brk) * m * g * 1.15 + (hnd ? m * g * 0.6 : 0);
     const Fb = Math.abs(V.vf) < 0.05 ? 0 : -Math.sign(V.vf) * Math.min(brakeF, Math.abs(V.vf) * m / h * 0.9);
     const drag = -V.vf * Math.abs(V.vf) * 0.42 - V.vf * 14 - Math.sign(V.vf) * (Math.abs(V.vf) > 0.05 ? m * 0.012 * g : 0);
     // tires (bicycle model): slip angles -> lateral forces capped by grip * load (weight transfer)
-    const ax0 = V.acc || 0; const Nf = m * g * (b / L) - m * ax0 * hcg / L, Nr = m * g * (a / L) + m * ax0 * hcg / L; const mu = c.grip * (inp.hand ? 0.55 : 1);
-    if (arc) { // arcade: punchy launch that tapers off to the car's top speed, firm brakes, speed-sensitive yaw, sideways slip is killed quickly (After the Quiet's feel)
-      const A0 = 7 + c.top * 0.18, kr = Math.min(1, spd / c.top); let ax = 0;
-      if (V.rev) { if (V.vf > -6) ax = -V.brk * 6 * (V.vf > 0 ? 2.2 : 1); }
-      else { if (V.thr > 0.01 && spd < c.top) ax += V.thr * A0 * (1 - kr * kr * 0.9) * (V.shiftT > 0 ? 0.55 : 1); if (V.brk > 0.01) ax -= V.brk * (V.vf > 0.2 ? 18 : 6) * Math.sign(V.vf || 1); }
-      if (V.thr < 0.02 && V.brk < 0.02) ax -= V.vf * 0.7; // coast: exponential roll-off
-      ax -= Math.sign(V.vf) * Math.min(1.2, spd * 4) * 0.35; // rolling resistance so it settles to a stop
-      const v0 = V.vf; V.vf += ax * h; if (v0 * V.vf < 0 && V.thr < 0.02 && !V.rev) V.vf = 0; if (V.brk > 0.01 && !V.rev && v0 > 0 && V.vf < 0) V.vf = 0; if (V.vf > c.top) V.vf = Math.max(c.top, V.vf - 30 * h);
-      V.acc = ax; const sg = Math.sign(V.vf || 1), sp = Math.abs(V.vf);
-      V.r = V.sn * 1.9 * Math.min(1, sp / 3) / (1 + sp / 12) * sg; // yaw rate: full at 3+ m/s, calmer when fast
-      V.vl *= Math.max(0, 1 - h * 14); V.ay = V.vf * V.r; V.slip = Math.max(0, Math.abs(V.sn) * sp / c.top * 0.9 - 0.45); }
-    else if (spd < 1.2) { // low speed: kinematic, no jitter
+    const ax0 = V.acc || 0; const Nf = m * g * (b / L) - m * ax0 * hcg / L, Nr = m * g * (a / L) + m * ax0 * hcg / L; const mu = c.grip * (hnd ? 0.55 : 1);
+    if (spd < 1.2) { // low speed: kinematic, no jitter
       V.r = V.vf * Math.tan(V.steer) / L; V.vl *= Math.max(0, 1 - h * 10);
       V.acc = (Fd + Fb + drag) / m; V.vf += V.acc * h; } else {
       const sf = Math.atan2(V.vl + a * V.r, Math.abs(V.vf)) - V.steer * Math.sign(V.vf), sr = Math.atan2(V.vl - b * V.r, Math.abs(V.vf));
-      const Cf = m * 9, Cr = m * 9.6; const Fyf = Math.max(-mu * Nf, Math.min(mu * Nf, -Cf * sf)), rg = (inp.hand ? 0.6 : V.drift && Math.abs(V.steer) > 0.15 && V.thr > 0.5 ? 0.9 : 1.12) * (inp.hand || (V.drift && V.thr > 0.5) ? (c.rg ?? 1) : 1), Fyr = Math.max(-mu * Nr * rg, Math.min(mu * Nr * rg, -Cr * sr));
+      const Cf = m * 9, Cr = m * 9.6; const Fyf = Math.max(-mu * Nf, Math.min(mu * Nf, -Cf * sf)), rg = (hnd ? 0.6 : V.drift && Math.abs(V.steer) > 0.15 && V.thr > 0.5 ? 0.9 : 1.12) * (hnd || (V.drift && V.thr > 0.5) ? (c.rg ?? 1) : 1), Fyr = Math.max(-mu * Nr * rg, Math.min(mu * Nr * rg, -Cr * sr));
       V.slip = Math.max(Math.abs(sf), Math.abs(sr)) * (Math.abs(Cr * sr) > mu * Nr ? 1.6 : 0.6);
       V.acc = (Fd + Fb + drag - Fyf * Math.sin(V.steer)) / m; const ay = (Fyr + Fyf * Math.cos(V.steer)) / m - V.vf * V.r; V.ay = ay;
-      V.vf += V.acc * h; V.vl += ay * h; V.r += (a * Fyf * Math.cos(V.steer) - b * Fyr) / I * h; V.vl *= 1 - h * 0.6; V.r *= 1 - h * 0.25; const rmax = mu * g * (inp.hand ? 1.6 : 1.15) / Math.max(spd, 3); V.r = Math.max(-rmax, Math.min(rmax, V.r));
+      V.vf += V.acc * h; V.vl += ay * h; V.r += (a * Fyf * Math.cos(V.steer) - b * Fyr) / I * h; V.vl *= 1 - h * 0.6; V.r *= 1 - h * 0.25; const rmax = mu * g * (hnd ? 1.6 : 1.15) / Math.max(spd, 3); V.r = Math.max(-rmax, Math.min(rmax, V.r));
       // grip assist: pull yaw rate toward what the wheels ask for and bleed off sideways slide (no spin-outs)
-      if (V.assist !== false && !inp.hand && !V.drift) { const rk = V.vf * Math.tan(V.steer) / L; V.r += (rk - V.r) * Math.min(1, h * 3.2); V.vl *= 1 - Math.min(1, h * 2.4); } }
+      if (V.assist !== false && !hnd && !V.drift) { const rk = V.vf * Math.tan(V.steer) / L; V.r += (rk - V.r) * Math.min(1, h * (ez ? 7 : 3.2)); V.vl *= 1 - Math.min(1, h * (ez ? 6 : 2.4)); }
+      if (ez) { const rc = 0.9 / Math.max(1, spd * 0.12); V.r = Math.max(-rc, Math.min(rc, V.r)); } } // Easy Drive: yaw-rate ceiling so the car can never spin out
+    if (ez && V.vf > top) V.vf = Math.max(top, V.vf - 14 * h); // Easy Drive: hard comfort cap (e.g. downhill)
     if (Math.abs(V.vf) < 0.03 && pedal < 0.05) V.vf = 0;
     // integrate world position
     let sy = Math.sin(V.yaw), cy = Math.cos(V.yaw); V.yaw += V.r * h;
