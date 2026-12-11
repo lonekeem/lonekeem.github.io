@@ -353,7 +353,7 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
     const w = view.clientWidth, h = view.clientHeight, px = (tv.x + 1) / 2 * w, py = (1 - tv.y) / 2 * h;
     const tf = `translate(${px.toFixed(0)}px,${py.toFixed(0)}px) translate(-50%,-100%)`; if (o.tagEl.style.transform !== tf) o.tagEl.style.transform = tf;
     const show = o.say && Date.now() - o.sayAt < 5000; if (o.bubEl.hidden !== !show) o.bubEl.hidden = !show; if (show) { if (o.bubEl.textContent !== o.say) o.bubEl.textContent = o.say; const bf = `translate(${px.toFixed(0)}px,${(py - 22).toFixed(0)}px) translate(-50%,-100%)`; if (o.bubEl.style.transform !== bf) o.bubEl.style.transform = bf; } }
-  const hideTag = (o) => { if (o.tagEl) { o.tagEl.style.display = 'none'; o.bubEl.hidden = true; } };
+  const hideTag = (o) => { if (o.tagEl) { if (o.tagEl.style.display !== 'none') o.tagEl.style.display = 'none'; if (!o.bubEl.hidden) o.bubEl.hidden = true; } };
   const BOTSAY = ['Trick or treat! 🎃', 'Love your costume!', 'Want to trade candy? 🍬', 'Wheee!', 'Happy Halloween!', 'Let’s go to the gazebo!', 'My bag is so full 😄', 'Boo! 👻 hehe'];
 
   // ---------------------------------------------------------------- minimap
@@ -407,7 +407,8 @@ export function attachWorld(api) { const SEA = currentSeason(), HW = SEA.id === 
     let best = -1, bd = 2.6; if (!api.driving || !api.driving()) for (let i = 0; i < doors.length; i++) { const d = doors[i]; const dd = Math.hypot(d.x - P.x, d.z - P.z); if (dd < bd) { bd = dd; best = i; } }
     const lockedHouse = (i) => api.houseLocked && api.houseLocked(doors[i].h.id);
     const atDesk = P.x > 16.2 && P.x < 20.2 && Math.abs(P.z - STATION.desk[1]) < 1.3 && Math.abs((P.y || 0) - FLAT) < 2;
-    if (!knockAt) { if (actB.hidden) placeAct(); const extra = api.prompt && api.prompt(); if (atDesk) { actB.hidden = false; actB.textContent = 'Report a Problem'; actB.dataset.a = 'kst'; } else if (extra) { actB.hidden = false; actB.textContent = extra.label; actB.dataset.a = extra.id; } else if (best >= 0 && !lockedHouse(best)) { actB.hidden = false; actB.textContent = '🚪 Knock'; actB.dataset.a = 'k' + best; } else actB.hidden = true; }
+    if (!knockAt) { if (actB.hidden) placeAct(); const extra = api.prompt && api.prompt(); const act = (t, a) => { if (actB.hidden) actB.hidden = false; if (actB.textContent !== t) actB.textContent = t; if (actB.dataset.a !== a) actB.dataset.a = a; }; // per frame: DOM writes only on change
+      if (atDesk) act('Report a Problem', 'kst'); else if (extra) act(extra.label, extra.id); else if (best >= 0 && !lockedHouse(best)) act('🚪 Knock', 'k' + best); else if (!actB.hidden) actB.hidden = true; }
     for (let i = 0; i < doors.length; i++) { const d = doors[i]; if (Math.abs(d.a - d.want) > 0.001) { d.a += clamp(d.want - d.a, -dt * 1.6, dt * 1.6); poseDoor(i); doorM.instanceMatrix.needsUpdate = true; } }
     if (knockAt) { knockAt.t += dt; const d = doors[knockAt.i]; const fx = Math.sin(d.ry), fz = Math.cos(d.ry);
       if (host) { host.visible = knockAt.t > 0.6; host.position.set(d.x - fx * 0.6 + fx * Math.min(0.9, (knockAt.t - 0.6) * 1.2), FLAT + 0.42, d.z - fz * 0.6 + fz * Math.min(0.9, (knockAt.t - 0.6) * 1.2)); host.rotation.y = d.ry; host.userData.t = (host.userData.t || 0) + dt * 60; api.posePal3D(host.userData.m, { mode: 'idle', t: host.userData.t, dt60: dt * 60, dance3d: knockAt.t > 1.2 ? 'wave' : '', beat: tt * 2, amt: 1 }); }

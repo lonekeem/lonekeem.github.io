@@ -299,8 +299,10 @@ function worldGround0(x, z, h) { const { W, H } = PARK;
     base += f * (Math.sin(x * 0.07) * Math.cos(z * 0.05) + 1) * 1.1 * Math.min(1, roadD(x, z) / 6);
     if (z > SHORE.z0) base -= (z - SHORE.z0) * 0.16 * sstep(100, 112, x);
     const ld = Math.hypot(x - LAKE.x, z - LAKE.z); if (ld < LAKE.r + 8) base -= (1 - sstep(LAKE.r - 6, LAKE.r + 8, ld)) * 2.6;
-    // snowy peaks + red mesas behind the village/canyon rows (z 300..328), away from roads
-    if (z > 296 && z < 332 && x > 128 && x < 356 && Math.abs(x - 240) > 8) { const k = Math.sin((z - 296) / 36 * Math.PI); base += k * (x < 244 ? 7 + Math.sin(x * 0.12) * 4 : 4 + (Math.sin(x * 0.2) > 0.3 ? 6 : 0)); } }
+    // snowy peaks + red mesas behind the village/canyon rows (z 300..328), away from roads. They ease in from 3 m past the edges of
+    // hW2 (x 128) and hE2 (x 356): the east ground grid has 3-5 m cells, so a raised vertex just past the road edge used to tilt its
+    // triangle up through the asphalt (the blinking strip at x 126.5..128 by the snow).
+    if (z > 296 && z < 332 && x > 128 && x < 356 && Math.abs(x - 240) > 8) { const k = Math.sin((z - 296) / 36 * Math.PI) * sstep(131, 138, x) * (1 - sstep(346, 352, x)); base += k * (x < 244 ? 7 + Math.sin(x * 0.12) * 4 : 4 + (Math.sin(x * 0.2) > 0.3 ? 6 : 0)); } }
   return h + (base - h) * ws; }
 const ROMS_X = 392;
 export function worldClamp(x, z) { const { W, H } = PARK; void SNOW; void DESERT;

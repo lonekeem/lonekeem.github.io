@@ -22,7 +22,7 @@ export function attachRespawn(api, W) { const { P, view } = api; const ground = 
   function update(dt) { const g = ground(P.x, P.z); const bad = !Number.isFinite(P.x) || !Number.isFinite(P.z) || !Number.isFinite(P.y); const out = P.x < BOUNDS.x0 - 8 || P.x > 530 || P.z < BOUNDS.z0 - 8 || P.z > BOUNDS.z1 + 8;
     if (bad || (P.y < g - 6) || P.y < -40) { if (bad) { P.x = safe.x; P.z = safe.z; P.y = ground(safe.x, safe.z); } go('safe', true); return; }
     if ((safeT += dt) > 1.5 && !out && Math.abs(P.y - g) < 1.2 && P.x < 392) { safeT = 0; const r = nearestRoadSpot(P.x, P.z); safe = r && Math.hypot(r.walk.x - P.x, r.walk.z - P.z) < 25 ? { x: P.x, z: P.z } : { x: P.x, z: P.z }; }
-    const moved = Math.hypot(P.x - lp.x, P.z - lp.z) > 0.3; lp = { x: P.x, z: P.z }; still = moved ? 0 : still + dt; q.hidden = !(out || still > 45); }
+    const moved = Math.hypot(P.x - lp.x, P.z - lp.z) > 0.3; lp = { x: P.x, z: P.z }; still = moved ? 0 : still + dt; { const qh = !(out || still > 45); if (q.hidden !== qh) q.hidden = qh; } }
   W.respawn = { open, go, update, nearestRoadSpot };
   return { update, destroy() { q.remove(); pan.remove(); fade.remove(); css.remove(); } };
 }

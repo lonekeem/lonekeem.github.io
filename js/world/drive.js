@@ -269,7 +269,7 @@ export function attachDrive(api, world) { const W_EXTRA = {};
         if (rider && u8 === rider) { if (o.dn === '~r' + me8 || o.dn === '~q' + me8) { riderSeen = nowMs; if (o.obj && o.dn === '~r' + me8) { mountIn(o.obj, my.m); sitPose(o.obj, dt); } } else if (nowMs - riderSeen > 1500) { clearRider(); if (my) pushDn(myCode()); } } }
       if (rider && nowMs - riderSeen > 12000) { clearRider(); if (my) pushDn(myCode()); } }
     else if (rider) clearRider();
-    kbar.hidden = !(rider && my && my.state === 'drive');
+    { const kh = !(rider && my && my.state === 'drive'); if (kbar.hidden !== kh) kbar.hidden = kh; } // per frame: only touch the DOM on a change
     for (const [u, t] of asked) if (nowMs - t > 30000) asked.delete(u);
     // third parties: parent other passengers to the car they named
     // (a passenger who hopped out has dn '' or another code: still check them, or they stay seated in the car as a ghost on everyone else's screen)
