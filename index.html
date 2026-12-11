@@ -415,6 +415,13 @@
         .about img { width: 150px; height: 150px; border-radius: 24px; box-shadow: 0 0 60px rgba(138, 43, 226, 0.35); }
         .about p { margin: 0; font-size: 1.15rem; color: #ddd6ea; max-width: 640px; }
         .about p + p { margin-top: 14px; font-size: 1rem; color: var(--muted); }
+        .about-credits { margin-top: 18px; text-align: left; font-size: .92rem; color: var(--muted); }
+        .about-credits summary { cursor: pointer; color: #ddd6ea; font-weight: 600; text-align: center; }
+        .about-credits p { margin: 10px 0 0; font-size: .92rem; }
+        .about-credits ul { margin: 8px 0 0; padding-left: 20px; }
+        .about-credits li + li { margin-top: 4px; }
+        .about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; margin-top: 18px; font-size: .95rem; }
+        .about .about-by { margin-top: 16px; font-size: .9rem; }
 
         /* Footer */
         .site-footer { border-top: 1px solid rgba(255, 255, 255, 0.07); padding: 32px 0 40px; text-align: center; color: var(--muted); font-size: 0.92rem; }
@@ -875,12 +882,32 @@ function ready(){var m=document.getElementById('main');if(false){return m&&m.chi
                     <h2 id="about-title">About</h2>
                 </div>
                 <div class="card about">
-                    <img src="logo.png" alt="Lone Keem Studios KL logo in neon purple and blue" width="150" height="150" loading="lazy">
+                    <img src="logo-192.webp" alt="Lone Keem Studios logo" width="120" height="120" loading="lazy" decoding="async">
                     <div>
-                        <p>Lone Keem Studios is a creative studio where AI meets imagination.</p>
-                        <p>We create cinematic AI-generated movies, music, and visual experiences that bring bold ideas to life.</p>
-                        <p>Founded by Lone Keem (Kemoy Lilly), the studio writes original songs and turns them into AI music videos, and is now working on its first AI movie. The first release, “Stand Up Strong”, is a song about resilience, written by Lone Keem. Fans can watch every drop in the <a href="app.html#/watch">full-screen feed</a>, follow the studio and share their own creations in the <a href="app.html#/explore">Lone Keem Studios community</a>.</p>
-                        <p>Created by Lone Keem (Kemoy Lilly).</p>
+                        <p>Lone Keem Studios is the creative studio of Lone Keem (Kemoy Lilly), making original AI movies, music videos and songs, plus the free Kemy app.</p>
+                        <p>In Kemy you can watch, play games, raise a Kemy Pal and share what you create with the community.</p>
+                        <details class="about-credits">
+                            <summary>Film credits and licenses</summary>
+                            <p>The Kemy theater shows these short films by the Blender Foundation (studio.blender.org), used under Creative Commons licenses and shown unchanged except re-encoded:</p>
+                            <ul>
+                                <li>Spring (2019), directed by Andy Goralczyk · © Blender Foundation | studio.blender.org · CC BY 4.0</li>
+                                <li>Singularity (2026), directed by Andy Goralczyk · © Blender Foundation | studio.blender.org · CC BY 4.0</li>
+                                <li>Caminandes 2: Gran Dillama (2013), directed by Pablo Vazquez · © Blender Foundation | studio.blender.org · CC BY 3.0</li>
+                                <li>Caminandes 3: Llamigos (2016), directed by Pablo Vazquez · © Blender Foundation | studio.blender.org · CC BY 3.0</li>
+                                <li>Big Buck Bunny (2008), directed by Sacha Goedegebure · © Blender Foundation | studio.blender.org · CC BY 3.0</li>
+                                <li>Wing It! (2023), directed by Rik Schutte · © Blender Foundation | studio.blender.org · CC BY 4.0</li>
+                            </ul>
+                            <p>License terms: creativecommons.org/licenses/by/4.0/ and creativecommons.org/licenses/by/3.0/</p>
+                        </details>
+                        <nav class="about-links" aria-label="About links">
+                            <a href="privacy.html">Privacy Policy</a>
+                            <a href="terms.html">Terms</a>
+                            <a href="guidelines.html">Community Guidelines</a>
+                            <a href="kids-safety.html">Kids safety</a>
+                            <a href="app.html#/feedback">Contact the Kemy team</a>
+                            <a href="studios/">More from Lone Keem Studios</a>
+                        </nav>
+                        <p class="about-by">Created by Lone Keem (Kemoy Lilly).</p>
                     </div>
                 </div>
             </div>
