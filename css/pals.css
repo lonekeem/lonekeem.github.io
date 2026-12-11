@@ -196,3 +196,12 @@ body.kb-open .pal-float { display: none; }
 .pal-chip.sp[data-species="capybara"]{background:linear-gradient(160deg,#fff4e4,#ffe2c0);border-color:#e7a35a;color:#4a2a10}
 .pal-chip.sp[data-species="capybara"].on{box-shadow:0 0 0 2px #e98a2a}
 .ps-emo[data-th]{display:inline-flex;align-items:center;justify-content:center;width:72px;height:72px;border-radius:12px;background:radial-gradient(circle at 50% 40%,#3a1f78,#1a0c3a)} /* reserve the thumb box: no jump when the 3D picture lands */
+/* Pal perks + tricks (js/pals/perks.js) */
+.pal-perks { margin: 10px 0 4px; display: grid; gap: 8px; }
+.pal-perk-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; text-align: center; }
+.pal-perk-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: rgba(255,211,77,.18); border: 1px solid rgba(255,211,77,.55); font-size: .85rem; font-weight: 600; }
+.pal-tricks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.pal-tricks button { display: grid; justify-items: center; gap: 2px; padding: 7px 2px; min-height: 52px; border-radius: 14px; border: 1px solid rgba(255,190,90,.45); background: rgba(255,170,60,.12); color: inherit; font-size: 1.2rem; cursor: pointer; }
+.pal-tricks button span { font-size: .68rem; font-weight: 600; line-height: 1.1; }
+.pal-tricks button.locked { opacity: .55; border-style: dashed; }
+.pal-tricks button:active { transform: scale(.94); }

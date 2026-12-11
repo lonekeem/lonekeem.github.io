@@ -10,6 +10,7 @@ import { doc, getDoc, getDocs, collection, query, where, orderBy, limit } from '
 const INVITE_WINDOW = 14 * 864e5, INVITE_MAX = 20;
 // Optional reminders (js/push.js, already loaded for signed-in players): refresh the streak on this
 // device's token and maybe offer reminders once. Never throws.
+const juice = (n) => import('../juice.js').then((m) => m.play(n)).catch(() => {});
 const push = (fn) => import('../push.js').then(fn).catch(() => {});
 export function loadCss() {
   if (document.getElementById('rt-css')) return;
@@ -131,7 +132,7 @@ export async function page(main, ctx) {
       open.disabled = true; const d = load(uid); if (!giftReady(d)) return render();
       const s = nextStreak(d), g = giftFor(s);
       d.streak = s; d.best = Math.max(d.best, s); d.last = dayStr(); d.gifts += 1; d.pend = (d.pend || 0) + g; save(uid, d);
-      toast(`🎁 Day ${s} gift: +💎${g}!`); track('gift'); render(); open.disabled = false;
+      toast(`🎁 Day ${s} gift: +💎${g}!`); juice('unlock'); track('gift'); render(); open.disabled = false;
       push((m) => { m.touch(); m.maybeNudge('gift'); });
       coins(ctx, uid, 'daily', 50).then((c) => { if (c) toast(`Daily bonus: +${c} Star Coins ★`); });
       try { localStorage.setItem('kemy-coins-day-' + uid, new Date().toDateString()); } catch { /* ok */ }
@@ -140,7 +141,7 @@ export async function page(main, ctx) {
     main.querySelectorAll('[data-claim]').forEach((b) => b.onclick = async () => {
       b.disabled = true; const id = b.dataset.claim; const d = load(uid); const c = todays(d.ch.day).find((x) => x.id === id);
       if (!c || !chDone(d, c) || d.ch.claimed.includes(id)) return render();
-      d.ch.claimed.push(id); d.chTotal += 1; save(uid, d); const t = TIERS[c.tier]; confetti(18);
+      d.ch.claimed.push(id); d.chTotal += 1; save(uid, d); const t = TIERS[c.tier]; confetti(18); juice('coin');
       const got = await coins(ctx, uid, 'win', t.coins);
       if (got) { toast(`${c.name}: +${got} Star Coins ★${t.dia ? ' and +💎' + t.dia : ''}`); if (t.dia) addPend(uid, t.dia); } else { addPend(uid, t.fb); toast(`${c.name}: +💎${t.fb} (today’s Star Coins are maxed)`); }
       track('chal');
@@ -150,7 +151,7 @@ export async function page(main, ctx) {
     });
     const wb = $('[data-wclaim]'); if (wb) wb.onclick = async () => {
       wb.disabled = true; const d = load(uid); if (!wkDone(d) || d.wk.claimed) return render();
-      d.wk.claimed = true; d.pend = (d.pend || 0) + WK_DIA; save(uid, d); confetti(40);
+      d.wk.claimed = true; d.pend = (d.pend || 0) + WK_DIA; save(uid, d); confetti(40); juice('unlock');
       const got = await coins(ctx, uid, 'win', WK_COINS); if (!got) addPend(uid, WK_FB);
       toast(`Weekly challenge done! +💎${WK_DIA}${got ? ' and +' + got + ' Star Coins ★' : ' and +💎' + WK_FB + ' more'} 🏅`);
       render(); deliver(ctx, uid).then(() => { if (document.body.contains(main.querySelector('.rt-page'))) render(); });

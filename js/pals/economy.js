@@ -3,6 +3,7 @@
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, writeBatch, serverTimestamp, deleteDoc }
   from '../fsq.js';
 import { ITEM, EARN, dayNo, todaysDeals } from './catalog.js';
+import { boosted, coinBoost } from './perks.js';
 import { isUnlimited } from '../inf-pass.js';
 // Unlimited (admin or ∞ Pass, js/inf-pass.js): balance shows Infinity ('∞'); purchases record ownership but don't deduct.
 export const isAdminUid = isUnlimited; // kept name for older imports (now async)
@@ -44,16 +45,22 @@ export function createEconomy(db, uid) {
     const s = await getDocs(collection(db, 'users', uid, 'inv')); inv = {}; s.docs.forEach((d) => { inv[d.id] = d.data().n || 0; }); return inv;
   }
   const leftToday = (src) => { if (!w) return 0; const used = w.day === dayNo() ? (w.earned || {})[src] || 0 : 0; return Math.max(0, EARN[src][1] - used); };
-  // earn coins; silently clamps to what's left of today's cap for that source
-  function earn(src, n) {
-    return q(async () => {
+  // earn coins; silently clamps to what's left of today's cap for that source. The Pal perk (perks.js: +5% per 5 Pal
+  // levels, max +20%) adds a little on top; a boost past the per-save cap goes in a second save (same rules, same day cap).
+  function earnOnce(src, amt0) {
+    return (async () => {
       try {
-        await wallet(); if (w.admin) return 0; const amt = Math.min(n, EARN[src][0], leftToday(src)); if (amt <= 0) return 0;
+        await wallet(); if (w.admin) return 0; const amt = Math.min(amt0, EARN[src][0], leftToday(src)); if (amt <= 0) return 0;
         const today = dayNo(); const earned = w.day === today ? { ...(w.earned || {}) } : {}; earned[src] = (earned[src] || 0) + amt;
         await gap(); const next = { coins: w.coins + amt, total: w.total + amt, day: today, earned, src, last: serverTimestamp(), updatedAt: serverTimestamp() };
         await updateDoc(wref, next); lastWrite = Date.now(); Object.assign(w, next, { last: Date.now() }); emit(); return amt;
       } catch (e) { console.warn('earn', src, e.code || e.message); w = null; return 0; }
-    });
+    })();
+  }
+  function earn(src, n) {
+    n = Math.max(0, n | 0); if (!EARN[src] || !n) return Promise.resolve(0);
+    const extra = boosted(n, coinBoost(uid)) - n; const target = Math.min(n, EARN[src][0]) + extra;
+    return q(async () => { let got = 0; for (let i = 0; i < 2 && got < target; i++) { const a = await earnOnce(src, target - got); if (!a) break; got += a; } return got; });
   }
   const priceOf = (id) => { const d = todaysDeals(); return d[id] !== undefined ? d[id] : ITEM[id].p; };
   // back-to-back purchases: queued one at a time; on a stale balance / contention (another tab, an earn landing at the

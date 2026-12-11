@@ -36,6 +36,7 @@ export function celebrate(c) {
   const wk = c.tier === 'weekly';
   note(wk ? `🏅 Weekly challenge done: ${c.name}! Claim your big reward in 🎁 Rewards.` : `🎉 ${c.name} done! (${(TIERS[c.tier] || {}).name || ''}) Claim your reward in 🎁 Rewards.`, wk ? '#ff5fb0' : (TIERS[c.tier] || {}).color);
   confetti(wk ? 36 : 24);
+  import('../juice.js').then((m) => m.play(wk ? 'levelup' : 'challenge')).catch(() => {}); // sound + light buzz (Settings toggles)
 }
 export function track(ev, v = 1) {
   try {

@@ -3,6 +3,7 @@ import { createSim, botDrive, crashCause } from './sim.js';
 import { makeTerrain, checkpointAt } from './terrain.js';
 import { tuned, STAR_FLIP, STAR_CHECK, DIA_RUN_CAP } from './data.js';
 import { makeDriver, drawVehicle, KEMY } from './driver.js';
+import { createRecorder, poseAt, timeAtX, fmtD } from './ghost.js';
 import { drawSky, drawParallax, drawGround, drawCity, drawStarCoin, drawDiamond, drawFuel, drawGate, drawGhost } from './art.js';
 
 let PL = null; const planck = () => PL || (PL = import('../vendor/planck-1.4.2.min.mjs'));
@@ -16,6 +17,9 @@ const rotHint = () => { try { return localStorage.getItem('rush-rot-off') !== '1
 export async function startRun(opts) {
   const P = await planck();
   const st = opts.stage, race = opts.mode !== 'solo', finishX = race ? (opts.raceLen || 600) + 4 : Infinity;
+  // ⏱️ Time Trial: a solo race on fixed hills against your own personal-best ghost (ghost.js). Juice = reward sounds + buzz.
+  const trial = opts.mode === 'trial', ghost = trial ? opts.ghost || null : null, rec = trial ? createRecorder() : null;
+  let J = null; import('../juice.js').then((m) => { J = m; }).catch(() => {});
   const sim = createSim(P, { stage: st, seed: opts.seed >>> 0 });
   const terr = sim.terr, sfx = opts.sfx || { play() {} };
   const cache = new Map();
@@ -28,13 +32,13 @@ export async function startRun(opts) {
         ${race ? '<div class="rush-bar prog"><i class="ic">🏁</i><b><s></s></b></div>' : '<div class="rush-bar fuel"><i class="ic drop"></i><b><s></s></b></div>'}
         <div class="rush-bar spd"><i class="ic">⚡</i><b><s></s></b></div>
       </div>
-      <div class="rush-chips"><span class="rush-dist">0 m</span><span class="rush-chip">⭐ <em class="st">0</em></span><span class="rush-chip">💎 <em class="di">0</em></span>${race ? '<span class="rush-chip pos">1st</span>' : ''}</div>
+      <div class="rush-chips"><span class="rush-dist">0 m</span><span class="rush-chip">⭐ <em class="st">0</em></span><span class="rush-chip">💎 <em class="di">0</em></span>${race && !trial ? '<span class="rush-chip pos">1st</span>' : ''}${trial ? `<span class="rush-chip pb" aria-live="off">⏱️ <em class="pbt">0.0</em>${ghost ? ` <b class="pbd">PB ${ghost.t.toFixed(2)}</b>` : ' <b class="pbd">first run</b>'}</span>` : ''}</div>
     </div>
     <div class="rush-pops"></div><div class="rush-count"></div>${rotHint() ? '<div class="rush-rot" role="status"><span>📱↻ Turn your phone for the best view</span><button type="button" aria-label="Hide this tip">✕</button></div>' : ''}
     <button class="rush-pedal brake" aria-label="Brake"><span>◀</span><small>BRAKE</small></button>
     <button class="rush-pedal gas" aria-label="Gas"><span>▶</span><small>GAS</small></button>
     <div class="rush-pausebox" hidden><div class="rush-card"><h3>Paused</h3>
-      <button class="btn btn-block" data-a="resume">▶ Keep driving</button>${race ? '' : '<button class="btn btn-block btn-ghost" data-a="restart">↻ Restart</button>'}<button class="btn btn-block btn-ghost" data-a="quit">✕ ${race ? 'Leave race' : 'Quit run'}</button></div></div>`;
+      <button class="btn btn-block" data-a="resume">▶ Keep driving</button>${race && !trial ? '' : '<button class="btn btn-block btn-ghost" data-a="restart">↻ Restart</button>'}<button class="btn btn-block btn-ghost" data-a="quit">✕ ${race ? 'Leave race' : 'Quit run'}</button></div></div>`;
   document.body.appendChild(root); document.documentElement.classList.add('rush-on');
   // landscape first: lock where the platform allows it (Android TWA / Chrome), stay quiet where it doesn't (iOS, desktop).
   // Portrait stays fully playable; rotating mid-run only resizes the canvas, the run itself is untouched.
@@ -82,7 +86,7 @@ export async function startRun(opts) {
   const kd = (e) => { if (KG.includes(e.code)) { keys.gas = 1; e.preventDefault(); engine.wake(); } else if (KB.includes(e.code)) { keys.brake = 1; e.preventDefault(); engine.wake(); } else if (e.code === 'Escape' || e.code === 'KeyP') pause(!S.paused); };
   const ku = (e) => { if (KG.includes(e.code)) keys.gas = 0; else if (KB.includes(e.code)) keys.brake = 0; };
   addEventListener('keydown', kd); addEventListener('keyup', ku);
-  const blur = () => { keys.gas = keys.brake = 0; if (!race && !S.over) pause(true); }; addEventListener('blur', blur);
+  const blur = () => { keys.gas = keys.brake = 0; if ((!race || trial) && !S.over) pause(true); }; addEventListener('blur', blur);
   const visib = () => { if (document.hidden) blur(); }; document.addEventListener('visibilitychange', visib);
   $('.rush-pause').onclick = () => pause(true);
   $('.rush-pausebox').addEventListener('click', (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; sfx.play('tap');
@@ -116,7 +120,11 @@ export async function startRun(opts) {
       if (race && r.deadT > 1.3) { r.crashed = false; r.mood = 'idle'; sim.respawn(car, Math.max(4, p.x - 5)); if (r.me) pop('Back on the road!'); }
       else if (!race && r.me && r.deadT > 1.6) end('crash'); }
     if (race && !r.fin && p.x >= finishX) { r.fin = true; r.ft = S.raceT; r.mood = 'happy'; r.moodT = 99;
-      if (r.me) { sfx.play('win'); const pl = placeOf(); pop('Finish! ' + ORD(pl), 'big'); setTimeout(() => end('finish'), 1400); } }
+      if (r.me && trial) { const pp = car.body.getPosition(); rec.push(Math.max(S.raceT, rec.n * 0.12), pp.x, pp.y, car.body.getAngle());
+        if (!ghost || S.raceT < ghost.t) { if (J) J.play('pb'); else sfx.play('win'); pop((ghost ? '🏆 NEW PERSONAL BEST! ' : '⏱️ Time set! ') + S.raceT.toFixed(2) + ' s', 'big'); }
+        else { sfx.play('win'); pop('Finish! ' + S.raceT.toFixed(2) + ' s (' + fmtD(S.raceT - ghost.t) + ')', 'big'); }
+        setTimeout(() => end('finish'), 1400); }
+      else if (r.me) { sfx.play('win'); const pl = placeOf(); pop('Finish! ' + ORD(pl), 'big'); setTimeout(() => end('finish'), 1400); } }
     if (r.fin) { car.gas = 0; car.brake = 1; }
     // suspension bob + lean (smoothed)
     let comp = 0; r.def.wheels.forEach((w, i) => { const lp = car.body.getLocalPoint(car.wheels[i].getPosition()); comp += (-lp.y) - w.y; });
@@ -142,7 +150,7 @@ export async function startRun(opts) {
     const all = [{ me: true, d: me.best, fin: me.fin, ft: me.ft }, ...bots.map((b) => ({ d: b.best, fin: b.fin, ft: b.ft })), ...[...remotes.values()].map((r) => ({ d: r.d || 0, fin: r.fin, ft: r.ft || 0 }))];
     all.sort((a, b) => (b.fin - a.fin) || (a.fin ? a.ft - b.ft : b.d - a.d)); return all.findIndex((a) => a.me) + 1; }
   function stepOnce(dt) {
-    const now = Date.now(); if (!go) { if (now >= startAt) { go = true; countE.textContent = 'GO!'; countE.className = 'rush-count go'; sfx.play('right'); setTimeout(() => { countE.textContent = ''; countE.className = 'rush-count'; }, 700); } }
+    const now = Date.now(); if (!go) { if (now >= startAt) { go = true; countE.textContent = 'GO!'; countE.className = 'rush-count go'; if (J && !sfx.muted) J.play('go'); else sfx.play('right'); setTimeout(() => { countE.textContent = ''; countE.className = 'rush-count'; }, 700); } }
     S.t += dt; if (go) S.raceT += dt;
     if (race && opts.timeLimit && !S.over && !me.fin) { const left = opts.timeLimit - S.raceT; if (left < 10 && !S.warned) { S.warned = true; pop('10 seconds left!'); } if (left <= 0) { pop('Time!', 'big'); end('time'); } }
     // controls
@@ -152,6 +160,7 @@ export async function startRun(opts) {
       for (const b of bots) if (!b.fin && !b.crashed) botDrive(b.car, terr, b.skill, S.t + b.skill * 7); }
     sim.step();
     carLogic(me, dt); for (const b of bots) carLogic(b, dt);
+    if (rec && go && !me.fin && !S.over) { const rp = me.car.body.getPosition(); rec.push(S.raceT, rp.x, rp.y, me.car.body.getAngle()); }
     const p = me.car.body.getPosition();
     // fuel (solo only)
     if (!race && go) { const z = terr.zoneAt(p.x); let use = me.def.use * (0.22 + 0.78 * (me.car.gas ? 1 : 0)) * dt * 0.9;
@@ -177,7 +186,7 @@ export async function startRun(opts) {
     if (Math.hypot(k.x - hp.x, k.y - hp.y) < 1.2) return true;
     return car.wheels.some((w, i) => { const q = w.getPosition(); return Math.hypot(k.x - q.x, k.y - q.y) < r.def.wheels[i].r + 0.55; }); }
   function end(reason) { if (S.over) return; S.over = true; S.reason = reason; engine.idle();
-    const res = { reason, dist: Math.round(me.best), stars: S.stars, dias: S.dias, flips: S.flips, air: S.airBest, checks: S.checks, time: S.raceT, fin: me.fin, ft: me.ft, place: race ? placeOf() : 0,
+    const res = { reason, dist: Math.round(me.best), stars: S.stars, dias: S.dias, flips: S.flips, air: S.airBest, checks: S.checks, time: S.raceT, fin: me.fin, ft: me.ft, place: race ? placeOf() : 0, rec: rec ? rec.data(me.fin ? me.ft : S.raceT) : null, trial,
       field: race ? [{ name: me.name, d: Math.round(me.best), fin: me.fin, ft: me.ft, me: true }, ...bots.map((b) => ({ name: b.name, d: Math.round(b.best), fin: b.fin, ft: b.ft, bot: true }))] : null };
     if (opts.mode === 'cpu' && reason === 'finish') { // let bots keep racing a moment so the order is fair
       setTimeout(() => { res.field = [{ name: me.name, d: Math.round(me.best), fin: me.fin, ft: me.ft, me: true }, ...bots.map((b) => ({ name: b.name, d: Math.round(b.best), fin: b.fin, ft: b.ft, bot: true }))]; opts.onEnd?.(res); }, 300); }
@@ -222,6 +231,10 @@ export async function startRun(opts) {
       drawCar(s.x, s.y, s.a, r.def, r.drv, { wheels: r.def.wheels.map((w) => ({ x: w.x, y: w.y, a: -s.x / w.r })), mood: r.fin ? 'happy' : s.st === 1 ? 'shake' : 'idle', t: S.t }); c.globalAlpha = 1; r._s = s; }
     drawParts(S.paused ? 0 : dt);
     for (const b of bots) { const bp = poseOf(b, al); b._p = bp; c.globalAlpha = 0.92; drawCar(bp.x, bp.y, bp.a, b.def, b.drv, { wheels: bp.w, lean: bp.lean, bob: bp.bob, pitch: bp.pitch, mood: b.mood, t: S.t }); c.globalAlpha = 1; }
+    // ⏱️ personal-best ghost (see-through copy of your car, replaying your best run on the same hills)
+    if (ghost) { const gp = poseAt(ghost, S.raceT); if (gp) { c.globalAlpha = 0.36; drawCar(gp.x, gp.y, gp.a, me.def, me.drv, { wheels: me.def.wheels.map((w) => ({ x: w.x, y: w.y, a: -gp.x / w.r })), mood: gp.done ? 'happy' : 'idle', t: S.t }); c.globalAlpha = 1; if (Math.abs(gp.x - p.x) > 1.5) tag(gp.x, gp.y, '👻 PB', '#9b7bff', false); S._gx = gp.x; } }
+    // solo: a flag where your best distance on this stage ends
+    if (!race && opts.bestDist > 30) { const bx = opts.bestDist + 4; if (bx > cam.x0 - 4 && bx < cam.x1 + 4) drawGate(c, cam.X(bx), cam.Y(terr.at(bx)), cam.ppm, 'BEST ' + Math.round(opts.bestDist) + ' m', false, S.t); }
     drawCar(p.x, p.y, mp.a, me.def, me.drv, { wheels: mp.w, lean: mp.lean, bob: mp.bob, pitch: mp.pitch, mood: me.mood, t: S.t, night: st.night });
     // night: darkness with headlight cone + glow around the car
     if (st.night) { if (!night) night = document.createElement('canvas'); if (night.width !== cv.width || night.height !== cv.height) { night.width = cv.width; night.height = cv.height; }
@@ -245,8 +258,10 @@ export async function startRun(opts) {
     if (progS) progS.style.transform = `scaleX(${Math.min(1, me.best / (finishX - 4)).toFixed(3)})`;
     distE.textContent = Math.round(me.best) + ' m' + (race ? ' / ' + (finishX - 4) : ''); stE.textContent = S.stars; diE.textContent = S.dias;
     if (posE) posE.textContent = ORD(placeOf()) + ' / ' + (1 + bots.length + remotes.size);
+    if (trial && S.t - (S._pbT || 0) > 0.2) { S._pbT = S.t; const te = root.querySelector('.pbt'), de = root.querySelector('.pbd'); if (te) te.textContent = (me.fin ? me.ft : S.raceT).toFixed(1);
+      if (ghost && de && go && me.best > 2) { const gt = timeAtX(ghost, me.best + 4); if (gt != null) { const dd = (me.fin ? me.ft : S.raceT) - gt; de.textContent = fmtD(dd) + ' s'; de.className = 'pbd ' + (dd <= 0 ? 'ahead' : 'behind'); } } }
     engine.set(Math.min(1, spF + (me.car.gas ? 0.25 : 0)), !!me.car.gas && !me.crashed && !S.over);
-    if (!go) { const n = Math.ceil((startAt - Date.now()) / 1000); if (n !== lastCount && n >= 1 && n <= 5) { lastCount = n; countE.textContent = n; countE.className = 'rush-count pulse'; void countE.offsetWidth; countE.className = 'rush-count pulse on'; sfx.play('tick'); } }
+    if (!go) { const n = Math.ceil((startAt - Date.now()) / 1000); if (n !== lastCount && n >= 1 && n <= 5) { lastCount = n; countE.textContent = n; countE.className = 'rush-count pulse'; void countE.offsetWidth; countE.className = 'rush-count pulse on'; if (J && !sfx.muted) J.play('count'); else sfx.play('tick'); } }
   }
   function sampleAt(r, t) { const s = r.samples; if (!s.length) return null; if (t <= s[0].t) return s[0];
     for (let i = s.length - 1; i > 0; i--) if (s[i - 1].t <= t) { const a = s[i - 1], b = s[i]; if (t >= b.t) { const dt = Math.min(0.5, (t - b.t) / 1000); return { ...b, x: b.x + (b.v || 0) * dt }; } const u = (t - a.t) / Math.max(1, b.t - a.t); let da = b.a - a.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, a: a.a + da * u, st: b.st }; }

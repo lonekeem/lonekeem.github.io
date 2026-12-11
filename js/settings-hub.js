@@ -181,6 +181,7 @@ function html(ctx) {
         ${slider('set-master', 'Master', 'Turns all of Kemy’s sounds up or down together.')}
         ${slider('set-music', 'Music', 'Theme songs and in-world music.')}
         ${slider('set-fxvol', 'Effects', 'Taps, wins and other game sounds.')}
+        <label class="set-row" for="set-sfx"><span>Sound effects<small>Stars, challenges, level-ups, Pal tricks, Hill Rush and stunt sounds.</small></span><input id="set-sfx" type="checkbox" role="switch" ${ls.get('kemy-sfx-on') === '0' ? '' : 'checked'}></label>
         <label class="set-row" for="set-radio"><span>In-world radio<small>On lets the park and street radio play.</small></span><input id="set-radio" type="checkbox" role="switch" ${ls.get('kemy-radio-off') === '1' ? '' : 'checked'}></label>
         <p class="muted small">Kemy’s theme plays softly on your profile and Pals, and stops for videos and games.</p>
         <div class="seg theme-seg" role="radiogroup" aria-label="Theme song">${[['play', '🎵 Play'], ['mute', '🔇 Mute'], ['off', 'Off']].map(([k, l]) => `<label><input type="radio" name="set-theme-mode" value="${k}" ${themeMode() === k || (k === 'mute' && !themeMode()) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
@@ -211,7 +212,7 @@ function html(ctx) {
         <div class="set-slider"><label for="set-sens">Look sensitivity <span class="muted" id="set-sens-n">${joy.sens}</span></label><input id="set-sens" type="range" min="0.3" max="2.5" step="0.1" value="${joy.sens}"></div>
         <div class="set-slider"><label for="set-op">Button opacity <span class="muted" id="set-op-n">${Math.round(joy.opacity * 100)}%</span></label><input id="set-op" type="range" min="0.3" max="1" step="0.05" value="${joy.opacity}"></div>
         <label class="set-row" for="set-left"><span>Left-handed<small>Swaps the walk stick and the look side.</small></span><input id="set-left" type="checkbox" ${joy.left ? 'checked' : ''}></label>
-        <label class="set-row" for="set-hap"><span>Vibration</span><input id="set-hap" type="checkbox" ${joy.haptics ? 'checked' : ''}></label>
+        <label class="set-row" for="set-hap"><span>Vibration<small>Light buzz on controls, rewards, stars and stunts (phones that support it).</small></span><input id="set-hap" type="checkbox" ${joy.haptics ? 'checked' : ''}></label>
         <p><b>Controller &amp; keyboard guide</b></p>
         <div id="set-padguide"></div>
         <div id="set-remap"></div>
@@ -397,6 +398,7 @@ export async function page(main, ctx) {
     dispatchEvent(new Event('kemy:screen-fix'));
     persist();
   };
+  { const sx = document.getElementById('set-sfx'); if (sx) sx.onchange = () => { ls.set('kemy-sfx-on', sx.checked ? '1' : '0'); toast(sx.checked ? 'Sound effects on' : 'Sound effects off'); if (sx.checked) import('./juice.js').then((m) => m.play('coin')).catch(() => {}); }; }
   document.getElementById('set-fx').onchange = (e) => { setFx(e.target.checked); toast(e.target.checked ? 'Fancy effects on' : 'Fancy effects off'); };
   const palGfx = document.getElementById('set-pal-gfx');
   import('./pals/pal3d.js').then((m) => {

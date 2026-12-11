@@ -126,3 +126,9 @@ html.rush-on .gm-radio, html.rush-on .gmr-toast { display: none !important; }
 .rush-paint small{font-size:.68rem;line-height:1.1;text-align:center}
 .rush-paint.on{border-color:#ffd23f;box-shadow:0 0 0 2px rgba(255,210,63,.35)}
 .rush-paint.lock i{filter:grayscale(.85) brightness(.6)}
+/* ⏱️ Time Trial (ghost.js) */
+.rush-mode.trial { background: linear-gradient(#efe6ff, #b99bff); }
+.rush-chip.pb { gap: 4px; }
+.rush-chip.pb .pbd { font-size: .8em; font-weight: 800; opacity: .9; margin-left: 2px; }
+.rush-chip.pb .pbd.ahead { color: #16a34a; }
+.rush-chip.pb .pbd.behind { color: #dc2626; }
