@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d4ecfa">
+<meta name="description" content="Poppitoo is a calm bubble-popping game for kids.">
+<title>Poppitoo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='20' fill='%23f4b7c8'/%3E%3Ccircle cx='24' cy='28' r='5' fill='white' opacity='.7'/%3E%3Cellipse cx='24' cy='16' rx='5' ry='10' fill='%23f7f1ea'/%3E%3Cellipse cx='40' cy='16' rx='5' ry='10' fill='%23f7f1ea'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+<div id="app">
+  <section id="screen-animals" class="screen">
+    <h1 class="logo" aria-label="Poppitoo">
+      <span class="word" aria-hidden="true">
+        <span>P</span><span class="bub b1">o</span><span>p</span><span>p</span><span>i</span><span>t</span><span class="bub b2">o</span><span class="bub b3">o</span>
+      </span>
+    </h1>
+    <div class="choices">
+      <button type="button" class="pick bunny" data-animal="bunny" aria-label="Bunny">
+        <canvas></canvas>
+      </button>
+      <button type="button" class="pick elephant" data-animal="elephant" aria-label="Elephant">
+        <canvas></canvas>
+      </button>
+      <button type="button" class="pick dragon" data-animal="dragon" aria-label="Dragon">
+        <canvas></canvas>
+      </button>
+      <button type="button" class="pick puppy" data-animal="puppy" aria-label="Puppy">
+        <canvas></canvas>
+      </button>
+    </div>
+  </section>
+
+  <section id="screen-subjects" class="screen" hidden>
+    <div class="choices">
+      <button type="button" class="pick colors" data-subject="colors" aria-label="Colors">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="36" cy="40" r="16" fill="#e36b62"/>
+          <circle cx="64" cy="40" r="16" fill="#6aa2e8"/>
+          <circle cx="50" cy="64" r="16" fill="#f2c14e"/>
+          <circle cx="28" cy="66" r="11" fill="#6cbf78"/>
+          <circle cx="72" cy="66" r="11" fill="#b59cf0"/>
+        </svg>
+      </button>
+      <button type="button" class="pick numbers" data-subject="numbers" aria-label="Numbers">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="30" cy="30" r="8" fill="#6aa2e8"/>
+          <circle cx="70" cy="30" r="8" fill="#6aa2e8"/>
+          <circle cx="50" cy="50" r="8" fill="#6aa2e8"/>
+          <circle cx="30" cy="70" r="8" fill="#6aa2e8"/>
+          <circle cx="70" cy="70" r="8" fill="#6aa2e8"/>
+        </svg>
+      </button>
+      <button type="button" class="pick shapes" data-subject="shapes" aria-label="Shapes">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="30" cy="36" r="16" fill="#6aa2e8"/>
+          <rect x="54" y="22" width="28" height="28" rx="7" fill="#f4a15a"/>
+          <path d="M50 58 L70 92 L30 92 Z" fill="#6cbf78"/>
+        </svg>
+      </button>
+      <button type="button" class="pick letters" data-subject="letters" aria-label="Letters">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <text x="20" y="64" font-size="40" font-family="Verdana, sans-serif" font-weight="800" fill="#e36b62">A</text>
+          <text x="46" y="64" font-size="40" font-family="Verdana, sans-serif" font-weight="800" fill="#6aa2e8">B</text>
+          <text x="74" y="64" font-size="40" font-family="Verdana, sans-serif" font-weight="800" fill="#6cbf78">C</text>
+        </svg>
+      </button>
+    </div>
+  </section>
+
+  <section id="screen-play" class="screen" hidden>
+    <canvas id="view"></canvas>
+    <div class="hud">
+      <div id="goal"><canvas id="goal-canvas"></canvas></div>
+      <div id="timer" class="pie" hidden role="img" aria-label="Play time"></div>
+    </div>
+    <div id="tray"></div>
+    <div id="star" hidden aria-hidden="true">
+      <svg viewBox="0 0 100 100">
+        <path fill="#f2c14e" d="M50 8l10 26 28 3-21 18 6 28-23-15-23 15 6-28L12 37l28-3z"/>
+      </svg>
+    </div>
+  </section>
+
+  <section id="screen-collection" class="screen" hidden>
+    <div id="reward-stars" class="reward" aria-hidden="true">
+      <svg class="star-svg" viewBox="0 0 100 100"><path fill="#f2c14e" d="M50 8l10 26 28 3-21 18 6 28-23-15-23 15 6-28L12 37l28-3z"/></svg>
+      <svg class="star-svg extra" viewBox="0 0 100 100"><path fill="#f2c14e" d="M50 8l10 26 28 3-21 18 6 28-23-15-23 15 6-28L12 37l28-3z"/></svg>
+      <svg class="star-svg extra" viewBox="0 0 100 100"><path fill="#f2c14e" d="M50 8l10 26 28 3-21 18 6 28-23-15-23 15 6-28L12 37l28-3z"/></svg>
+    </div>
+    <div id="nests"></div>
+    <div class="actions">
+      <button type="button" id="change-animal" class="mini-btn" aria-label="Animals">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="28" cy="34" r="10" fill="#e7b565"/>
+          <circle cx="50" cy="22" r="10" fill="#e7b565"/>
+          <circle cx="72" cy="34" r="10" fill="#e7b565"/>
+          <ellipse cx="50" cy="64" rx="24" ry="18" fill="#e7b565"/>
+        </svg>
+      </button>
+      <button type="button" id="again" aria-label="Play again"><canvas id="again-canvas"></canvas></button>
+      <button type="button" id="change-subject" class="mini-btn" aria-label="Subjects">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="30" cy="36" r="14" fill="#6aa2e8"/>
+          <rect x="54" y="24" width="26" height="26" rx="6" fill="#f4a15a"/>
+          <path d="M50 58 L68 90 L32 90 Z" fill="#6cbf78"/>
+        </svg>
+      </button>
+      <button type="button" id="go-rest" class="mini-btn" hidden aria-label="Rest">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="46" cy="50" r="26" fill="#fff6d8"/>
+          <circle cx="60" cy="42" r="20" fill="#3d5a73"/>
+        </svg>
+      </button>
+    </div>
+  </section>
+
+  <section id="screen-rest" class="screen" hidden>
+    <div class="night">
+      <div class="moon" aria-hidden="true"></div>
+      <div class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <canvas id="sleep-canvas"></canvas>
+      <div class="snooze" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+  </section>
+
+  <section id="screen-gate" class="screen" hidden>
+    <div class="panel">
+      <p class="eyebrow">Poppitoo</p>
+      <p class="for-grownups">Grown-ups</p>
+      <p id="gate-q" class="eq">2 + 2</p>
+      <div id="gate-answers" class="answers"></div>
+      <button type="button" id="gate-back" class="text-btn" aria-label="Back">
+        <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M62 24 L34 50 L62 76" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <section id="screen-settings" class="screen" hidden>
+    <div class="panel">
+      <h2>Poppitoo</h2>
+      <p class="for-grownups">Grown-up settings</p>
+
+      <h3>Play time each day</h3>
+      <div class="seg" id="limits">
+        <button type="button" data-limit="0">Off</button>
+        <button type="button" data-limit="10">10</button>
+        <button type="button" data-limit="20">20</button>
+        <button type="button" data-limit="30">30</button>
+        <button type="button" data-limit="60">60</button>
+      </div>
+      <p class="hint">Minutes. The pie empties while they play.</p>
+      <button type="button" id="clear-time" class="text-btn">Clear today's time</button>
+
+      <h3>Sound</h3>
+      <div class="toggles">
+        <label><input type="checkbox" id="tog-sound"> Sounds</label>
+        <label><input type="checkbox" id="tog-voice"> Voice</label>
+        <label><input type="checkbox" id="tog-music"> Soft music</label>
+      </div>
+      <label class="vol-label">Volume
+        <input type="range" id="vol" min="0" max="100" value="65">
+      </label>
+
+      <h3>Subjects</h3>
+      <div id="subj-toggles"></div>
+
+      <h3>Progress</h3>
+      <button type="button" id="reset" class="text-btn">Reset progress</button>
+
+      <button type="button" id="settings-done" class="done">Done</button>
+    </div>
+  </section>
+
+  <button id="gear" type="button" aria-label="Grown-up settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M19.4 13.5a7.7 7.7 0 0 0 .1-1.5 7.7 7.7 0 0 0-.1-1.5l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-2.6-1.5L14 2h-4l-.4 2.5a7.4 7.4 0 0 0-2.6 1.5l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0-.1 1.5 7.7 7.7 0 0 0 .1 1.5l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 2.6 1.5L10 22h4l.4-2.5a7.4 7.4 0 0 0 2.6-1.5l2.4 1 2-3.4-2-1.6zM12 15.2A3.2 3.2 0 1 1 12 8.8a3.2 3.2 0 0 1 0 6.4z"/>
+    </svg>
+  </button>
+
+  <div id="hand" hidden aria-hidden="true">
+    <svg viewBox="0 0 100 100">
+      <path fill="#f8d7be" stroke="#e2b89f" stroke-width="3" stroke-linejoin="round" d="M46 14c2 0 8 6 8 16v18h3c7 0 14 6 14 15 0 14-11 25-28 25-13 0-22-8-26-18-4-9-3-18 2-23 4-4 9-3 13 3V30c0-10 6-16 14-16z"/>
+      <path d="M50 22c2-4 7-5 8 0" fill="none" stroke="#f0c2b4" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+  </div>
+</div>
+<script src="js/draw.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
