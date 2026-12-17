@@ -24,6 +24,7 @@
         <div class="sbar en"><i id="enFill"></i><span id="enTxt">⚡ 100/100</span></div></div>
     </div>
     <div id="stars" aria-label="stars"><span id="starCount">⭐ 0</span></div>
+    <div id="skyChip" aria-label="weather">☀️</div>
     <div id="coinPill" aria-label="coins"><span id="coinCount">🪙 0</span><span id="yarnCount" class="hidden">🧶 0/8</span></div>
     <div id="goals"></div>
     <div id="topbtns">
@@ -48,6 +49,8 @@
   <div id="tagHud" class="hidden"><span class="thIco">🐾</span><span id="tagIt"></span><span class="thTime" id="tagTime"></span><span id="tagScore">⭐ 0</span></div>
   <button id="tagDone" class="hidden" aria-label="done"><span>✅</span><span class="tdLbl">Done</span></button>
   <div id="raceCount" class="hidden"></div>
+  <div id="hsHud" class="hidden"></div>
+  <div id="hsCover" class="hidden"></div>
   <div id="followHud" class="hidden"><span>🐾</span><span id="followPics"></span></div>
 
   <div id="actions">
@@ -134,6 +137,8 @@
     <div class="row" id="limitOpts"></div>
     <p id="playedInfo"></p>
     <div class="hidden"><button id="pSound"></button><button id="pVoice"></button></div>
+    <label>🌗 World</label>
+    <div class="row" id="worldOpts"><button id="pDay" class="big">🌗 Day &amp; night</button><button id="pWeather" class="big">🌦️ Weather on</button><button id="pCalm" class="big">🫧 Calm mode off</button></div>
     <label>🔄 Progress</label>
     <div class="row" id="resetRow"><button id="pReset" class="big">🔄 Reset progress</button></div>
     <div class="row hidden" id="resetConfirm"><span class="rcQ">❓</span><button id="pResetYes" class="big">✅ Yes</button><button id="pResetNo" class="big">❌ No</button></div>
@@ -179,6 +184,14 @@
 
 <!-- Title / start menu -->
 <div id="title" class="screen hidden">
+  <div class="titleScene" aria-hidden="true">
+    <div class="tsSun"></div><div class="tsCloud c1"></div><div class="tsCloud c2"></div><div class="tsCloud c3"></div>
+    <div class="tsHill h1"></div><div class="tsHill h2"></div><div class="tsHill h3"></div>
+    <div class="tsHouse"><div class="thRoof"></div><div class="thBody"><i class="w1"></i><i class="w2"></i><i class="dr"></i></div></div>
+    <div class="tsTree t1"></div><div class="tsTree t2"></div><div class="tsTree t3"></div><div class="tsTree t4"></div>
+    <div class="tsFence"></div><div class="tsFlowers"></div>
+    <div class="tsPaw p1">🐾</div><div class="tsPaw p2">🐾</div><div class="tsPaw p3">🐾</div><div class="tsYarn">🧶</div><div class="tsBfly">🦋</div>
+  </div>
   <div class="titleWrap">
     <div class="titleCats"><img src="assets/pics/lexie.webp" alt=""><img src="assets/pics/luna.webp" alt="" class="mid"><img src="assets/pics/lavender.webp" alt=""></div>
     <h1 class="gameTitle">Cat House</h1>
@@ -227,7 +240,8 @@
       <button id="setSfx" class="picBtn toggle" aria-label="sound effects"><span class="pbIco">🔊</span><span class="pbLbl">Sounds</span></button>
       <button id="setNarr" class="picBtn toggle" aria-label="narrator"><span class="pbIco">🎙️</span><span class="pbLbl">Narrator</span></button>
       <button id="setTalk" class="picBtn toggle" aria-label="cat talk"><span class="pbIco">😺</span><span class="pbLbl">Cat talk</span></button>
-      <div class="picBtn toggle off disabled" id="setMusic" aria-label="music"><span class="pbIco">🎵</span><span class="pbLbl">Music: none yet</span></div>
+      <button id="setMusic" class="picBtn toggle" aria-label="music"><span class="pbIco">🎵</span><span class="pbLbl">Music</span></button>
+      <button id="setMusicVol" class="picBtn" aria-label="music volume"><span class="pbIco"></span><span class="pbLbl">Volume</span></button>
     </div>
     <div class="row"><button id="setDone" class="picBtn small" aria-label="done"><span class="pbIco">✅</span><span class="pbLbl">Done</span></button></div>
   </div>
