@@ -9,7 +9,7 @@ import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
 // Settings / persistence (namespaced so it never collides with other games)
 // ---------------------------------------------------------------------------
 const SAVE_KEY = 'cathouse_proto_v1';
-const defaults = { collar: '#ff4fa3', hat: 'none', fur: 'none', sound: true, voice: true, limit: 0, goals: {} };
+const defaults = { collar: '#ff4fa3', hat: 'none', fur: 'none', sound: true, voice: true, narrator: true, limit: 0, goals: {} };
 let save = { ...defaults };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) {}
 function persist() { try { if (typeof activeId === 'string') { save.looks = save.looks || {}; save.looks[activeId] = { collar: save.collar, hat: save.hat, fur: save.fur }; save.animal = activeId; } } catch (e) {} try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
@@ -98,7 +98,14 @@ function load(url) {
   }
   return cache[url];
 }
-function setLoad() { const b = document.querySelector('#loadbar div'); if (b) b.style.width = Math.round(100 * loadedCount / Math.max(1, totalCount)) + '%'; }
+let loadFrozen = false;
+function setLoad() {
+  if (loadFrozen) return;
+  const pct = Math.round(92 * loadedCount / Math.max(1, totalCount));
+  const b = document.querySelector('#loadbar div'); if (b) b.style.width = pct + '%';
+  const pw = document.querySelector('#loading .loadPaw'); if (pw) pw.style.left = pct + '%';
+  const pc = document.getElementById('loadPct'); if (pc) pc.textContent = pct + '%';
+}
 const F = n => 'assets/furniture/' + n + '.glb';
 const N = n => 'assets/nature/' + n + '.glb';
 const D = n => 'assets/food/' + n + '.glb';
@@ -654,11 +661,12 @@ async function buildCatTree(x, z) {
 const CAT_CLIPS = { idle: 'cat_idle', walk: 'cat_walk', run: 'cat_run', jump: 'leopard_jump_loop', sleep: 'cat_shuijiao', cute: 'cat_sajiao', idle1: 'cat_idle1', idle2: 'cat_idle2' };
 const ANIMALS = {
   luna: {
+    talks: true,   // only Luna, Lexie and Lavender talk; any new animal defaults to animal sounds
     name: 'Luna', kind: 'cat', model: 'models/luna-sleep.glb', pic: 'assets/pics/luna.webp',
     clips: CAT_CLIPS, sniff: { clip: 'idle1', from: 3.9, to: 5.7 }, yawFix: 0,
     bones: { neck: 'head_01', head: 'head_02' }, crown: true, collar: '#ff4fa3',
     scale: 1.35, speed: 1.0, jumpReach: 1.3,
-    voice: { pitch: 1.45, rate: 1.0, meow: { hz: 620, slide: 260, dur: 0.42, vol: 0.16 }, clipBase: 'voice/luna/', clips: {"Slurp, slurp! Yummy water!": "slurp-slurp-yummy-water.mp3", "Shh! I'm hiding in the box!": "shh-i-m-hiding-in-the-box.mp3", "What's inside? Let me peek!": "what-s-inside-let-me-peek.mp3", "Scratch, scratch! I'm decorating the couch!": "scratch-scratch-i-m-decorating-the-couch.mp3", "Oops! Down it goes!": "oops-down-it-goes.mp3", "Hehe! Whoops!": "hehe-whoops.mp3", "Meow! Open that door! I have places to be!": "meow-open-that-door-i-have-places-to-be.mp3", "Yay! The door is open! Let's go outside!": "yay-the-door-is-open-let-s-go-outside.mp3", "Mmm, grass! Grass is a lifestyle!": "mmm-grass-grass-is-a-lifestyle.mp3", "Boing! Swinging plant!": "boing-swinging-plant.mp3", "Hi! I'm Luna! Let's play!": "hi-i-m-luna-let-s-play.mp3", "Meow! Feed me!": "meow-feed-me.mp3", "Meow! Pet me, please!": "meow-pet-me-please.mp3", "Meeoow! Look at me!": "meeoow-look-at-me.mp3", "Got you, little mouse!": "got-you-little-mouse.mp3", "Pounce! Caught it!": "pounce-caught-it.mp3", "Time for a cozy nap.": "time-for-a-cozy-nap.mp3", "Purr... so sleepy.": "purr-so-sleepy.mp3", "The yard! I love it outside!": "the-yard-i-love-it-outside.mp3", "Yay! You earned a star!": "yay-you-earned-a-star.mp3", "Hooray! A shiny star!": "hooray-a-shiny-star.mp3", "Great job!": "great-job.mp3", "Scratchy scratch!": "scratchy-scratch.mp3", "Yummy treat! Thank you!": "yummy-treat-thank-you.mp3", "Ooh, a treat! My favorite!": "ooh-a-treat-my-favorite.mp3", "Look outside! Birds!": "look-outside-birds.mp3", "Yarn ball! Roll, roll!": "yarn-ball-roll-roll.mp3", "Zoomies! Follow the paw prints!": "zoomies-follow-the-paw-prints.mp3", "Meow! Open the door! I have places to be!": "meow-open-the-door-i-have-places-to-be.mp3", "Meooow! Door, please!": "meooow-door-please.mp3", "Hmph! This is MY spot!": "hmph-this-is-my-spot.mp3", "Excuse me! Personal space!": "excuse-me-personal-space.mp3", "Okay, one boop. Just one!": "okay-one-boop-just-one.mp3", "Hmph. Fine. Boop.": "hmph-fine-boop.mp3", "Beauty sleep time.": "beauty-sleep-time.mp3", "Grass is a lifestyle!": "grass-is-a-lifestyle.mp3", "Slurp! Where are my treats?": "slurp-where-are-my-treats.mp3", "Meow! Somebody pet me!": "meow-somebody-pet-me.mp3", "Meow! I'm hungry!": "meow-i-m-hungry.mp3", "Boop your sister!": "boop-your-sister.mp3", "Meow at the door and it will open!": "meow-at-the-door-and-it-will-open.mp3", "Scratch, scratch! Try the couch!": "scratch-scratch-try-the-couch.mp3", "Yummy grass! Want a nibble?": "yummy-grass-want-a-nibble.mp3", "Can you knock the cup down?": "can-you-knock-the-cup-down.mp3", "Ooh, a treat!": "ooh-a-treat.mp3", "Look, a toy mouse!": "look-a-toy-mouse.mp3", "Nap time? Curl up and sleep!": "nap-time-curl-up-and-sleep.mp3", "Knock it down!": "knock-it-down.mp3", "Bat the yarn ball!": "bat-the-yarn-ball.mp3", "Hide in the box!": "hide-in-the-box.mp3", "Bat the swinging plant!": "bat-the-swinging-plant.mp3", "Open it and peek!": "open-it-and-peek.mp3", "Look out the window!": "look-out-the-window.mp3", "Slurp some water!": "slurp-some-water.mp3", "Scratch, scratch!": "scratch-scratch.mp3", "Time for a little break! See you soon!": "time-for-a-little-break-see-you-soon.mp3", "Wow! You got all the stars! You're the best cat ever!": "wow-you-got-all-the-stars-you-re-the-best-cat-ev.mp3"}, captions: {"Meow! Open that door! I have places to be!": "Open that door, I have places to be.", "Meow! Feed me!": "Feed me!", "Meow! Pet me, please!": "Pet me.", "Meow! Open the door! I have places to be!": "Open that door, I have places to be."}, meows: ["movie-meow-1.mp3", "movie-meow-2.mp3", "movie-meow-3.mp3"] },
+    voice: { pitch: 1.45, rate: 1.0, meow: { hz: 620, slide: 260, dur: 0.42, vol: 0.16 }, clipBase: 'voice/luna/', clips: {"Slurp, slurp! Yummy water!": "slurp-slurp-yummy-water.mp3", "Shh! I'm hiding in the box!": "shh-i-m-hiding-in-the-box.mp3", "What's inside? Let me peek!": "what-s-inside-let-me-peek.mp3", "Scratch, scratch! I'm decorating the couch!": "scratch-scratch-i-m-decorating-the-couch.mp3", "Oops! Down it goes!": "oops-down-it-goes.mp3", "Hehe! Whoops!": "hehe-whoops.mp3", "Meow! Open that door! I have places to be!": "meow-open-that-door-i-have-places-to-be.mp3", "Yay! The door is open! Let's go outside!": "yay-the-door-is-open-let-s-go-outside.mp3", "Mmm, grass! Grass is a lifestyle!": "mmm-grass-grass-is-a-lifestyle.mp3", "Boing! Swinging plant!": "boing-swinging-plant.mp3", "Hi! I'm Luna! Let's play!": "hi-i-m-luna-let-s-play.mp3", "Meow! Feed me!": "meow-feed-me.mp3", "Meow! Pet me, please!": "meow-pet-me-please.mp3", "Meeoow! Look at me!": "meeoow-look-at-me.mp3", "Got you, little mouse!": "got-you-little-mouse.mp3", "Pounce! Caught it!": "pounce-caught-it.mp3", "Time for a cozy nap.": "time-for-a-cozy-nap.mp3", "Purr... so sleepy.": "purr-so-sleepy.mp3", "The yard! I love it outside!": "the-yard-i-love-it-outside.mp3", "Yay! You earned a star!": "yay-you-earned-a-star.mp3", "Hooray! A shiny star!": "hooray-a-shiny-star.mp3", "Great job!": "great-job.mp3", "Scratchy scratch!": "scratchy-scratch.mp3", "Yummy treat! Thank you!": "yummy-treat-thank-you.mp3", "Ooh, a treat! My favorite!": "ooh-a-treat-my-favorite.mp3", "Look outside! Birds!": "look-outside-birds.mp3", "Yarn ball! Roll, roll!": "yarn-ball-roll-roll.mp3", "Zoomies! Follow the paw prints!": "zoomies-follow-the-paw-prints.mp3", "Meow! Open the door! I have places to be!": "meow-open-the-door-i-have-places-to-be.mp3", "Meooow! Door, please!": "meooow-door-please.mp3", "Hmph! This is MY spot!": "hmph-this-is-my-spot.mp3", "Excuse me! Personal space!": "excuse-me-personal-space.mp3", "Okay, one boop. Just one!": "okay-one-boop-just-one.mp3", "Hmph. Fine. Boop.": "hmph-fine-boop.mp3", "Beauty sleep time.": "beauty-sleep-time.mp3", "Grass is a lifestyle!": "grass-is-a-lifestyle.mp3", "Slurp! Where are my treats?": "slurp-where-are-my-treats.mp3", "Meow! Somebody pet me!": "meow-somebody-pet-me.mp3", "Meow! I'm hungry!": "meow-i-m-hungry.mp3", "Boop your sister!": "boop-your-sister.mp3", "Meow at the door and it will open!": "meow-at-the-door-and-it-will-open.mp3", "Scratch, scratch! Try the couch!": "scratch-scratch-try-the-couch.mp3", "Yummy grass! Want a nibble?": "yummy-grass-want-a-nibble.mp3", "Can you knock the cup down?": "can-you-knock-the-cup-down.mp3", "Ooh, a treat!": "ooh-a-treat.mp3", "Look, a toy mouse!": "look-a-toy-mouse.mp3", "Nap time? Curl up and sleep!": "nap-time-curl-up-and-sleep.mp3", "Knock it down!": "knock-it-down.mp3", "Bat the yarn ball!": "bat-the-yarn-ball.mp3", "Hide in the box!": "hide-in-the-box.mp3", "Bat the swinging plant!": "bat-the-swinging-plant.mp3", "Open it and peek!": "open-it-and-peek.mp3", "Look out the window!": "look-out-the-window.mp3", "Slurp some water!": "slurp-some-water.mp3", "Scratch, scratch!": "scratch-scratch.mp3", "Time for a little break! See you soon!": "time-for-a-little-break-see-you-soon.mp3", "Wow! You got all the stars! You're the best cat ever!": "wow-you-got-all-the-stars-you-re-the-best-cat-ev.mp3", "Hi!": "hi.mp3", "Follow me!": "follow-me.mp3", "Let's play!": "let-s-play.mp3", "Ta-da! Yay!": "ta-da-yay.mp3", "Over here!": "over-here.mp3", "Love you!": "love-you.mp3", "Tag! You're it!": "tag-you-re-it.mp3", "Stop! Stay right there.": "stop-stay-right-there.mp3"}, captions: {"Meow! Open that door! I have places to be!": "Open that door, I have places to be.", "Meow! Feed me!": "Feed me!", "Meow! Pet me, please!": "Pet me.", "Meow! Open the door! I have places to be!": "Open that door, I have places to be."}, meows: ["movie-meow-1.mp3", "movie-meow-2.mp3", "movie-meow-3.mp3"] },
     // needy, vocal diva: doors, treats, grass; keeps apart from her sisters
     weights: { wander: 1, nap: 1.2, climb: 0.6, drink: 1.2, scratch: 1, door: 2.6, outside: 2.4, window: 0.8, plant: 0.2, zoomies: 0.4, social: 0.1, sniff: 1, stretch: 0.6, meowAt: 2.2 },
     traits: { meowEvery: 12, personalSpace: 1.7, talkEvery: 18 },
@@ -676,11 +684,12 @@ const ANIMALS = {
     },
   },
   lexie: {
+    talks: true,   // only Luna, Lexie and Lavender talk; any new animal defaults to animal sounds
     name: 'Lexie', kind: 'cat', model: 'models/lexie.glb', pic: 'assets/pics/lexie.webp',
     clips: CAT_CLIPS, sniff: { clip: 'idle1', from: 3.9, to: 5.7 }, yawFix: 0.43,
     bones: { neck: 'head_01', head: 'head_02' }, collar: '#9b59d0',
     scale: 1.3, speed: 0.9, jumpReach: 1.2,
-    voice: { pitch: 1.25, rate: 0.88, meow: { hz: 760, slide: 120, dur: 0.22, vol: 0.07 }, clipBase: 'voice/lexie/', clips: {"Slurp, slurp! Yummy water!": "slurp-slurp-yummy-water.mp3", "Shh! I'm hiding in the box!": "shh-i-m-hiding-in-the-box.mp3", "What's inside? Let me peek!": "what-s-inside-let-me-peek.mp3", "Scratch, scratch! I'm decorating the couch!": "scratch-scratch-i-m-decorating-the-couch.mp3", "Oops! Down it goes!": "oops-down-it-goes.mp3", "Hehe! Whoops!": "hehe-whoops.mp3", "Um... the door? Okay...": "um-the-door-okay.mp3", "Yay! The door is open! Let's go outside!": "yay-the-door-is-open-let-s-go-outside.mp3", "Mmm, grass! Grass is a lifestyle!": "mmm-grass-grass-is-a-lifestyle.mp3", "Boing! Swinging plant!": "boing-swinging-plant.mp3", "Hi... I'm Lexie.": "hi-i-m-lexie.mp3", "Mew.": "mew.mp3", "Hi... pet me?": "hi-pet-me.mp3", "Purr...": "purr.mp3", "Got you, little mouse!": "got-you-little-mouse.mp3", "Pounce! Caught it!": "pounce-caught-it.mp3", "So cozy...": "so-cozy.mp3", "Purr... sleepy.": "purr-sleepy.mp3", "Ooh... the yard is so big.": "ooh-the-yard-is-so-big.mp3", "Yay! You earned a star!": "yay-you-earned-a-star.mp3", "Hooray! A shiny star!": "hooray-a-shiny-star.mp3", "Great job!": "great-job.mp3", "Scratchy scratch!": "scratchy-scratch.mp3", "Oh! A treat? Thank you...": "oh-a-treat-thank-you.mp3", "Look outside! Birds!": "look-outside-birds.mp3", "Yarn ball! Roll, roll!": "yarn-ball-roll-roll.mp3", "Zoomies! Follow the paw prints!": "zoomies-follow-the-paw-prints.mp3", "Hehe... boop.": "hehe-boop.mp3", "Purr... I like you.": "purr-i-like-you.mp3", "Mew... you're my friend.": "mew-you-re-my-friend.mp3", "Boop your sister!": "boop-your-sister.mp3", "Meow at the door and it will open!": "meow-at-the-door-and-it-will-open.mp3", "Scratch, scratch! Try the couch!": "scratch-scratch-try-the-couch.mp3", "Yummy grass! Want a nibble?": "yummy-grass-want-a-nibble.mp3", "Can you knock the cup down?": "can-you-knock-the-cup-down.mp3", "Ooh, a treat!": "ooh-a-treat.mp3", "Look, a toy mouse!": "look-a-toy-mouse.mp3", "Nap time? Curl up and sleep!": "nap-time-curl-up-and-sleep.mp3", "Knock it down!": "knock-it-down.mp3", "Bat the yarn ball!": "bat-the-yarn-ball.mp3", "Hide in the box!": "hide-in-the-box.mp3", "Bat the swinging plant!": "bat-the-swinging-plant.mp3", "Open it and peek!": "open-it-and-peek.mp3", "Look out the window!": "look-out-the-window.mp3", "Slurp some water!": "slurp-some-water.mp3", "Scratch, scratch!": "scratch-scratch.mp3", "Time for a little break! See you soon!": "time-for-a-little-break-see-you-soon.mp3", "Wow! You got all the stars! You're the best cat ever!": "wow-you-got-all-the-stars-you-re-the-best-cat-ev.mp3"} },
+    voice: { pitch: 1.25, rate: 0.88, meow: { hz: 760, slide: 120, dur: 0.22, vol: 0.07 }, clipBase: 'voice/lexie/', clips: {"Slurp, slurp! Yummy water!": "slurp-slurp-yummy-water.mp3", "Shh! I'm hiding in the box!": "shh-i-m-hiding-in-the-box.mp3", "What's inside? Let me peek!": "what-s-inside-let-me-peek.mp3", "Scratch, scratch! I'm decorating the couch!": "scratch-scratch-i-m-decorating-the-couch.mp3", "Oops! Down it goes!": "oops-down-it-goes.mp3", "Hehe! Whoops!": "hehe-whoops.mp3", "Um... the door? Okay...": "um-the-door-okay.mp3", "Yay! The door is open! Let's go outside!": "yay-the-door-is-open-let-s-go-outside.mp3", "Mmm, grass! Grass is a lifestyle!": "mmm-grass-grass-is-a-lifestyle.mp3", "Boing! Swinging plant!": "boing-swinging-plant.mp3", "Hi... I'm Lexie.": "hi-i-m-lexie.mp3", "Mew.": "mew.mp3", "Hi... pet me?": "hi-pet-me.mp3", "Purr...": "purr.mp3", "Got you, little mouse!": "got-you-little-mouse.mp3", "Pounce! Caught it!": "pounce-caught-it.mp3", "So cozy...": "so-cozy.mp3", "Purr... sleepy.": "purr-sleepy.mp3", "Ooh... the yard is so big.": "ooh-the-yard-is-so-big.mp3", "Yay! You earned a star!": "yay-you-earned-a-star.mp3", "Hooray! A shiny star!": "hooray-a-shiny-star.mp3", "Great job!": "great-job.mp3", "Scratchy scratch!": "scratchy-scratch.mp3", "Oh! A treat? Thank you...": "oh-a-treat-thank-you.mp3", "Look outside! Birds!": "look-outside-birds.mp3", "Yarn ball! Roll, roll!": "yarn-ball-roll-roll.mp3", "Zoomies! Follow the paw prints!": "zoomies-follow-the-paw-prints.mp3", "Hehe... boop.": "hehe-boop.mp3", "Purr... I like you.": "purr-i-like-you.mp3", "Mew... you're my friend.": "mew-you-re-my-friend.mp3", "Boop your sister!": "boop-your-sister.mp3", "Meow at the door and it will open!": "meow-at-the-door-and-it-will-open.mp3", "Scratch, scratch! Try the couch!": "scratch-scratch-try-the-couch.mp3", "Yummy grass! Want a nibble?": "yummy-grass-want-a-nibble.mp3", "Can you knock the cup down?": "can-you-knock-the-cup-down.mp3", "Ooh, a treat!": "ooh-a-treat.mp3", "Look, a toy mouse!": "look-a-toy-mouse.mp3", "Nap time? Curl up and sleep!": "nap-time-curl-up-and-sleep.mp3", "Knock it down!": "knock-it-down.mp3", "Bat the yarn ball!": "bat-the-yarn-ball.mp3", "Hide in the box!": "hide-in-the-box.mp3", "Bat the swinging plant!": "bat-the-swinging-plant.mp3", "Open it and peek!": "open-it-and-peek.mp3", "Look out the window!": "look-out-the-window.mp3", "Slurp some water!": "slurp-some-water.mp3", "Scratch, scratch!": "scratch-scratch.mp3", "Time for a little break! See you soon!": "time-for-a-little-break-see-you-soon.mp3", "Wow! You got all the stars! You're the best cat ever!": "wow-you-got-all-the-stars-you-re-the-best-cat-ev.mp3", "Follow me... please?": "follow-me-please.mp3", "Let's play? If you want...": "let-s-play-if-you-want.mp3", "Feed me, please?": "feed-me-please.mp3", "Yay...!": "yay.mp3", "Nap time...": "nap-time.mp3", "Over here...": "over-here.mp3", "Tag... you're it?": "tag-you-re-it.mp3", "Okay... I'll stay here.": "okay-i-ll-stay-here.mp3"} },
     // shy, chill and sweet: naps a lot, rubs her head on legs, rarely meows
     weights: { wander: 0.8, nap: 2.6, climb: 0.3, drink: 1, scratch: 0.8, door: 0, outside: 0, window: 0.6, plant: 0.1, zoomies: 0.1, social: 2.0, sniff: 1.2, stretch: 1, meowAt: 0.1 },
     traits: { meowEvery: 60, personalSpace: 0, talkEvery: 30 },
@@ -697,11 +706,12 @@ const ANIMALS = {
     },
   },
   lavender: {
+    talks: true,   // only Luna, Lexie and Lavender talk; any new animal defaults to animal sounds
     name: 'Lavender', kind: 'cat', model: 'models/lavender.glb', pic: 'assets/pics/lavender.webp',
     clips: CAT_CLIPS, sniff: { clip: 'idle1', from: 3.9, to: 5.7 }, yawFix: 0.65,
     bones: { neck: 'neck1', head: 'head' }, collar: '#ffd34d',
     scale: 1.25, speed: 1.15, jumpReach: 1.5,
-    voice: { pitch: 1.7, rate: 1.12, meow: { hz: 540, slide: 420, dur: 0.3, vol: 0.14 }, clipBase: 'voice/lavender/', clips: {"Slurp, slurp! Yummy water!": "slurp-slurp-yummy-water.mp3", "Shh! I'm hiding in the box!": "shh-i-m-hiding-in-the-box.mp3", "What's inside? Let me peek!": "what-s-inside-let-me-peek.mp3", "Scratch, scratch! I'm decorating the couch!": "scratch-scratch-i-m-decorating-the-couch.mp3", "Oops! Down it goes!": "oops-down-it-goes.mp3", "Hehe! Whoops!": "hehe-whoops.mp3", "Open it! I'm not scared!": "open-it-i-m-not-scared.mp3", "Yay! The door is open! Let's go outside!": "yay-the-door-is-open-let-s-go-outside.mp3", "Mmm, grass! Grass is a lifestyle!": "mmm-grass-grass-is-a-lifestyle.mp3", "Got you, plant! Boing!": "got-you-plant-boing.mp3", "I'm Lavender! Let's go fast!": "i-m-lavender-let-s-go-fast.mp3", "Mrrow! Let's play!": "mrrow-let-s-play.mp3", "Catch me if you can!": "catch-me-if-you-can.mp3", "Meow! Adventure time!": "meow-adventure-time.mp3", "Got you, little mouse!": "got-you-little-mouse.mp3", "Pounce! Caught it!": "pounce-caught-it.mp3", "Time for a cozy nap.": "time-for-a-cozy-nap.mp3", "Purr... so sleepy.": "purr-so-sleepy.mp3", "The yard! I love it outside!": "the-yard-i-love-it-outside.mp3", "Yay! You earned a star!": "yay-you-earned-a-star.mp3", "Hooray! A shiny star!": "hooray-a-shiny-star.mp3", "Great job!": "great-job.mp3", "Scratchy scratch!": "scratchy-scratch.mp3", "Yummy treat! Thank you!": "yummy-treat-thank-you.mp3", "Ooh, a treat! My favorite!": "ooh-a-treat-my-favorite.mp3", "Birds! Let me at them!": "birds-let-me-at-them.mp3", "Yarn ball! Roll, roll!": "yarn-ball-roll-roll.mp3", "Zoomies! Wheee! Follow the paw prints!": "zoomies-wheee-follow-the-paw-prints.mp3", "Boop! Tag, you're it!": "boop-tag-you-re-it.mp3", "Zoomies! Wheee!": "zoomies-wheee.mp3", "Can't catch me!": "can-t-catch-me.mp3", "Got you, plant!": "got-you-plant.mp3", "Boing! Swing, plant, swing!": "boing-swing-plant-swing.mp3", "I'm on top of the world!": "i-m-on-top-of-the-world.mp3", "Boop your sister!": "boop-your-sister.mp3", "Meow at the door and it will open!": "meow-at-the-door-and-it-will-open.mp3", "Scratch, scratch! Try the couch!": "scratch-scratch-try-the-couch.mp3", "Yummy grass! Want a nibble?": "yummy-grass-want-a-nibble.mp3", "Can you knock the cup down?": "can-you-knock-the-cup-down.mp3", "Ooh, a treat!": "ooh-a-treat.mp3", "Look, a toy mouse!": "look-a-toy-mouse.mp3", "Nap time? Curl up and sleep!": "nap-time-curl-up-and-sleep.mp3", "Knock it down!": "knock-it-down.mp3", "Bat the yarn ball!": "bat-the-yarn-ball.mp3", "Hide in the box!": "hide-in-the-box.mp3", "Bat the swinging plant!": "bat-the-swinging-plant.mp3", "Open it and peek!": "open-it-and-peek.mp3", "Look out the window!": "look-out-the-window.mp3", "Slurp some water!": "slurp-some-water.mp3", "Scratch, scratch!": "scratch-scratch.mp3", "Time for a little break! See you soon!": "time-for-a-little-break-see-you-soon.mp3", "Wow! You got all the stars! You're the best cat ever!": "wow-you-got-all-the-stars-you-re-the-best-cat-ev.mp3"} },
+    voice: { pitch: 1.7, rate: 1.12, meow: { hz: 540, slide: 420, dur: 0.3, vol: 0.14 }, clipBase: 'voice/lavender/', clips: {"Slurp, slurp! Yummy water!": "slurp-slurp-yummy-water.mp3", "Shh! I'm hiding in the box!": "shh-i-m-hiding-in-the-box.mp3", "What's inside? Let me peek!": "what-s-inside-let-me-peek.mp3", "Scratch, scratch! I'm decorating the couch!": "scratch-scratch-i-m-decorating-the-couch.mp3", "Oops! Down it goes!": "oops-down-it-goes.mp3", "Hehe! Whoops!": "hehe-whoops.mp3", "Open it! I'm not scared!": "open-it-i-m-not-scared.mp3", "Yay! The door is open! Let's go outside!": "yay-the-door-is-open-let-s-go-outside.mp3", "Mmm, grass! Grass is a lifestyle!": "mmm-grass-grass-is-a-lifestyle.mp3", "Got you, plant! Boing!": "got-you-plant-boing.mp3", "I'm Lavender! Let's go fast!": "i-m-lavender-let-s-go-fast.mp3", "Mrrow! Let's play!": "mrrow-let-s-play.mp3", "Catch me if you can!": "catch-me-if-you-can.mp3", "Meow! Adventure time!": "meow-adventure-time.mp3", "Got you, little mouse!": "got-you-little-mouse.mp3", "Pounce! Caught it!": "pounce-caught-it.mp3", "Time for a cozy nap.": "time-for-a-cozy-nap.mp3", "Purr... so sleepy.": "purr-so-sleepy.mp3", "The yard! I love it outside!": "the-yard-i-love-it-outside.mp3", "Yay! You earned a star!": "yay-you-earned-a-star.mp3", "Hooray! A shiny star!": "hooray-a-shiny-star.mp3", "Great job!": "great-job.mp3", "Scratchy scratch!": "scratchy-scratch.mp3", "Yummy treat! Thank you!": "yummy-treat-thank-you.mp3", "Ooh, a treat! My favorite!": "ooh-a-treat-my-favorite.mp3", "Birds! Let me at them!": "birds-let-me-at-them.mp3", "Yarn ball! Roll, roll!": "yarn-ball-roll-roll.mp3", "Zoomies! Wheee! Follow the paw prints!": "zoomies-wheee-follow-the-paw-prints.mp3", "Boop! Tag, you're it!": "boop-tag-you-re-it.mp3", "Zoomies! Wheee!": "zoomies-wheee.mp3", "Can't catch me!": "can-t-catch-me.mp3", "Got you, plant!": "got-you-plant.mp3", "Boing! Swing, plant, swing!": "boing-swing-plant-swing.mp3", "I'm on top of the world!": "i-m-on-top-of-the-world.mp3", "Boop your sister!": "boop-your-sister.mp3", "Meow at the door and it will open!": "meow-at-the-door-and-it-will-open.mp3", "Scratch, scratch! Try the couch!": "scratch-scratch-try-the-couch.mp3", "Yummy grass! Want a nibble?": "yummy-grass-want-a-nibble.mp3", "Can you knock the cup down?": "can-you-knock-the-cup-down.mp3", "Ooh, a treat!": "ooh-a-treat.mp3", "Look, a toy mouse!": "look-a-toy-mouse.mp3", "Nap time? Curl up and sleep!": "nap-time-curl-up-and-sleep.mp3", "Knock it down!": "knock-it-down.mp3", "Bat the yarn ball!": "bat-the-yarn-ball.mp3", "Hide in the box!": "hide-in-the-box.mp3", "Bat the swinging plant!": "bat-the-swinging-plant.mp3", "Open it and peek!": "open-it-and-peek.mp3", "Look out the window!": "look-out-the-window.mp3", "Slurp some water!": "slurp-some-water.mp3", "Scratch, scratch!": "scratch-scratch.mp3", "Time for a little break! See you soon!": "time-for-a-little-break-see-you-soon.mp3", "Wow! You got all the stars! You're the best cat ever!": "wow-you-got-all-the-stars-you-re-the-best-cat-ev.mp3", "Hi, hi!": "hi-hi.mp3", "Follow me!": "follow-me.mp3", "Feed me, feed me!": "feed-me-feed-me.mp3", "Yay! Yay!": "yay-yay.mp3", "Nap time? No way... okay, maybe.": "nap-time-no-way-okay-maybe.mp3", "Over here! Over here!": "over-here-over-here.mp3", "Love you, love you!": "love-you-love-you.mp3", "Tag! You're it! Zoom!": "tag-you-re-it-zoom.mp3", "Okay, okay, I'll stop!": "okay-okay-i-ll-stop.mp3"} },
     // youngest and fearless: zoomies, hanging plants, windows, the very top of the cat tree
     weights: { wander: 0.8, nap: 0.7, climb: 2.6, drink: 0.8, scratch: 1.2, door: 0.4, outside: 0.8, window: 2.0, plant: 2.4, zoomies: 2.4, social: 0.6, sniff: 0.6, stretch: 0.4, meowAt: 0.5 },
     traits: { meowEvery: 25, personalSpace: 0, talkEvery: 16 },
@@ -1056,8 +1066,31 @@ function sayAction(key, id = activeId) {
 // say a line in an animal's voice. Real voice clips can be dropped in later:
 // ANIMALS[id].voice.clips = { "line text": "file.mp3" } (files under voice.clipBase); otherwise built-in TTS.
 let voiceAudio = null;
+// Only animals with talks: true speak words. Everyone else makes an animal sound + an icon bubble.
+function canTalk(id) { const c = ANIMALS[id]; return !!c && c.talks === true; }
+function animalSound(id, kind = 'meow') {
+  const cfg = ANIMALS[id] || {};
+  const list = cfg.sounds && cfg.sounds.length ? cfg.sounds : ['meow', 'meow', 'purr', 'chirp'];
+  const k = kind === 'auto' ? list[Math.floor(Math.random() * list.length)] : kind;
+  if (k === 'purr') { for (let i = 0; i < 6; i++) tone(90 + (i % 2) * 12, 0.09, 'sawtooth', 0.05, 0, i * 0.08); }
+  else if (k === 'chirp') { tone(900, 0.12, 'sine', 0.12, 500); }
+  else sfx.meow(id, 0.9);
+  return k;
+}
+const SOUND_ICON = { meow: '💬', purr: '💗', chirp: '🎵' };
 function say(text, who = activeId) {
   const cfg = ANIMALS[who] || AC_();
+  if (!canTalk(who)) {
+    const cap = document.getElementById('caption');
+    const k = animalSound(who, 'auto');
+    cap.innerHTML = '';
+    if (cfg.pic) { const im = document.createElement('img'); im.src = cfg.pic; im.className = 'capPic'; im.alt = ''; cap.appendChild(im); }
+    cap.appendChild(document.createTextNode(SOUND_ICON[k] || '💬'));
+    cap.classList.remove('hidden'); captionT = 2.0;
+    const a = who === activeId ? cat : npcs.find(n => n.id === who);
+    if (a && typeof headBubble === 'function') headBubble(a, SOUND_ICON[k] || '💬');
+    return;
+  }
   const cap = document.getElementById('caption');
   cap.innerHTML = '';
   if (cfg.pic) { const im = document.createElement('img'); im.src = cfg.pic; im.className = 'capPic'; im.alt = ''; cap.appendChild(im); }
@@ -1510,17 +1543,20 @@ function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
   const trying = isPlayer ? (Math.abs(input.x) + Math.abs(input.y) > 0.1 || !!moveTarget.on) : (a.phase === 'go');
   const moved = a._lx == null ? 1 : Math.hypot(a.pos.x - a._lx, a.pos.z - a._lz);
   a._lx = a.pos.x; a._lz = a.pos.z;
+  // wedge: pushing / heading somewhere but hardly moving (between furniture, in corners)
+  const wedgeAfter = isPlayer ? 1.2 : 2.0;
   if (inside) a.stuckT = (a.stuckT || 0) + dt;
-  else if (trying && moved < 0.002 && a.grounded !== false && a.phase !== 'do') a.stuckT = (a.stuckT || 0) + dt * 0.5;
+  else if (trying && moved < 0.004 && a.grounded !== false && a.phase !== 'do') a.stuckT = (a.stuckT || 0) + dt;
   else a.stuckT = 0;
-  if ((a.stuckT || 0) < COLLIDE.unstuckAfter) return;
+  if ((a.stuckT || 0) < (inside ? COLLIDE.unstuckAfter : wedgeAfter)) return;
   a.stuckT = 0;
   // inside a solid: if we are standing on top of something, stay on top; otherwise step out to the nearest free spot
   const top = groundHeightFor(a, a.pos.x, a.pos.z);
   if (inside && top > 0.05 && a.pos.y < top - 0.05 && top - a.pos.y < 0.9) { a.pos.y = top; unstuckCount[isPlayer ? 'player' : 'npc']++; return; }
   const f = nearestFree(a.pos.x, a.pos.z, Math.min(a.pos.y, 0.0) , r, a);
   if (f) { a.pos.x = f.x; a.pos.z = f.z; if (!inside || a.pos.y < 0.05) {} a.pos.y = groundHeightFor(a, f.x, f.z) > a.pos.y ? a.pos.y : Math.max(0, groundHeightFor(a, f.x, f.z)); unstuckCount[isPlayer ? 'player' : 'npc']++; }
-  if (!isPlayer && a.task) { a.phase = 'think'; a.task = null; a.t = 0.5; }
+  if (!isPlayer && a.task && !a.social) { a.phase = 'think'; a.task = null; a.t = 0.5; }
+  if (!isPlayer) { a.socStuck = 0; a.stuck = 0; }
 }
 function groundHeightFor(a, x, z) {
   let h = 0;
@@ -1596,8 +1632,17 @@ function updateCat(dt) {
   }
 
   const nx = cat.pos.x + move.x * speed * dt, nz = cat.pos.z + move.z * speed * dt;
-  if (!blocked(nx, cat.pos.z, cat.pos.y)) cat.pos.x = nx;
-  if (!blocked(cat.pos.x, nz, cat.pos.y)) cat.pos.z = nz;
+  const bx = blocked(nx, cat.pos.z, cat.pos.y), bz = blocked(cat.pos.x, nz, cat.pos.y);
+  if (!bx) cat.pos.x = nx;
+  if (!bz) cat.pos.z = nz;
+  if (bx && bz && speed > 0.1) {
+    // corner: slide along whichever axis is free for a smaller step
+    for (const k of [0.6, 0.35]) {
+      const sx = cat.pos.x + move.x * speed * dt * k, sz = cat.pos.z + move.z * speed * dt * k;
+      if (!blocked(sx, cat.pos.z, cat.pos.y)) { cat.pos.x = sx; break; }
+      if (!blocked(cat.pos.x, sz, cat.pos.y)) { cat.pos.z = sz; break; }
+    }
+  }
   if (move.lengthSq() > 0 && speed > 0.1) {
     const target = Math.atan2(move.x, move.z);
     let d = target - cat.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
@@ -1945,6 +1990,7 @@ function loop() {
     unstuck(cat, dt, cat.radius, true, dtRaw);
     for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw);
     updateBuddies(dt);
+    updateSocial(dt);
   }
   updateDoor(dt);
   updateCamera(dt);
@@ -1957,16 +2003,45 @@ function loop() {
   frames++;
 }
 
+// Gaps between furniture / walls that are too narrow for a cat to walk through comfortably
+// (less than ~1.3 cat widths of free space) get an invisible blocker, so nobody can wedge into them.
+const gapFillers = [];
+function fillNarrowGaps() {
+  const width = cat.radius * 2;             // ~0.64 m
+  const minFree = width * 1.3;              // ~0.83 m of free space needed to pass
+  const floorBlock = c => !c.gapFill && c.h > 0.2 && !(c.hollow) && !(c.top && c.h < 0.2);
+  const list = colliders.filter(floorBlock);
+  const sep = (a0, a1, b0, b1) => a1 < b0 ? b0 - a1 : b1 < a0 ? a0 - b1 : -1;
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i], b = list[j];
+    if (a.door || b.door) continue;
+    const gx = sep(a.x0, a.x1, b.x0, b.x1), gz = sep(a.z0, a.z1, b.z0, b.z1);
+    let f = null;
+    if (gx > 0.01 && gz < 0) {
+      const oz0 = Math.max(a.z0, b.z0), oz1 = Math.min(a.z1, b.z1);
+      if (oz1 - oz0 > 0.1) f = a.x1 < b.x0 ? { x0: a.x1, x1: b.x0, z0: oz0, z1: oz1 } : { x0: b.x1, x1: a.x0, z0: oz0, z1: oz1 };
+      if (f && gx >= minFree) f = null;
+    } else if (gz > 0.01 && gx < 0) {
+      const ox0 = Math.max(a.x0, b.x0), ox1 = Math.min(a.x1, b.x1);
+      if (ox1 - ox0 > 0.1) f = a.z1 < b.z0 ? { x0: ox0, x1: ox1, z0: a.z1, z1: b.z0 } : { x0: ox0, x1: ox1, z0: b.z1, z1: a.z0 };
+      if (f && gz >= minFree) f = null;
+    }
+    if (!f) continue;
+    // skip fillers that sit where a cat could stand on top of something (handled by height checks anyway)
+    const c = { ...f, h: Math.min(a.h, b.h), top: false, gapFill: true, kind: 'gapFill' };
+    colliders.push(c); gapFillers.push(c);
+  }
+}
 async function boot() {
   try {
     await Promise.all([buildWorld(), loadLuna()]);
     await buildToys();
     await buildExtras();
+    fillNarrowGaps();
     pickMouseTarget(false); mouse.x = mouse.tx; mouse.z = mouse.tz;
     updateCamera(0, true);
     renderGoals(); updateMuteBtn();
-    document.getElementById('loading').classList.add('hidden');
-    window.__game = { unstuckCount, separateCats, solidAt, TALK, talkLog, sayAction, THREE, walls, npcs, ANIMALS, loadPlayer, spawnSisters, boopNpc, get activeId() { return activeId; }, ACTIVITIES, startTask, finishTask, updateNpcs, nearestNpc, sim(sec, step = 0.05) { for (let t = 0; t < sec; t += step) { updateNpcs(step); updateExtras(step); } }, npcDo(id, kind) { const n = npcs.find(x => x.id === id); if (!n) return null; const t = ACTIVITIES[kind](n); if (!t) return null; finishTask(n); startTask(n, t); return t.kind; }, napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies };
+    window.__game = { unstuckCount, separateCats, solidAt, TALK, talkLog, sayAction, THREE, walls, npcs, ANIMALS, loadPlayer, spawnSisters, boopNpc, get activeId() { return activeId; }, ACTIVITIES, startTask, finishTask, updateNpcs, nearestNpc, sim(sec, step = 0.05) { for (let t = 0; t < sec; t += step) { updateNpcs(step); updateExtras(step); } }, npcDo(id, kind) { const n = npcs.find(x => x.id === id); if (!n) return null; const t = ACTIVITIES[kind](n); if (!t) return null; finishTask(n); startTask(n, t); return t.kind; }, napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies, SOCIAL, TAG, FOLLOW, socialState: () => ({ tag: TAG.on, it: TAG.it && (TAG.it === cat ? 'player' : TAG.it.id), tagScore: TAG.score, followLine: FOLLOW.line, followSister: FOLLOW.sister && FOLLOW.sister.id, wheelOpen }), CHAT_WHEEL, sayWheel, startTag, stopTag, startFollowLine, stopFollowLine, followSister, interactWith, headBubbles };
     window.__ready = true;
   } catch (e) {
     console.error(e);
@@ -2419,7 +2494,7 @@ async function spawnNpc(id, x, z) {
 }
 function npcSay(n, key) {
   const text = L(key, n.id);
-  if (!text || npcTalkT > 0 || captionT > 0) return;
+  if (!text || npcTalkT > 0 || captionT > 0 || !save.voice) return;
   if (dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z) > 6.5) return;
   npcTalkT = Math.max(7, n.cfg.traits.talkEvery * (0.7 + Math.random() * 0.6)) / TALK.npcFactor;
   noteSpoken(n.id, text, 'npc'); say(text, n.id);
@@ -2481,6 +2556,7 @@ function keepSpace(n, dt) {
     if (d < nd) { nd = d; near = o; }
   }
   if (!near) return;
+  if (socialBusy()) return;
   const inside = npcInside(n);
   const a0 = Math.atan2(n.pos.x - near.pos.x, n.pos.z - near.pos.z);
   for (const da of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]) {
@@ -2496,6 +2572,7 @@ function keepSpace(n, dt) {
 function updateNpc(n, dt) {
   n.mixer.update(dt);
   n.meowT -= dt;
+  if (n.social && updateSocialNpc(n, dt)) return;
   keepSpace(n, dt);
   let speed = 0, anim = 'idle';
   const fast = n.task && n.task.fast;
@@ -2578,7 +2655,7 @@ function updateNpc(n, dt) {
   }
   // personality: Luna keeps her distance from her sisters (and grumbles)
   const ps = n.cfg.traits.personalSpace;
-  if (ps > 0 && !n.hop && n.phase !== 'go' && !(n.task && n.task.pose === 'sleep')) {
+  if (ps > 0 && !n.hop && !socialBusy() && n.phase !== 'go' && !(n.task && n.task.pose === 'sleep')) {
     const others = [cat, ...npcs.filter(o => o !== n)];
     for (const o of others) if (o !== n && dist2(o.pos.x, o.pos.z, n.pos.x, n.pos.z) < ps && Math.abs(o.pos.y - n.pos.y) < 0.4) {
       if (spokeAgo(n.id) >= TALK.cooldown / TALK.npcFactor) npcSay(n, 'npcAvoid');
@@ -2699,3 +2776,982 @@ async function spawnSisters() {
     try { await spawnNpc(id, x, z); } catch (e) { console.warn('could not load', id, e); }
   }
 }
+
+
+// ===========================================================================
+// CHAT WHEEL, TAG, FOLLOW, CAT-TO-CAT PLAY, MENUS (startup / loading / title / pause / settings / parents)
+// ===========================================================================
+const $ = id => document.getElementById(id);
+const SOCIAL = {
+  wheelLock: 1.5,          // s anti-spam per bubble
+  bubbleTime: 2.0,         // s the picture bubble stays above a cat's head
+  tagLength: 90,           // s
+  tagGrace: 2.0,           // s no tag-back after "it" is passed
+  tagTouch: 0.78,          // m touch distance
+  followLength: 60,        // s sisters follow the player after "Follow me!"
+  followGap: 1.05,         // m between cats in the follow line
+  chatEvery: 35,           // s minimum between cat-to-cat chats
+  chatChance: 0.35,
+  answerChance: 0.5,       // chance a sister answers a wheel line
+};
+const picOf = a => (a === cat ? AC_() : a.cfg).pic;
+const nameOf = a => (a === cat ? AC_() : a.cfg).name;
+const idOf = a => (a === cat ? activeId : a.id);
+
+// ---------- head picture bubbles ----------
+const headBubbles = [];
+function headBubble(a, icon, label = '', secs = SOCIAL.bubbleTime) {
+  const el = document.createElement('div'); el.className = 'hbub';
+  el.innerHTML = '<span>' + icon + '</span>' + (label ? '<small>' + label + '</small>' : '');
+  $('headBubbles').appendChild(el);
+  for (let i = headBubbles.length - 1; i >= 0; i--) if (headBubbles[i].a === a) { headBubbles[i].el.remove(); headBubbles.splice(i, 1); }
+  headBubbles.push({ a, el, t: secs });
+}
+const _hv = new THREE.Vector3();
+function updateHeadBubbles(dt) {
+  for (let i = headBubbles.length - 1; i >= 0; i--) {
+    const b = headBubbles[i]; b.t -= dt;
+    if (b.t <= 0) { b.el.remove(); headBubbles.splice(i, 1); continue; }
+    _hv.set(b.a.pos.x, b.a.pos.y + 1.25, b.a.pos.z).project(camera);
+    const x = (_hv.x + 1) / 2 * window.innerWidth, y = (1 - _hv.y) / 2 * window.innerHeight;
+    b.el.style.left = x + 'px'; b.el.style.top = y + 'px';
+    b.el.style.display = _hv.z > 1 ? 'none' : '';
+  }
+}
+
+// ---------- wheel data (data-driven: per-animal lines; later animals / multiplayer reuse it) ----------
+// type: 'say' (just talk), or a game action. say[id] = the line (must exist in that cat's voice clips).
+const CHAT_WHEEL = [
+  { id: 'talk', icon: '💬', label: 'Talk', ui: 'Chat', items: [
+    { id: 'hi', icon: '👋', label: 'Hi!', say: { luna: 'Hi!', lexie: "Hi... I'm Lexie.", lavender: 'Hi, hi!' }, react: 'look' },
+    { id: 'follow', icon: '🐾', label: 'Follow me!', type: 'follow', say: { luna: 'Follow me!', lexie: 'Follow me... please?', lavender: 'Follow me!' } },
+    { id: 'stop', icon: '✋', label: 'Stop', type: 'stop', say: { luna: 'Stop! Stay right there.', lexie: "Okay... I'll stay here.", lavender: "Okay, okay, I'll stop!" } },
+    { id: 'overhere', icon: '📣', label: 'Over here!', say: { luna: 'Over here!', lexie: 'Over here...', lavender: 'Over here! Over here!' }, react: 'come' },
+    { id: 'feedme', icon: '🐟', label: 'Feed me!', say: { luna: 'Meow! Feed me!', lexie: 'Feed me, please?', lavender: 'Feed me, feed me!' }, react: 'look' },
+    { id: 'yay', icon: '🎉', label: 'Yay!', say: { luna: 'Ta-da! Yay!', lexie: 'Yay...!', lavender: 'Yay! Yay!' }, react: 'happy' },
+    { id: 'love', icon: '❤️', label: 'Love you', say: { luna: 'Love you!', lexie: 'Purr... I like you.', lavender: 'Love you, love you!' }, react: 'hearts' },
+    { id: 'letsplay', icon: '🎈', label: "Let's play!", say: { luna: "Let's play!", lexie: "Let's play? If you want...", lavender: "Mrrow! Let's play!" }, react: 'come' },
+  ] },
+  { id: 'play', icon: '🎾', label: 'Play', ui: 'Play', items: [
+    { id: 'tag', icon: '🏃', label: 'Tag!', type: 'tag', say: { luna: "Tag! You're it!", lexie: "Tag... you're it?", lavender: "Tag! You're it! Zoom!" } },
+    { id: 'race', icon: '🏁', label: 'Race!', type: 'race' },
+    { id: 'groom', icon: '👅', label: 'Groom', type: 'groom' },
+    { id: 'pounce', icon: '🐆', label: 'Pounce', type: 'pounce' },
+    { id: 'highpaw', icon: '🙌', label: 'High-paw', type: 'highpaw' },
+    { id: 'boop', icon: '👃', label: 'Nose boop', type: 'boop' },
+    { id: 'cuddle', icon: '😻', label: 'Cuddle nap', type: 'cuddle' },
+    { id: 'followsis', icon: '🐈', label: 'Follow', type: 'followsis' },
+  ] },
+  { id: 'feel', icon: '❤️', label: 'Feelings', items: [
+    { id: 'sleepy', icon: '😴', label: 'Sleepy', say: { luna: 'Beauty sleep time.', lexie: 'So cozy...', lavender: 'Time for a cozy nap.' } },
+    { id: 'nap', icon: '🛏️', label: 'Nap time', say: { luna: 'Nap time? Curl up and sleep!', lexie: 'Nap time...', lavender: 'Nap time? No way... okay, maybe.' } },
+    { id: 'purr', icon: '💤', label: 'Purr', say: { luna: 'Purr... so sleepy.', lexie: 'Purr...', lavender: 'Purr... so sleepy.' } },
+    { id: 'star', icon: '⭐', label: 'Star!', say: { luna: 'Yay! You earned a star!', lexie: 'Yay! You earned a star!', lavender: 'Yay! You earned a star!' }, react: 'happy' },
+    { id: 'hooray', icon: '🌟', label: 'Hooray!', say: { luna: 'Hooray! A shiny star!', lexie: 'Hooray! A shiny star!', lavender: 'Hooray! A shiny star!' }, react: 'happy' },
+    { id: 'great', icon: '👍', label: 'Great job!', say: { luna: 'Great job!', lexie: 'Great job!', lavender: 'Great job!' }, react: 'happy' },
+    { id: 'whoops', icon: '😹', label: 'Whoops!', say: { luna: 'Hehe! Whoops!', lexie: 'Hehe! Whoops!', lavender: 'Hehe! Whoops!' } },
+    { id: 'oops', icon: '🙃', label: 'Oops!', say: { luna: 'Oops! Down it goes!', lexie: 'Oops! Down it goes!', lavender: 'Oops! Down it goes!' } },
+  ] },
+  { id: 'fun', icon: '🧶', label: 'Fun', items: [
+    { id: 'couch', icon: '🛋️', label: 'Couch', say: { luna: "Scratch, scratch! I'm decorating the couch!", lexie: "Scratch, scratch! I'm decorating the couch!", lavender: "Scratch, scratch! I'm decorating the couch!" } },
+    { id: 'yarn', icon: '🧶', label: 'Yarn', say: { luna: 'Yarn ball! Roll, roll!', lexie: 'Yarn ball! Roll, roll!', lavender: 'Yarn ball! Roll, roll!' } },
+    { id: 'box', icon: '📦', label: 'Box', say: { luna: "Shh! I'm hiding in the box!", lexie: "Shh! I'm hiding in the box!", lavender: "Shh! I'm hiding in the box!" } },
+    { id: 'plant', icon: '🪴', label: 'Plant', say: { luna: 'Boing! Swinging plant!', lexie: 'Boing! Swinging plant!', lavender: 'Got you, plant! Boing!' } },
+    { id: 'peek', icon: '🗄️', label: 'Peek', say: { luna: "What's inside? Let me peek!", lexie: "What's inside? Let me peek!", lavender: "What's inside? Let me peek!" } },
+    { id: 'birds', icon: '🐦', label: 'Birds', say: { luna: 'Look outside! Birds!', lexie: 'Look outside! Birds!', lavender: 'Birds! Let me at them!' } },
+    { id: 'water', icon: '🥣', label: 'Water', say: { luna: 'Slurp, slurp! Yummy water!', lexie: 'Slurp, slurp! Yummy water!', lavender: 'Slurp, slurp! Yummy water!' } },
+    { id: 'grass', icon: '🌿', label: 'Grass', say: { luna: 'Mmm, grass! Grass is a lifestyle!', lexie: 'Mmm, grass! Grass is a lifestyle!', lavender: 'Mmm, grass! Grass is a lifestyle!' } },
+  ] },
+];
+// answers a sister may give to the player's wheel line (existing clips only)
+const WHEEL_ANSWERS = {
+  hi: { luna: ["Let's play!"], lexie: "Hi... I'm Lexie.", lavender: 'Hi, hi!' },
+  letsplay: { luna: "Let's play!", lexie: "Let's play? If you want...", lavender: "Mrrow! Let's play!" },
+  yay: { luna: 'Ta-da! Yay!', lexie: 'Yay...!', lavender: 'Yay! Yay!' },
+  love: { luna: 'Love you!', lexie: 'Purr... I like you.', lavender: 'Love you, love you!' },
+  overhere: { luna: 'Over here!', lexie: 'Over here...', lavender: 'Over here! Over here!' },
+  follow: { luna: "Let's play!", lexie: 'Follow me... please?', lavender: 'Follow me!' },
+};
+// short back-and-forth between two roaming sisters: [opener, answer]
+const CAT_CHATS = [
+  { a: { luna: 'Hi!', lexie: "Hi... I'm Lexie.", lavender: 'Hi, hi!' }, b: { luna: "Let's play!", lexie: "Mew... you're my friend.", lavender: 'Hi, hi!' }, ai: '👋', bi: '😺' },
+  { a: { luna: "Let's play!", lexie: "Let's play? If you want...", lavender: "Mrrow! Let's play!" }, b: { luna: 'Ta-da! Yay!', lexie: 'Yay...!', lavender: 'Yay! Yay!' }, ai: '🎈', bi: '🎉' },
+  { a: { luna: 'Love you!', lexie: 'Purr... I like you.', lavender: 'Love you, love you!' }, b: { luna: 'Love you!', lexie: 'Purr... I like you.', lavender: 'Love you, love you!' }, ai: '❤️', bi: '💕' },
+];
+
+function wheelLine(item, id = activeId) { return item.say ? (item.say[id] || Object.values(item.say)[0]) : null; }
+function pickLine(map, id) { const v = map[id] || Object.values(map)[0]; return Array.isArray(v) ? v[Math.floor(Math.random() * v.length)] : v; }
+
+// say a line from any cat (player or sister), showing caption + voice. force = wheel line.
+function catSay(a, text, icon, label) {
+  if (!text) return;
+  const id = idOf(a);
+  if (!canTalk(id)) { animalSound(id, 'auto'); headBubble(a, icon || '💬'); noteSpoken(id, 'sound', 'chat'); return; }
+  noteSpoken(id, text, a === cat ? 'wheel' : 'chat');
+  if (!save.voice) { headBubble(a, icon || '💬', label); return; }
+  say(text, id);
+  headBubble(a, icon || '💬', label);
+}
+
+// ---------- wheel UI ----------
+let wheelOpen = false, wheelTab = 0;
+const wheelLockUntil = {};
+function buildWheelTabs() {
+  const t = $('wheelTabs'); t.innerHTML = '';
+  CHAT_WHEEL.forEach((tab, i) => {
+    const b = document.createElement('button'); b.className = 'wtab' + (i === wheelTab ? ' sel' : '');
+    b.dataset.tab = tab.id; b.setAttribute('aria-label', tab.label);
+    b.innerHTML = '<span class="tIco">' + tab.icon + '</span><span class="tLbl">' + tab.label + '</span>';
+    b.onclick = e => { e.stopPropagation(); wheelTab = i; buildWheelTabs(); buildWheelBubbles(); sfx.pop && sfx.pop(); };
+    t.appendChild(b);
+  });
+}
+function wheelCenter() {
+  const r = $('chatBtn').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
+}
+function buildWheelBubbles() {
+  const box = $('wheelBubbles'); box.innerHTML = '';
+  const items = CHAT_WHEEL[wheelTab].items.slice(0, 8);
+  const c = wheelCenter();
+  const W = window.innerWidth, H = window.innerHeight, portrait = W < H;
+  const bs = portrait ? 76 : (H < 430 ? 74 : 86);
+  const R = portrait ? Math.min(150, W * 0.36) : Math.min(170, H * 0.42);
+  // arc from pointing up to pointing left
+  const a0 = portrait ? -Math.PI * 0.98 : -Math.PI * 0.92, a1 = portrait ? -Math.PI * 0.30 : -Math.PI * 0.50;
+  items.forEach((it, i) => {
+    let x, y;
+    if (portrait) { // two columns of 4 in the middle of the screen, clear of the buttons
+      const col = i % 2, row = Math.floor(i / 2);
+      x = W / 2 + (col ? 1 : -1) * (bs / 2 + 8);
+      y = Math.max(H * 0.30, 252 + bs / 2) + row * (bs + 12);
+    } else {
+      // landscape: two rows of up to 4, centred above the action buttons
+      const per = Math.ceil(items.length / 2), row = Math.floor(i / per), col = i % per;
+      const gap = bs + 8;
+      x = c.x - (per - 1) * gap / 2 + col * gap - (row ? gap * 0.0 : 0);
+      y = c.y - bs * 0.75 - (1 - row) * gap - 10;
+      if (x > W - bs) x -= 0;
+    }
+    x = THREE.MathUtils.clamp(x, bs / 2 + 4, W - bs / 2 - 4);
+    y = THREE.MathUtils.clamp(y, bs / 2 + 70, H - bs / 2 - 4);
+    const b = document.createElement('button');
+    b.className = 'wbub'; b.dataset.item = it.id; b.setAttribute('aria-label', it.label);
+    b.style.left = x + 'px'; b.style.top = y + 'px'; b.style.animationDelay = (i * 0.02) + 's';
+    if ((wheelLockUntil[it.id] || 0) > performance.now()) b.classList.add('locked');
+    if ((it.type === 'tag' && TAG.on) || (it.type === 'follow' && FOLLOW.line) || (it.type === 'followsis' && FOLLOW.sister)) b.classList.add('active');
+    b.innerHTML = '<span class="bIco">' + it.icon + '</span><span class="bLbl">' + it.label + '</span>';
+    b.onclick = e => { e.stopPropagation(); chooseWheelItem(it); };
+    box.appendChild(b);
+  });
+  // tabs sit above the bubbles
+  const tabs = $('wheelTabs');
+  // sit under the top bar so the pause button stays tappable while the wheel is open
+  tabs.style.right = ''; tabs.style.left = '50%'; tabs.style.transform = 'translateX(-50%)'; tabs.style.top = 'calc(max(8px, env(safe-area-inset-top)) + 56px)';
+}
+function openWheel() {
+  wheelOpen = true; $('wheel').classList.remove('hidden'); $('chatBtn').classList.add('open');
+  buildWheelTabs(); buildWheelBubbles();
+}
+function closeWheel() { wheelOpen = false; $('wheel').classList.add('hidden'); $('chatBtn').classList.remove('open'); }
+$('wheel').addEventListener('pointerdown', e => { if (e.target === $('wheel') || e.target === $('wheelBubbles')) closeWheel(); });
+window.addEventListener('resize', () => { if (wheelOpen) buildWheelBubbles(); });
+
+function chooseWheelItem(it) {
+  const now = performance.now();
+  if ((wheelLockUntil[it.id] || 0) > now) return;
+  wheelLockUntil[it.id] = now + SOCIAL.wheelLock * 1000;
+  closeWheel();
+  sayWheel(it.id);
+}
+function findWheelItem(id) { for (const t of CHAT_WHEEL) for (const it of t.items) if (it.id === id) return it; return null; }
+
+function sayWheel(id) {
+  const it = findWheelItem(id); if (!it || !playing) return null;
+  wakeUp();
+  const type = it.type || 'say';
+  // toggle games off with the same bubble
+  if (type === 'tag' && TAG.on) { stopTag(true); return 'tag-stop'; }
+  if (type === 'followsis' && FOLLOW.sister) { stopFollowSister(); return 'followsis-stop'; }
+  const line = wheelLine(it);
+  if (!canTalk(activeId)) { say('', activeId); headBubble(cat, it.icon, ''); }
+  else if (line) catSay(cat, line, it.icon, it.label); else headBubble(cat, it.icon, it.label);
+  // wheel lines always play; reset everyone's talk timer so nobody talks over the line
+  for (const a of [activeId, ...npcs.map(n => n.id)]) lastSpoke[a] = performance.now();
+  npcTalkT = Math.max(npcTalkT, 3);
+  if (type === 'tag') { startTag(); return type; }
+  if (type === 'follow') { startFollowLine(); return type; }
+  if (type === 'stop') { stopFollowLine(); stopFollowSister(); return type; }
+  if (type === 'race') { interactWith('race'); return type; }
+  if (['groom', 'pounce', 'highpaw', 'boop', 'cuddle'].includes(type)) { interactWith(type); return type; }
+  if (type === 'followsis') { const n = nearestAnySister(6); if (n) followSister(n); return type; }
+  reactToWheel(it);
+  maybeAnswer(it);
+  return type;
+}
+
+function nearestAnySister(maxD = 99) {
+  let best = null, bd = maxD;
+  for (const n of npcs) { if (!n.model) continue; const d = dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z); if (d < bd) { bd = d; best = n; } }
+  return best;
+}
+function faceTo(a, b) { a.yaw = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z); }
+function socialBusy() { return TAG.on || FOLLOW.line || !!RACE.on || npcs.some(n => n.social && n.social.kind === 'interact'); }
+function freeSocial(n) { return n.model && !n.social && n.pos.y < 0.3; }
+
+// simple reactions to wheel lines (no extra talking)
+function reactToWheel(it) {
+  for (const n of npcs) {
+    if (!freeSocial(n) || FOLLOW.sister === n) continue;
+    const d = dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z);
+    if (d > 7) continue;
+    if (it.react === 'look' || it.react === 'happy') { faceTo(n, cat); if (it.react === 'happy') spawnHeart(n.pos.x, n.pos.y + 1.0, n.pos.z, '✨'); }
+    if (it.react === 'hearts') { faceTo(n, cat); for (let i = 0; i < 2; i++) setTimeout(() => spawnHeart(n.pos.x + (Math.random() - .5) * .4, n.pos.y + 1.0, n.pos.z, '💖'), i * 250); }
+    if (it.react === 'come' && d > 1.2) {
+      const shy = n.cfg.traits.personalSpace > 0;
+      if (shy && it.id === 'letsplay' && Math.random() < 0.3) continue;
+      finishTask(n);
+      startTask(n, { kind: 'comeHere', x: cat.pos.x, z: cat.pos.z, h: 0, run: n.id === 'lavender', dur: 1.6, pose: 'cute' });
+    }
+  }
+}
+let answerTimer = null;
+function maybeAnswer(it) {
+  const ans = WHEEL_ANSWERS[it.id]; if (!ans || !save.voice) return;
+  const n = npcs.filter(o => freeSocial(o) && dist2(o.pos.x, o.pos.z, cat.pos.x, cat.pos.z) < 6).sort((a, b) => dist2(a.pos.x, a.pos.z, cat.pos.x, cat.pos.z) - dist2(b.pos.x, b.pos.z, cat.pos.x, cat.pos.z))[0];
+  if (!n || Math.random() > SOCIAL.answerChance) return;
+  clearTimeout(answerTimer);
+  answerTimer = setTimeout(() => {
+    if (!playing || !npcs.includes(n)) return;
+    faceTo(n, cat);
+    catSay(n, pickLine(ans, n.id), '💬');
+  }, 1700);
+}
+
+// ---------- steering for social movement (uses the same collision as the roaming AI) ----------
+function socialSteer(n, tx, tz, dt, sp, arrive = 0.25) {
+  const dx = tx - n.pos.x, dz = tz - n.pos.z, d = Math.hypot(dx, dz);
+  let anim = 'idle';
+  if (d > arrive) {
+    const step = Math.min(sp, d / Math.max(dt, 0.016));
+    const mx = dx / d * step * dt, mz = dz / d * step * dt;
+    const ox = n.pos.x, oz = n.pos.z;
+    if (!npcBlocked(n, n.pos.x + mx, n.pos.z)) n.pos.x += mx;
+    if (!npcBlocked(n, n.pos.x, n.pos.z + mz)) n.pos.z += mz;
+    const moved = Math.hypot(n.pos.x - ox, n.pos.z - oz);
+    n.socStuck = moved < step * dt * 0.3 ? (n.socStuck || 0) + dt : 0;
+    if (n.socStuck > 0.35) {   // slide around the obstacle
+      const sx = -dz / d, sz = dx / d, side = n.socSide || (n.socSide = Math.random() < 0.5 ? 1 : -1);
+      const px = n.pos.x + sx * side * sp * dt, pz = n.pos.z + sz * side * sp * dt;
+      if (!npcBlocked(n, px, pz)) { n.pos.x = px; n.pos.z = pz; } else n.socSide = -side;
+      if (n.socStuck > 3) n.socStuck = 0;
+    }
+    let dyaw = Math.atan2(dx, dz) - n.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    n.yaw += dyaw * Math.min(1, dt * 10);
+    anim = sp > 2.6 ? 'run' : 'walk';
+  }
+  return { d, anim };
+}
+function freePointNear(x, z, r, n) {
+  for (let k = 0; k < 12; k++) {
+    const a = k / 12 * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+    if (!npcBlocked({ pos: new THREE.Vector3(px, 0, pz) }, px, pz)) return { x: px, z: pz };
+  }
+  return { x, z };
+}
+function endSocialNpc(n) {
+  n.social = null; n.socStuck = 0;
+  finishTask(n);
+}
+function finishNpcAnim(n, anim) {
+  if (n.hop) anim = 'jump';
+  if (anim === 'sleep' && !n.actions.sleep) anim = 'idle';
+  if (!n.actions[anim]) anim = 'idle';
+  playAnimOn(n, anim, 0.2);
+  if (n.actions.walk) n.actions.walk.timeScale = 1.4;
+  n.root.position.copy(n.pos);
+  n.root.rotation.y = n.yaw;
+}
+
+// ---------- TAG ----------
+const TAG = { on: false, it: null, t: 0, grace: 0, score: 0, tags: {}, marker: null, hudT: 0 };
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 10, 64, 64, 62); grd.addColorStop(0, '#fff6a8'); grd.addColorStop(1, '#ffcf3300');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  g.font = '70px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🐾', 64, 70);
+  TAG.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false }));
+  TAG.marker.scale.setScalar(1.15); TAG.marker.renderOrder = 999; TAG.marker.visible = false; scene.add(TAG.marker);
+}
+function tagPlayers() { return [cat, ...npcs.filter(n => n.model)]; }
+function startTag() {
+  if (!npcs.some(n => n.model)) return;
+  FOLLOW.line = false; stopFollowSister(true); if (RACE.on) endRace(true);
+  for (const n of npcs) { n.social = null; finishTask(n); }
+  TAG.on = true; TAG.t = 0; TAG.grace = 1.0; TAG.score = 0; TAG.tags = {};
+  TAG.it = cat;   // the player starts "it"
+  $('tagHud').classList.remove('hidden');
+  $('tagDone').classList.remove('hidden');
+  updateTagHud();
+}
+function stopTag(byWheel = false) {
+  if (!TAG.on) return;
+  TAG.on = false; TAG.marker.visible = false;
+  $('tagDone').classList.add('hidden');
+  for (const n of npcs) if (n.social && n.social.kind === 'tag') endSocialNpc(n);
+  showTagScore();
+  TAG.it = null;
+}
+function passIt(from, to) {
+  TAG.it = to; TAG.grace = SOCIAL.tagGrace;
+  const key = idOf(from);
+  TAG.tags[key] = (TAG.tags[key] || 0) + 1;
+  if (from === cat) TAG.score++;
+  spawnHeart((from.pos.x + to.pos.x) / 2, 1.1, (from.pos.z + to.pos.z) / 2, '🐾');
+  sfx.pop && sfx.pop();
+  headBubble(to, '🐾', "It's me!");
+  updateTagHud();
+}
+function updateTagHud() {
+  if (!TAG.on) return;
+  const it = TAG.it;
+  $('tagIt').innerHTML = it ? '<img alt="" src="' + picOf(it) + '">' : '';
+  $('tagTime').textContent = '';
+  $('tagScore').textContent = '⭐ ' + TAG.score;
+}
+let tagScoreTimer = null;
+function showTagScore() {
+  const hud = $('tagHud');
+  const all = tagPlayers();
+  hud.innerHTML = '<span>🏁</span>' + all.map(a => '<span><img alt="" src="' + picOf(a) + '">🐾' + (TAG.tags[idOf(a)] || 0) + '</span>').join('') + '<span>⭐ ' + TAG.score + '</span>';
+  hud.classList.remove('hidden');
+  if (TAG.score > 0) { for (let i = 0; i < Math.min(6, TAG.score); i++) setTimeout(() => spawnHeart(cat.pos.x + (Math.random() - .5), 1 + Math.random(), cat.pos.z + (Math.random() - .5), '⭐'), i * 120); sfx.fanfare && sfx.fanfare(); }
+  clearTimeout(tagScoreTimer);
+  tagScoreTimer = setTimeout(() => { hud.classList.add('hidden'); hud.style.pointerEvents = ''; hud.innerHTML = '<span class="thIco">🐾</span><span id="tagIt"></span><span class="thTime" id="tagTime"></span><span id="tagScore">⭐ 0</span>'; }, 5000);
+}
+function tagSpeed(n, chase) {
+  const base = n.id === 'lavender' ? 2.15 : n.id === 'lexie' ? 1.6 : 1.9;
+  return base * (chase ? 1.0 : 0.92);
+}
+function updateTag(dt) {
+  if (!TAG.on) return;
+  { const now = performance.now(); TAG.grace -= Math.min(0.25, (now - (TAG.lastReal || now)) / 1000); TAG.lastReal = now; }   // real seconds; no timer: tag goes on until the player taps Done or the wheel's Tag bubble
+  TAG.hudT -= dt; if (TAG.hudT <= 0) { TAG.hudT = 0.25; updateTagHud(); }
+  const it = TAG.it;
+  if (it) {
+    TAG.marker.visible = true;
+    TAG.marker.position.set(it.pos.x, it.pos.y + 1.75 + Math.sin(performance.now() / 200) * 0.08, it.pos.z);
+  }
+  if (TAG.grace > 0 || !it) return;
+  for (const a of tagPlayers()) {
+    if (a === it) continue;
+    if (a === cat && !cat.grounded) continue;
+    if (Math.abs(a.pos.y - it.pos.y) > 0.6) continue;
+    if (dist2(a.pos.x, a.pos.z, it.pos.x, it.pos.z) < SOCIAL.tagTouch) {
+      // whoever is "it" touches someone (or is touched): "it" passes to the other cat
+      passIt(it, a); return;
+    }
+  }
+}
+function updateTagNpc(n, dt) {
+  const s = n.social;
+  let anim = 'idle';
+  if (n.hop) { return false; }
+  const it = TAG.it;
+  if (it === n) {
+    let tgt = null, bd = 1e9;
+    for (const a of tagPlayers()) { if (a === n) continue; const d = dist2(a.pos.x, a.pos.z, n.pos.x, n.pos.z); if (d < bd) { bd = d; tgt = a; } }
+    // a sister who is "it" mostly goes after the player, but sometimes chases the other sister
+    if (!s.chase || !tagPlayers().includes(s.chase) || s.chase === n || (s.chaseT = (s.chaseT || 0) - dt) <= 0) {
+      s.chaseT = 4 + Math.random() * 3;
+      const others = tagPlayers().filter(a => a !== n);
+      s.chase = (Math.random() < 0.7 || others.length < 2) ? (others.includes(cat) ? cat : others[0]) : others.find(a => a !== cat) || cat;
+    }
+    tgt = s.chase || tgt;
+    // short rest every few seconds so young kids can get away
+    s.runT = (s.runT || 0) + dt;
+    if (s.runT > 5) { if (s.runT < 6) { finishNpcAnim(n, 'idle'); return true; } s.runT = 0; }
+    if (tgt) anim = socialSteer(n, tgt.pos.x, tgt.pos.z, dt, tagSpeed(n, true), 0.3).anim;
+  } else if (it) {
+    const d = dist2(n.pos.x, n.pos.z, it.pos.x, it.pos.z);
+    const fleeD = n.id === 'lexie' ? 3.6 : 3.0;
+    if (d < fleeD) {
+      s.retarget = (s.retarget || 0) - dt;
+      if (!s.goal || s.retarget <= 0 || dist2(n.pos.x, n.pos.z, s.goal.x, s.goal.z) < 0.5) {
+        const away = Math.atan2(n.pos.x - it.pos.x, n.pos.z - it.pos.z) + (Math.random() - 0.5) * 1.2;
+        let gx = n.pos.x + Math.sin(away) * 3.2, gz = n.pos.z + Math.cos(away) * 3.2;
+        const inside = npcInside(n);
+        gx = THREE.MathUtils.clamp(gx, inside ? -HX + 0.8 : -YX + 1, inside ? HX - 0.8 : YX - 1);
+        gz = THREE.MathUtils.clamp(gz, inside ? ZB + 0.8 : ZF + 1, inside ? ZF - 0.8 : YF - 1);
+        if (npcBlocked(n, gx, gz)) { const p = freeFloorPoint(inside); gx = p.x; gz = p.z; }
+        s.goal = { x: gx, z: gz }; s.retarget = 1.2;
+        s.poseT = n.id === 'luna' && Math.random() < 0.25 ? 0.7 : 0;   // Luna stops now and then to pose
+      }
+      if (s.poseT > 0) { s.poseT -= dt; anim = 'cute'; faceTo(n, it); }
+      else anim = socialSteer(n, s.goal.x, s.goal.z, dt, tagSpeed(n, false) * (n.id === 'lexie' ? 0.9 : 1), 0.3).anim;
+    } else {
+      anim = 'idle'; faceTurn(n, it, dt);
+    }
+  }
+  finishNpcAnim(n, anim);
+  return true;
+}
+function faceTurn(a, b, dt) {
+  const t = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+  let d = t - a.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  a.yaw += d * Math.min(1, dt * 6);
+}
+
+// ---------- FOLLOW ME (sisters follow the player in a line) ----------
+const FOLLOW = { line: false, t: 0, trail: [], sister: null, sisterTrail: [] };
+function startFollowLine() {
+  if (TAG.on) stopTag();
+  if (RACE.on) endRace(true);
+  stopFollowSister(true);
+  FOLLOW.line = true; FOLLOW.t = SOCIAL.followLength; FOLLOW.trail = [{ x: cat.pos.x, z: cat.pos.z }];
+  const list = npcs.filter(n => n.model && n.pos.y < 0.3).sort((a, b) => dist2(a.pos.x, a.pos.z, cat.pos.x, cat.pos.z) - dist2(b.pos.x, b.pos.z, cat.pos.x, cat.pos.z));
+  list.forEach((n, i) => { finishTask(n); n.social = { kind: 'followLine', idx: i }; });
+  updateFollowHud();
+}
+function stopFollowLine() {
+  if (!FOLLOW.line) return;
+  FOLLOW.line = false;
+  for (const n of npcs) if (n.social && n.social.kind === 'followLine') { endSocialNpc(n); spawnHeart(n.pos.x, n.pos.y + 1, n.pos.z, '✋'); }
+  updateFollowHud();
+}
+function recordTrail(trail, x, z) {
+  const last = trail[trail.length - 1];
+  if (!last || Math.hypot(x - last.x, z - last.z) > 0.12) { trail.push({ x, z }); if (trail.length > 400) trail.shift(); }
+}
+// point on the trail that is "dist" metres behind the head
+function trailPoint(trail, dist) {
+  let acc = 0;
+  for (let i = trail.length - 1; i > 0; i--) {
+    const a = trail[i], b = trail[i - 1];
+    const seg = Math.hypot(a.x - b.x, a.z - b.z);
+    if (acc + seg >= dist) { const k = (dist - acc) / (seg || 1); return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }; }
+    acc += seg;
+  }
+  return trail[0] || { x: cat.pos.x, z: cat.pos.z };
+}
+function updateFollowLine(dt) {
+  if (!FOLLOW.line) return;
+  FOLLOW.t -= dt;
+  if (FOLLOW.t <= 0) { stopFollowLine(); return; }
+  if (cat.pos.y < 0.3) recordTrail(FOLLOW.trail, cat.pos.x, cat.pos.z);
+}
+function updateFollowLineNpc(n, dt) {
+  const s = n.social;
+  if (n.hop) return false;
+  if (n.pos.y > 0.3) { finishNpcAnim(n, 'idle'); return true; }
+  const p = trailPoint(FOLLOW.trail, SOCIAL.followGap * (s.idx + 1));
+  const d0 = dist2(n.pos.x, n.pos.z, p.x, p.z);
+  const sp = (d0 > 3 ? 3.8 : d0 > 1.4 ? 2.6 : 1.8) * (n.id === 'lexie' ? 0.95 : n.id === 'lavender' ? 1.1 : 1);
+  const r = socialSteer(n, p.x, p.z, dt, sp, 0.3);
+  if (r.d <= 0.3) faceTurn(n, cat, dt);
+  finishNpcAnim(n, r.anim);
+  return true;
+}
+
+// ---------- FOLLOW A SISTER (player auto-follows a roaming sister) ----------
+function followSister(n) {
+  if (!n) return;
+  if (TAG.on) stopTag(); stopFollowLine();
+  FOLLOW.sister = n; FOLLOW.sisterTrail = [{ x: n.pos.x, z: n.pos.z }];
+  clearTarget();
+  headBubble(cat, '🐾', 'Follow');
+  updateFollowHud();
+}
+function stopFollowSister(quiet = false) {
+  if (!FOLLOW.sister) return;
+  FOLLOW.sister = null; moveTarget.on = false;
+  if (!quiet) headBubble(cat, '✋');
+  updateFollowHud();
+}
+function updateFollowSister(dt) {
+  const n = FOLLOW.sister; if (!n) return;
+  if (!npcs.includes(n)) { stopFollowSister(true); return; }
+  const k = keyAxis();
+  if (Math.hypot(input.x + k.x, input.y + k.y) > 0.12) { stopFollowSister(); return; }
+  if (n.pos.y < 0.3) recordTrail(FOLLOW.sisterTrail, n.pos.x, n.pos.z);
+  const p = trailPoint(FOLLOW.sisterTrail, 1.2);
+  const d = dist2(cat.pos.x, cat.pos.z, p.x, p.z);
+  if (d > 0.35 && cat.grounded) { moveTarget.on = true; moveTarget.x = p.x; moveTarget.z = p.z; followAuto = true; }
+  else if (followAuto) { moveTarget.on = false; followAuto = false; }
+}
+let followAuto = false;
+function updateFollowHud() {
+  const hud = $('followHud');
+  const pics = [];
+  if (FOLLOW.line) for (const n of npcs) if (n.social && n.social.kind === 'followLine') pics.push(n.cfg.pic);
+  if (FOLLOW.sister) pics.push(FOLLOW.sister.cfg.pic);
+  hud.classList.toggle('hidden', !pics.length || TAG.on);
+  $('followPics').innerHTML = pics.map(p => '<img alt="" src="' + p + '">').join('');
+  $('followBtn').classList.toggle('on', !!FOLLOW.sister);
+}
+let followBtnNpc = null;
+function updateFollowBtn() {
+  const fb = $('followBtn');
+  if (FOLLOW.sister) { followBtnNpc = FOLLOW.sister; }
+  else followBtnNpc = TAG.on || RACE.on ? null : nearestAnySister(2.6);
+  const show = !!followBtnNpc && playing && !wheelOpen;
+  fb.classList.toggle('hidden', !show);
+  if (show && fb.dataset.pic !== followBtnNpc.cfg.pic) { fb.dataset.pic = followBtnNpc.cfg.pic; fb.querySelector('.fbPic').innerHTML = '<img alt="" src="' + followBtnNpc.cfg.pic + '">'; }
+}
+$('followBtn').addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (FOLLOW.sister) stopFollowSister(); else if (followBtnNpc) followSister(followBtnNpc);
+});
+canvas.addEventListener('pointerup', e => {
+  if (!playing || wheelOpen) return;
+  const ndc = new THREE.Vector2(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  tapRay.setFromCamera(ndc, camera);
+  for (const n of npcs) {
+    if (!n.model) continue;
+    const hits = tapRay.intersectObject(n.model, true);
+    if (hits.length) { if (FOLLOW.sister === n) stopFollowSister(); else followSister(n); return; }
+  }
+});
+
+// ---------- cat-to-cat chat between roaming sisters ----------
+let catChatT = 18, catChatStep = null;
+function updateCatChat(dt) {
+  if (catChatStep) {
+    catChatStep.t -= dt;
+    if (catChatStep.t <= 0) {
+      const { b, line, icon } = catChatStep; catChatStep = null;
+      if (npcs.includes(b) && save.voice && spokeAgo(b.id) >= 3) catSay(b, line, icon);
+    }
+    return;
+  }
+  catChatT -= dt;
+  if (catChatT > 0) return;
+  catChatT = 4;
+  if (!save.voice || socialBusy() || captionT > 0 || Math.random() > SOCIAL.chatChance * 0.25) return;
+  const talkers = npcs.filter(n => n.model && n.pos.y < 0.2 && !(n.task && n.task.pose === 'sleep'));
+  for (const a of talkers) for (const b of talkers) {
+    if (a === b || dist2(a.pos.x, a.pos.z, b.pos.x, b.pos.z) > 2.2) continue;
+    const cd = TALK.cooldown / TALK.npcFactor;
+    if (spokeAgo(a.id) < cd || spokeAgo(b.id) < cd) continue;
+    if (dist2(a.pos.x, a.pos.z, cat.pos.x, cat.pos.z) > 7) continue;
+    const c = CAT_CHATS[Math.floor(Math.random() * CAT_CHATS.length)];
+    for (const [me, other] of [[a, b], [b, a]]) { finishTask(me); me.task = { kind: 'chat', x: me.pos.x, z: me.pos.z, h: me.pos.y, here: true, dur: 3.2, pose: 'cute' }; me.phase = 'do'; me.t = 3.2; me.didSay = true; faceTo(me, other); }
+    npcTalkT = 6;
+    catSay(a, pickLine(c.a, a.id), c.ai);
+    catChatStep = { b, line: pickLine(c.b, b.id), icon: c.bi, t: 1.9 };
+    catChatT = SOCIAL.chatEvery * (0.8 + Math.random() * 0.6);
+    return;
+  }
+}
+
+// ---------- interactive cat-to-cat play: groom, pounce, high-paw, nose boop, cuddle nap, race ----------
+const INTERACT_ICON = { groom: '👅', pounce: '🐆', highpaw: '🙌', boop: '👃', cuddle: '😻', race: '🏁' };
+const INTERACT = { cur: null };
+function clearInteractions() {
+  INTERACT.cur = null;
+  for (const n of npcs) if (n.social && n.social.kind === 'interact') endSocialNpc(n);
+  playerPose = null;
+}
+let playerPose = null;   // { pose, t, wig }
+function interactWith(kind, target = null) {
+  if (TAG.on) stopTag();
+  if (RACE.on && kind !== 'race') endRace(true);
+  const n = target || nearestAnySister(kind === 'race' ? 8 : 5.5);
+  if (!n) { headBubble(cat, '❓', 'No sister near'); return false; }
+  if (kind === 'race') return startRace(n);
+  stopFollowLine(); stopFollowSister(true); clearInteractions();
+  finishTask(n);
+  const spot = freePointNear(n.pos.x, n.pos.z, 0.75, n);
+  // player walks over: use the auto-move target
+  moveTarget.on = true; moveTarget.x = spot.x; moveTarget.z = spot.z;
+  n.social = { kind: 'interact', what: kind, phase: 'wait', t: 0, spot };
+  INTERACT.cur = { kind, n, t: 0, started: false };
+  return true;
+}
+function personalityPose(n, kind) {
+  if (kind === 'cuddle') return 'sleep';
+  if (n.id === 'lexie' && kind === 'pounce') return 'idle1';
+  return 'cute';
+}
+function updateInteract(dt) {
+  const c = INTERACT.cur; if (!c) return;
+  const n = c.n;
+  if (!npcs.includes(n)) { clearInteractions(); return; }
+  c.t += dt;
+  const d = dist2(cat.pos.x, cat.pos.z, n.pos.x, n.pos.z);
+  if (!c.started) {
+    if (d < 1.15 || c.t > 5) {
+      c.started = true; c.t = 0; moveTarget.on = false;
+      faceTo(cat, n); faceTo(n, cat);
+      n.social.phase = 'do';
+      const dur = c.kind === 'cuddle' ? 9 : 3.6;
+      n.social.t = dur; c.dur = dur;
+      headBubble(cat, INTERACT_ICON[c.kind], '', 2);
+      setTimeout(() => { if (INTERACT.cur === c) headBubble(n, c.kind === 'cuddle' ? '💤' : c.kind === 'groom' ? '💗' : '💞', '', 2); }, 600);
+      if (c.kind === 'pounce') { playerPose = { pose: 'pounce', t: 0.6 }; sfx.boing && sfx.boing(0.6); }
+      if (c.kind === 'cuddle') { playerPose = { pose: 'sleep', t: dur }; }
+      if (c.kind === 'boop' || c.kind === 'highpaw') sfx.meow(activeId, 0.5);
+    } else if (!moveTarget.on && c.t > 1.0) { moveTarget.on = true; const s = freePointNear(n.pos.x, n.pos.z, 0.75, n); moveTarget.x = s.x; moveTarget.z = s.z; }
+    return;
+  }
+  // during: hearts / sparkles
+  c.fx = (c.fx || 0) - dt;
+  if (c.fx <= 0) {
+    c.fx = 0.45;
+    const emo = c.kind === 'cuddle' ? '💤' : c.kind === 'groom' ? '💗' : c.kind === 'pounce' ? '✨' : '💖';
+    const a = Math.random() < 0.5 ? cat : n;
+    spawnHeart(a.pos.x + (Math.random() - .5) * .3, a.pos.y + 0.9, a.pos.z, emo);
+  }
+  if (c.kind !== 'cuddle') { faceTurn(cat, n, dt); }
+  if (c.t >= c.dur) {
+    if (c.kind === 'cuddle') { playerPose = null; spawnHeart(cat.pos.x, 1, cat.pos.z, '😺'); }
+    clearInteractions();
+  }
+}
+function updateInteractNpc(n, dt) {
+  const s = n.social;
+  if (n.hop) return false;
+  let anim = 'idle';
+  if (s.phase === 'wait') {
+    faceTurn(n, cat, dt);
+    s.t += dt;
+    if (s.t > 7) { endSocialNpc(n); if (INTERACT.cur && INTERACT.cur.n === n) INTERACT.cur = null; return true; }
+  } else {
+    s.t -= dt;
+    faceTurn(n, cat, dt);
+    anim = personalityPose(n, s.what);
+    if (s.what === 'pounce' && n.id !== 'lexie') { n.model.position.y = Math.abs(Math.sin(s.t * 6)) * 0.08; }
+    if (s.what === 'groom') n.model.rotation.z = Math.sin(performance.now() / 160) * 0.08;
+    if (s.t <= 0) { n.model.rotation.z = 0; n.model.position.y = 0; endSocialNpc(n); return true; }
+  }
+  finishNpcAnim(n, anim);
+  return true;
+}
+// player pose overlay (sleep / pounce) for cuddle & pounce
+function applyPlayerPose(dt) {
+  if (!playerPose || !cat.model) return;
+  playerPose.t -= dt;
+  if (playerPose.pose === 'sleep') {
+    playAnim('sleep', 0.3);
+    cat.model.rotation.z = Math.sin(performance.now() / 700) * 0.03;
+  } else if (playerPose.pose === 'pounce') {
+    playAnim('jump', 0.1);
+    cat.model.position.y = Math.sin(Math.min(1, 1 - playerPose.t / 0.6) * Math.PI) * 0.25;
+  }
+  if (playerPose.t <= 0) { playerPose = null; cat.model.rotation.z = 0; cat.model.position.y = 0; }
+}
+
+// ---------- race to a marked spot ----------
+const RACE = { on: false, n: null, goal: null, marker: null, phase: '', t: 0, winner: null };
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d'); g.font = '100px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏁', 64, 70);
+  RACE.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false }));
+  RACE.marker.scale.setScalar(1.1); RACE.marker.visible = false; scene.add(RACE.marker);
+}
+function startRace(n) {
+  stopFollowLine(); stopFollowSister(true); clearInteractions();
+  const inside = cat.pos.z < ZF + 0.3;
+  let goal = null;
+  for (let i = 0; i < 20 && !goal; i++) { const p = freeFloorPoint(inside); const d = dist2(p.x, p.z, cat.pos.x, cat.pos.z); if (d > 3.5 && d < 9) goal = p; }
+  if (!goal) goal = freeFloorPoint(inside);
+  RACE.on = true; RACE.n = n; RACE.goal = goal; RACE.phase = 'count'; RACE.t = 3.2; RACE.winner = null;
+  RACE.marker.visible = true; RACE.marker.position.set(goal.x, 1.0, goal.z);
+  finishTask(n); n.social = { kind: 'race' };
+  moveTarget.on = false;
+  showRaceCount('3️⃣');
+  return true;
+}
+function showRaceCount(txt) { const el = $('raceCount'); el.textContent = txt; el.classList.remove('hidden'); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+function endRace(quiet = false) {
+  if (!RACE.on) return;
+  RACE.on = false; RACE.marker.visible = false; moveTarget.on = false;
+  $('raceCount').classList.add('hidden');
+  for (const n of npcs) if (n.social && n.social.kind === 'race') endSocialNpc(n);
+}
+function updateRace(dt) {
+  if (!RACE.on) return;
+  const n = RACE.n;
+  if (!npcs.includes(n)) { endRace(true); return; }
+  RACE.t -= dt;
+  RACE.marker.position.y = 1.0 + Math.sin(performance.now() / 250) * 0.1;
+  if (RACE.phase === 'count') {
+    faceTurn(cat, { pos: new THREE.Vector3(RACE.goal.x, 0, RACE.goal.z) }, dt);
+    if (RACE.t < 2.2 && RACE.shown !== 2) { RACE.shown = 2; showRaceCount('2️⃣'); }
+    if (RACE.t < 1.2 && RACE.shown !== 1) { RACE.shown = 1; showRaceCount('1️⃣'); }
+    if (RACE.t <= 0.2) { RACE.phase = 'go'; RACE.shown = 0; RACE.t = 25; showRaceCount('🏁'); setTimeout(() => { if (RACE.phase === 'go') $('raceCount').classList.add('hidden'); }, 900); moveTarget.on = true; moveTarget.x = RACE.goal.x; moveTarget.z = RACE.goal.z; }
+    return;
+  }
+  if (RACE.phase === 'go') {
+    const dp = dist2(cat.pos.x, cat.pos.z, RACE.goal.x, RACE.goal.z), dn = dist2(n.pos.x, n.pos.z, RACE.goal.x, RACE.goal.z);
+    if (dp < 0.8 || dn < 0.7 || RACE.t <= 0) {
+      RACE.winner = dp <= dn ? cat : n;
+      RACE.phase = 'done'; RACE.t = 3;
+      moveTarget.on = false;
+      headBubble(RACE.winner, '⭐', 'Winner!', 3);
+      spawnHeart(RACE.winner.pos.x, RACE.winner.pos.y + 1.3, RACE.winner.pos.z, '⭐');
+      showRaceCount(RACE.winner === cat ? '⭐🏆' : '⭐');
+      setTimeout(() => $('raceCount').classList.add('hidden'), 1800);
+      sfx.fanfare && sfx.fanfare();
+    }
+    return;
+  }
+  if (RACE.phase === 'done' && RACE.t <= 0) endRace();
+}
+function updateRaceNpc(n, dt) {
+  if (n.hop) return false;
+  let anim = 'idle';
+  if (RACE.phase === 'go' || (RACE.phase === 'done' && RACE.winner !== n)) {
+    // personality: Lavender zooms, Lexie is slower and careful, Luna runs with drama
+    const sp = (n.id === 'lavender' ? 4.0 : n.id === 'lexie' ? 2.4 : 3.2);
+    if (RACE.phase === 'go') anim = socialSteer(n, RACE.goal.x, RACE.goal.z, dt, sp, 0.5).anim;
+  } else if (RACE.phase === 'done') anim = 'cute';
+  finishNpcAnim(n, anim);
+  return true;
+}
+
+// ---------- social dispatcher ----------
+function updateSocialNpc(n, dt) {
+  const k = n.social && n.social.kind;
+  if (k === 'tag') { if (!TAG.on) { n.social = null; return false; } n.social.kind = 'tag'; return updateTagNpc(n, dt); }
+  if (k === 'followLine') { if (!FOLLOW.line) { n.social = null; return false; } return updateFollowLineNpc(n, dt); }
+  if (k === 'interact') return updateInteractNpc(n, dt);
+  if (k === 'race') { if (!RACE.on) { n.social = null; return false; } return updateRaceNpc(n, dt); }
+  n.social = null;
+  return false;
+}
+function updateSocial(dt) {
+  if (TAG.on) for (const n of npcs) if (!n.social && n.model) n.social = { kind: 'tag' };
+  updateTag(dt);
+  updateFollowLine(dt);
+  updateFollowSister(dt);
+  updateInteract(dt);
+  updateRace(dt);
+  updateCatChat(dt);
+  updateHeadBubbles(dt);
+  updateFollowBtn();
+  applyPlayerPose(dt);
+  if (wheelOpen && !playing) closeWheel();
+}
+
+// ===========================================================================
+// MENUS: startup splash -> loading -> title -> cat picker -> game; pause, settings, parents
+// ===========================================================================
+const TIPS = [
+  { ico: '🕹️', text: 'Move your cat with the paw joystick, or tap anywhere to walk.' },
+  { ico: '⬆️', text: 'Tap the jump button to hop onto the couch or the cat tree.' },
+  { ico: '💬', text: 'Tap the chat bubble to say hi to your sisters.' },
+  { ico: '⭐', text: 'Find toys and treats to earn shiny stars.' },
+  { ico: '🚪', text: 'Meow at the door to go outside and play in the yard.' },
+  { ico: '😴', text: 'Feeling sleepy? Curl up for a cozy nap.' },
+];
+const UI_VOICE = {
+  'Play': 'play.mp3', 'Back': 'back.mp3', 'Pause': 'pause.mp3', 'Resume': 'resume.mp3', 'Map, coming soon': 'map-coming-soon.mp3',
+  'Settings': 'settings.mp3', 'Parents': 'parents.mp3', 'Closet': 'closet.mp3', 'Credits': 'credits.mp3',
+  'Sound effects on': 'sound-effects-on.mp3', 'Sound effects off': 'sound-effects-off.mp3', 'Narrator on': 'narrator-on.mp3', 'Narrator off': 'narrator-off.mp3',
+  'Cat talk on': 'cat-talk-on.mp3', 'Cat talk off': 'cat-talk-off.mp3', 'Hold the button': 'hold-the-button.mp3', 'Reset progress': 'reset-progress.mp3',
+  'Are you sure?': 'are-you-sure.mp3', 'Yes': 'yes.mp3', 'No': 'no.mp3', 'Done': 'done.mp3', 'Tag!': 'tag.mp3', 'Stop': 'stop.mp3', 'Follow': 'follow.mp3',
+  'Chat': 'chat.mp3', 'Hi!': 'hi.mp3', 'Follow me!': 'follow-me.mp3', "Let's play!": 'let-s-play.mp3', 'Feed me!': 'feed-me.mp3', 'Yay!': 'yay.mp3',
+  'Nap time': 'nap-time.mp3', 'Over here!': 'over-here.mp3', 'Love you': 'love-you.mp3',
+};
+let narrAudio = null;
+function narrate(name) {
+  if (!save.narrator) return;
+  try { if (narrAudio) narrAudio.pause(); } catch (e) {}
+  const f = UI_VOICE[name];
+  if (f) { try { narrAudio = new Audio('voice/ui/' + f); narrAudio.play().catch(() => narrateTTS(name)); return; } catch (e) {} }
+  narrateTTS(name);
+}
+function narrateTTS(text, tip = false) {
+  if (!('speechSynthesis' in window)) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 0.95; u.pitch = 0.9; speechSynthesis.speak(u); } catch (e) {}
+}
+function narrateTip(tip) {
+  if (!save.narrator) return;
+  try { if (narrAudio) narrAudio.pause(); } catch (e) {}
+  try { narrAudio = new Audio('voice/narrator/' + tip.file); narrAudio.play().catch(() => narrateTTS(tip.text)); } catch (e) { narrateTTS(tip.text); }
+}
+TIPS.forEach(t => { t.file = t.text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48).replace(/-$/, '') + '.mp3'; });
+
+// read button names aloud when the narrator is on
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest && e.target.closest('[data-narrate]');
+  if (b && !b.disabled) narrate(b.dataset.narrate);
+}, true);
+function setNarr(id, name) { const el = $(id); if (el) el.dataset.narrate = name; }
+[['btnTitlePlay', 'Play'], ['btnPlay', 'Play'], ['btnPickBack', 'Back'], ['btnPause', 'Pause'], ['pmResume', 'Resume'], ['pmSettings', 'Settings'], ['pmParents', 'Parents'],
+ ['btnCloset', 'Closet'], ['btnStartCloset', 'Closet'], ['btnCredits', 'Credits'], ['pCredits', 'Credits'], ['chatBtn', 'Chat'], ['followBtn', 'Follow'],
+ ['pReset', 'Reset progress'], ['pResetYes', 'Yes'], ['pResetNo', 'No'], ['gateHold', 'Hold the button'], ['setDone', 'Done'], ['pDone', 'Done']].forEach(([id, n]) => setNarr(id, n));
+
+// ---------- flow ----------
+let bootDone = false, splashDone = false;
+const splashT0 = performance.now();
+function endSplash() {
+  if (splashDone) return;
+  splashDone = true;
+  $('splash').classList.add('out');
+  setTimeout(() => $('splash').classList.add('hidden'), 650);
+  if (bootDone) showTitle(); else { $('loading').classList.remove('hidden'); startTips(); }
+}
+$('splash').addEventListener('pointerdown', () => { ac(); endSplash(); });
+// studio sting, same as After the Quiet (synthesized, no file)
+function studioSting() {
+  if (!save.sound) return;
+  const a = ac(); if (!a) return;
+  const tone = (f, dur, type, vol, delay) => { const t0 = a.currentTime + delay; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.05); };
+  try { tone(55, 4, 'sawtooth', 0.06, 0.05); [110, 164.8, 220, 329.6].forEach((f, i) => tone(f, 3.5, 'triangle', 0.04, 0.2 + i * 0.12)); } catch (e) {}
+}
+let stingPlayed = false;
+const trySting = () => { if (stingPlayed || splashDone) return; stingPlayed = true; studioSting(); };
+$('splash').addEventListener('pointerdown', trySting);
+trySting();
+setTimeout(endSplash, 4200);
+function showTitle() {
+  stopTips();
+  $('loading').classList.add('hidden');
+  $('title').classList.remove('hidden');
+}
+$('btnTitlePlay').onclick = () => { ac(); $('title').classList.add('hidden'); $('start').classList.remove('hidden'); };
+$('btnPickBack').onclick = () => { $('start').classList.add('hidden'); $('title').classList.remove('hidden'); };
+
+// loading: real progress (GLBs counted in load()), last bit = first voice clips of the picked cat
+let tipIdx = Math.floor(Math.random() * TIPS.length), tipTimer = null;
+function showTip() {
+  const tip = TIPS[tipIdx % TIPS.length]; tipIdx++;
+  const el = $('tip'); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  $('tipIco').textContent = tip.ico; $('tipText').textContent = tip.text;
+  narrateTip(tip);
+}
+function startTips() { if (tipTimer) return; showTip(); tipTimer = setInterval(showTip, 6500); }
+function stopTips() { clearInterval(tipTimer); tipTimer = null; try { if (narrAudio && !$('loading').classList.contains('hidden')) narrAudio.pause(); } catch (e) {} }
+async function preloadFirstClips() {
+  const v = AC_().voice || {};
+  const files = Object.values(v.clips || {}).slice(0, 6);
+  await Promise.all(files.map(f => fetch((v.clipBase || '') + f).catch(() => null)));
+}
+function setLoadPct(pct) {
+  const b = document.querySelector('#loadbar div'); if (b) b.style.width = pct + '%';
+  const pw = document.querySelector('#loading .loadPaw'); if (pw) pw.style.left = pct + '%';
+  const pc = $('loadPct'); if (pc) pc.textContent = pct + '%';
+}
+async function finishLoading() {
+  loadFrozen = true;
+  setLoadPct(94);
+  await Promise.race([preloadFirstClips(), new Promise(r => setTimeout(r, 4000))]);
+  setLoadPct(100);
+  bootDone = true;
+  if (splashDone) setTimeout(showTitle, 350);
+}
+{
+  const wait = setInterval(() => { if (window.__ready) { clearInterval(wait); finishLoading(); } if (window.__error) clearInterval(wait); }, 150);
+}
+
+// ---------- pause ----------
+let pausedFromGame = false;
+function openPause() {
+  if (!started) return;
+  playing = false; closeWheel();
+  $('pauseMenu').classList.remove('hidden');
+}
+function closePause() {
+  $('pauseMenu').classList.add('hidden');
+  if (started && !onBreak) playing = true;
+}
+$('btnPause').onclick = openPause;
+$('pmResume').onclick = closePause;
+$('pmSettings').onclick = () => { $('pauseMenu').classList.add('hidden'); openSettings(); };
+let settingsReturn = 'pause';
+function openSettings() { refreshSettings(); $('settings').classList.remove('hidden'); }
+$('setDone').onclick = () => { $('settings').classList.add('hidden'); $('pauseMenu').classList.remove('hidden'); };
+function refreshSettings() {
+  $('setSfx').classList.toggle('off', !save.sound);
+  $('setSfx').querySelector('.pbIco').textContent = save.sound ? '🔊' : '🔇';
+  $('setNarr').classList.toggle('off', !save.narrator);
+  $('setTalk').classList.toggle('off', !save.voice);
+  $('setSfx').dataset.narrate = save.sound ? 'Sound effects on' : 'Sound effects off';
+  $('setNarr').dataset.narrate = save.narrator ? 'Narrator on' : 'Narrator off';
+  $('setTalk').dataset.narrate = save.voice ? 'Cat talk on' : 'Cat talk off';
+  updateMuteBtn();
+}
+$('setSfx').onclick = () => { save.sound = !save.sound; persist(); refreshSettings(); };
+$('setNarr').onclick = () => { save.narrator = !save.narrator; persist(); refreshSettings(); if (!save.narrator) { try { narrAudio && narrAudio.pause(); } catch (e) {} } };
+$('setTalk').onclick = () => { save.voice = !save.voice; persist(); refreshSettings(); if (!save.voice && voiceAudio) { try { voiceAudio.pause(); } catch (e) {} } };
+
+// ---------- parent gate: hold, then easy math ----------
+let gateReturn = 'pause';
+$('pmParents').onclick = () => { $('pauseMenu').classList.add('hidden'); gateReturn = 'pause'; openGate(() => { parentsReturn = 'pause'; openParents(); }); };
+const _breakParent = $('btnBreakParent').onclick;
+$('btnBreakParent').onclick = () => { gateReturn = 'break'; openGate(() => { parentsReturn = 'break'; openParents(); }); };
+let parentsReturn = 'pause';
+{
+  const hold = $('gateHold'); let holdStart = 0, holdRAF = 0;
+  const fill = hold.querySelector('.holdFill');
+  const tick = () => {
+    if (!holdStart) return;
+    const k = Math.min(1, (performance.now() - holdStart) / 1500);
+    fill.style.height = (k * 100) + '%';
+    if (k >= 1) { holdStart = 0; hold.classList.remove('holding'); fill.style.height = '0%'; hold.querySelector('.holdIco').textContent = '🔓'; $('gateHoldWrap').classList.add('hidden'); $('gateMath').classList.remove('hidden'); return; }
+    holdRAF = requestAnimationFrame(tick);
+  };
+  hold.addEventListener('pointerdown', e => { e.preventDefault(); holdStart = performance.now(); hold.classList.add('holding'); tick(); });
+  const stop = () => { holdStart = 0; hold.classList.remove('holding'); fill.style.height = '0%'; };
+  hold.addEventListener('pointerup', stop); hold.addEventListener('pointerleave', stop); hold.addEventListener('pointercancel', stop);
+}
+const _openGate = openGate;
+openGate = function (next) {
+  _openGate(next);
+  $('gateHoldWrap').classList.remove('hidden'); $('gateMath').classList.add('hidden');
+  $('gateHold').querySelector('.holdIco').textContent = '🔒';
+};
+$('gateCancel').onclick = () => {
+  $('gate').classList.add('hidden');
+  if (gateReturn === 'pause' && started && !onBreak) $('pauseMenu').classList.remove('hidden');
+};
+
+// ---------- parents: limits off / 15 / 30 / 45 / 60, reset with confirm ----------
+openParents = function () {
+  const lim = $('limitOpts'); lim.innerHTML = '';
+  for (const m of [0, 15, 30, 45, 60]) {
+    const b = document.createElement('button'); b.className = 'big' + (save.limit === m ? ' on' : '');
+    b.innerHTML = m === 0 ? '♾️' : '⏱️<br><span style="font-size:16px">' + m + ' min</span>';
+    b.setAttribute('aria-label', m === 0 ? 'no limit' : m + ' minutes');
+    b.onclick = () => { save.limit = m; playedMs = 0; persist(); openParents(); };
+    lim.appendChild(b);
+  }
+  $('playedInfo').textContent = 'Played this session: ' + Math.floor(playedMs / 60000) + ' min';
+  $('resetRow').classList.remove('hidden'); $('resetConfirm').classList.add('hidden');
+  $('parents').classList.remove('hidden');
+};
+$('pReset').onclick = () => { $('resetRow').classList.add('hidden'); $('resetConfirm').classList.remove('hidden'); narrate('Are you sure?'); };
+$('pResetNo').onclick = () => { $('resetRow').classList.remove('hidden'); $('resetConfirm').classList.add('hidden'); };
+$('pResetYes').onclick = () => {
+  save.goals = {}; for (const k in progress) delete progress[k];
+  persist(); renderGoals();
+  $('resetRow').classList.remove('hidden'); $('resetConfirm').classList.add('hidden');
+};
+$('pDone').onclick = () => {
+  $('parents').classList.add('hidden');
+  if (onBreak) { onBreak = false; playedMs = 0; $('breakScreen').classList.add('hidden'); playing = true; }
+  else if (started && parentsReturn === 'pause') $('pauseMenu').classList.remove('hidden');
+  else if (started) playing = true;
+};
+
+// ---------- chat button ----------
+$('chatBtn').addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (!playing) return;
+  if (wheelOpen) closeWheel(); else openWheel();
+});
+
+$('tagDone').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); stopTag(true); });
+
+// pause menu: Unstuck teleports the player's cat to the nearest open floor spot
+function unstuckPlayer() {
+  const f = nearestFree(cat.pos.x, cat.pos.z, 0, cat.radius, cat) || { x: -1.5, z: 1.5 };
+  if (nap.on) stopNap();
+  cat.pos.set(f.x, Math.max(0, groundHeightFor(cat, f.x, f.z)), f.z); cat.vy = 0; cat.grounded = true;
+  cat.assist = null; cat.landOn = null; moveTarget.on = false; cat.stuckT = 0;
+  spawnHeart(cat.pos.x, 1.0, cat.pos.z, '✨');
+}
+$('pmUnstuck').onclick = () => { unstuckPlayer(); closePause(); };
