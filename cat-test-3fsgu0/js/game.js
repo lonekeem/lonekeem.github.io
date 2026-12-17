@@ -20,7 +20,8 @@ function persist() { try { if (typeof activeId === 'string') { save.looks = save
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+const IS_PHONE = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 500;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_PHONE ? 1.5 : 1.75));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -37,7 +38,7 @@ const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
 sun.shadow.radius = 3;
 sun.position.set(6, 14, 8);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(IS_PHONE ? 768 : 1024, IS_PHONE ? 768 : 1024);
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 50 });
 sun.shadow.bias = -0.0008;
 scene.add(sun);
@@ -65,7 +66,7 @@ const quality = { level: 'high', samples: [], locked: false };
 }
 function applyQuality() {
   const low = quality.level === 'low';
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.0 : 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.0 : IS_PHONE ? 1.5 : 1.75));
   renderer.shadowMap.enabled = !low;
   sun.castShadow = !low;
   if (scene.getObjectByName('blades')) scene.getObjectByName('blades').visible = !low;
@@ -79,7 +80,6 @@ function watchFps(dt) {
     const avg = quality.samples.reduce((a, b) => a + b, 0) / quality.samples.length;
     quality.samples.length = 0;
     if (avg > 1 / 27) { quality.level = 'low'; applyQuality(); }
-    else quality.locked = true;
   }
 }
 
@@ -733,6 +733,33 @@ const ANIMALS = {
     },
   },
 };
+
+// ---- more animals: kitten + puppy (pick a start house), rescued cats from the Catcher Hideout (animal sounds only) ----
+Object.assign(ANIMALS, {
+  kitten: {
+    talks: false, name: 'Kitten', kind: 'cat', model: 'models/kitten.glb', pic: 'assets/pics/kitten.webp',
+    clips: { idle: 'cat_idle', walk: 'Walking', run: 'Running', jump: 'leopard_jump_loop', sleep: 'cat_shuijiao', cute: 'cat_sajiao' }, attackClip: 'leopard_skill2',
+    yawFix: 0, fitHeight: 0.62, bones: { neck: 'neck1', head: 'head' }, collar: '#7ad3ff', scale: 1, speed: 1.05, jumpReach: 1.3,
+    sounds: ['meow', 'meow', 'purr', 'chirp'],
+    voice: { pitch: 1.9, rate: 1.1, meow: { hz: 880, slide: 300, dur: 0.24, vol: 0.12 } },
+    weights: { wander: 1.2, nap: 1.0, climb: 1.6, drink: 0.8, scratch: 1.0, door: 0.4, outside: 0.8, window: 1.2, plant: 1.6, zoomies: 2.0, social: 1.0, sniff: 0.8, stretch: 0.4, meowAt: 0.6 },
+    traits: { meowEvery: 22, personalSpace: 0, talkEvery: 18 }, lines: {},
+  },
+  puppy: {
+    talks: false, name: 'Puppy', kind: 'dog', model: 'models/puppy.glb', pic: 'assets/pics/puppy.webp',
+    clips: { idle: 'dog_idle', walk: 'Walking', run: 'Running', jump: 'wolf_jump_loop', sleep: 'dog_dog_squat', cute: 'dog_yaoweiba' }, attackClip: 'leopard_skill_feipu',
+    yawFix: 0, fitHeight: 0.78, bones: { neck: 'neck2', head: 'head' }, collar: '#ff6b6b', scale: 1, speed: 1.1, jumpReach: 1.1,
+    sounds: ['bark', 'bark', 'pant'],
+    voice: { pitch: 0.9, rate: 1.0, meow: { hz: 300, slide: -120, dur: 0.16, vol: 0.12 } },
+    weights: { wander: 1.6, nap: 0.8, climb: 0.4, drink: 1.0, scratch: 0.2, door: 0.8, outside: 1.6, window: 0.6, plant: 0.4, zoomies: 2.4, social: 1.6, sniff: 2.0, stretch: 0.6, meowAt: 0.6 },
+    traits: { meowEvery: 26, personalSpace: 0, talkEvery: 20 }, lines: {},
+  },
+});
+for (const [id, base, name, tint, glow] of [['ginger', 'lexie', 'Ginger', '#ffb36b', null], ['shadow', 'lavender', 'Shadow', '#4a4a58', null], ['snowy', 'lexie', 'Snowy', '#ffffff', '#9a9a9a']]) {
+  const b = ANIMALS[base];
+  ANIMALS[id] = { ...b, talks: false, name, rescue: true, tint, glow, pic: 'assets/pics/' + id + '.webp', crown: false, sounds: ['meow', 'purr', 'chirp'],
+    voice: { pitch: b.voice.pitch, rate: b.voice.rate, meow: { ...b.voice.meow } }, lines: {}, group: undefined, spawn: undefined };
+}
 const ANIMAL_ORDER = Object.keys(ANIMALS);
 const MAX_ROAMERS = 4;                 // most animals roaming at once (besides the player)
 let activeId = ANIMALS[save.animal] ? save.animal : ANIMAL_ORDER[0];
@@ -762,6 +789,7 @@ async function buildBody(id) {
   const cfg = ANIMALS[id];
   const g = await load(cfg.model);
   const m = SkeletonUtils.clone(g.scene);
+  if (cfg.fitHeight) { const bb = new THREE.Box3().setFromObject(m), s = cfg.fitHeight / Math.max(0.01, bb.max.y - bb.min.y); m.scale.multiplyScalar(s); m.position.y = -bb.min.y * s; }
   const fix = new THREE.Group(); fix.rotation.y = cfg.yawFix || 0; fix.add(m);
   const model = new THREE.Group(); model.add(fix); model.scale.setScalar(cfg.scale);
   let material = null;
@@ -769,6 +797,8 @@ async function buildBody(id) {
     if (n.isMesh || n.isSkinnedMesh) {
       n.castShadow = true; n.frustumCulled = false;
       n.material = n.material.clone(); n.material.side = THREE.FrontSide;
+      if (cfg.tint) n.material.color.multiply(new THREE.Color(cfg.tint));
+      if (cfg.glow && n.material.emissive) { n.material.emissive.set(cfg.glow); }
       material = n.material;
     }
   });
@@ -795,7 +825,7 @@ async function buildBody(id) {
     const gu = actions.sleep.getClip().clone(); gu.name = 'getup';
     actions.getup = mixer.clipAction(gu); actions.getup.setLoop(THREE.LoopOnce); actions.getup.clampWhenFinished = true;
   }
-  { const atk = findAttackClip(g.animations); if (atk) { actions.attack = mixer.clipAction(atk); actions.attack.setLoop(THREE.LoopOnce); actions.attack.clampWhenFinished = true; } }
+  { const atk = (cfg.attackClip && byName[cfg.attackClip]) || findAttackClip(g.animations); if (atk) { actions.attack = mixer.clipAction(atk); actions.attack.setLoop(THREE.LoopOnce); actions.attack.clampWhenFinished = true; } }
   const bones = {}; m.traverse(n => { if (n.isBone) bones[n.name] = n; });
   return { id, cfg, model, mixer, actions, bones, material };
 }
@@ -1078,6 +1108,30 @@ function sayAction(key, id = activeId) {
 // say a line in an animal's voice. Real voice clips can be dropped in later:
 // ANIMALS[id].voice.clips = { "line text": "file.mp3" } (files under voice.clipBase); otherwise built-in TTS.
 let voiceAudio = null;
+// ---------- one voice at a time: narrator first, cat chatter waits (dropped when older than 3 s) ----------
+var VQ = { cur: null, q: [] };
+VQ.busy = () => !!(VQ.cur && !VQ.cur.paused && !VQ.cur.ended);
+VQ.start = (el) => { VQ.cur = el; try { el.play().catch(() => { if (VQ.cur === el) { VQ.cur = null; VQ.next(); } }); } catch (e) { VQ.cur = null; } };
+VQ.next = () => {
+  while (VQ.q.length) {
+    const el = VQ.q.shift();
+    if (el._dropped) continue;
+    if (el._kind !== 'narr' && performance.now() - el._t > 3000) continue;
+    VQ.start(el); return;
+  }
+};
+VQ.stopAll = () => { for (const el of VQ.q) el._dropped = true; VQ.q.length = 0; if (VQ.cur) { const c = VQ.cur; VQ.cur = null; c._dropped = true; HTMLMediaElement.prototype.pause.call(c); } };
+VQ.play = function (url, kind) {
+  const el = new Audio(url); el._kind = kind; el._t = performance.now();
+  const done = () => { if (VQ.cur === el) { VQ.cur = null; VQ.next(); } };
+  el.pause = () => { el._dropped = true; HTMLMediaElement.prototype.pause.call(el); done(); };
+  el.addEventListener('ended', done); el.addEventListener('error', done);
+  if (!VQ.busy()) VQ.start(el);
+  else if (kind === 'narr' && VQ.cur._kind !== 'narr') { const c = VQ.cur; VQ.cur = null; c._dropped = true; HTMLMediaElement.prototype.pause.call(c); for (const o of VQ.q) if (o._kind !== 'narr') o._t = performance.now(); VQ.start(el); }
+  else if (kind === 'narr') VQ.q.unshift(el);
+  else VQ.q.push(el);
+  return el;
+};
 // Only animals with talks: true speak words. Everyone else makes an animal sound + an icon bubble.
 function canTalk(id) { const c = ANIMALS[id]; return !!c && c.talks === true; }
 function animalSound(id, kind = 'meow') {
@@ -1086,10 +1140,12 @@ function animalSound(id, kind = 'meow') {
   const k = kind === 'auto' ? list[Math.floor(Math.random() * list.length)] : kind;
   if (k === 'purr') { for (let i = 0; i < 6; i++) tone(90 + (i % 2) * 12, 0.09, 'sawtooth', 0.05, 0, i * 0.08); }
   else if (k === 'chirp') { tone(900, 0.12, 'sine', 0.12, 500); }
+  else if (k === 'bark') { tone(260, 0.08, 'square', 0.07, -120); tone(230, 0.1, 'square', 0.06, -90, 0.13); }
+  else if (k === 'pant') { for (let i = 0; i < 4; i++) tone(700, 0.06, 'sawtooth', 0.025, -200, i * 0.12); }
   else sfx.meow(id, 0.9);
   return k;
 }
-const SOUND_ICON = { meow: '💬', purr: '💗', chirp: '🎵' };
+const SOUND_ICON = { meow: '💬', purr: '💗', chirp: '🎵', bark: '🐶', pant: '💨' };
 function say(text, who = activeId) {
   const cfg = ANIMALS[who] || AC_();
   if (!canTalk(who)) {
@@ -1113,7 +1169,7 @@ function say(text, who = activeId) {
   try { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } } catch (e) {}
   const clip = v.clips && v.clips[text];
   if (clip) {
-    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); voiceAudio = new Audio(v.clipBase + clip); voiceAudio.play().catch(() => {}); return; } catch (e) {}
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); voiceAudio = VQ.play(v.clipBase + clip, 'cat'); return; } catch (e) {}
   }
   // no clip: the caption is shown silently (never the robotic browser voice)
 }
@@ -1142,7 +1198,7 @@ const sfx = {
   meow(id = activeId, vol = 1) {
     const v = ((ANIMALS[id] || AC_()).voice || {});
     if (v.meows && v.meows.length && save.sound) {
-      try { const au = new Audio(v.clipBase + v.meows[Math.floor(Math.random() * v.meows.length)]); au.volume = Math.min(1, 0.9 * vol); au.play().catch(() => {}); return; } catch (e) {}
+      try { if (VQ.busy()) return; const au = VQ.play(v.clipBase + v.meows[Math.floor(Math.random() * v.meows.length)], 'cat'); au.volume = Math.min(1, 0.9 * vol); return; } catch (e) {}   // one voice at a time: a meow never talks over anyone
     }
     const m = ((ANIMALS[id] || AC_()).voice || {}).meow || { hz: 620, slide: 260, dur: 0.38, vol: 0.16 }; tone(m.hz, m.dur, 'triangle', m.vol * vol, m.slide); tone(m.hz * 1.42, m.dur * 0.8, 'sine', m.vol * 0.3 * vol, m.slide * 0.8, 0.05); },
   purr() { tone(180, 0.2, 'sine', 0.08); },
@@ -1233,7 +1289,7 @@ function zoneUp(e) {
     joyRelease();
     if (quick) {
       const now = performance.now();
-      if (now - lastJoyTap < 350) { startZoomiesBurst(); lastJoyTap = 0; } else lastJoyTap = now;
+      lastJoyTap = now;   // (no hidden double-tap zoomies: speed only changes with the stick)
     }
   } else if (e.pointerId === camCtl.id) {
     camCtl.id = null;
@@ -1251,7 +1307,7 @@ window.addEventListener('keydown', e => {
   if (nap.on) wakeUp();
   if (e.repeat) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (e.code === 'Space') doAction('jump');
+  if (e.code === 'Space' && !e.repeat) doAction('jump');
   else if (e.code === 'KeyM') doAction('meow');
   else if (e.code === 'KeyE') doAction('action');
   else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ') startZoomiesBurst();
@@ -1307,6 +1363,7 @@ function doAction(a) {
     else { noteSpoken(activeId, 'meow', 'meowBtn'); say(L('meow')); }
   } else if (a === 'jump') {
     wakeUp();
+    cat.jumpPressAt = performance.now();
     if (!cat.grounded && typeof CA !== 'undefined') { if (CA.coyote > 0 && !cat.ride) { CA.coyote = 0; launchJump(); } else CA.buf = 0.18; }   // coyote time / jump buffer
     else if (cat.grounded && !(cat.crouchT > 0)) {
       cat.crouchT = 0.13;   // short crouch before takeoff
@@ -1351,6 +1408,7 @@ function nearestPlatform() {
   return best;
 }
 function launchJump() {
+  window.__jumps = (window.__jumps || 0) + 1; if (performance.now() - (cat.jumpPressAt || -1e9) > 400) window.__autoJumps = (window.__autoJumps || 0) + 1;
   const f = nearestPlatform();
   const need = f ? (f.h - cat.pos.y) : 0;
   // smooth arc: enough height to clear the target with a little room
@@ -1506,15 +1564,15 @@ function keyAxis() {
 function groundHeight(x, z, y = cat.pos.y) {
   // highest top surface at or just above the feet (so stacked shelves work)
   let h = 0;
-  for (const c of colliders) if (c.top && c.h <= y + 0.2 && c.h <= ((!cat.grounded && cat.landOn != null) ? cat.landOn + 0.05 : 1e9) && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
+  for (const c of colliders) if (c.top && c.h <= y + (cat.grounded ? 0.05 : 0.2) && c.h <= ((!cat.grounded && cat.landOn != null) ? cat.landOn + 0.05 : 1e9) && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
   if (W.inStruct(x, z)) h = Math.max(h, W.groundAt(x, z, y, !cat.grounded && cat.vy < 0.5));
   return h;
 }
 function blocked(x, z, y) {
   const r = cat.radius;
   for (const c of colliders) {
-    if (c.door && interact.door.open > 0.6) continue;
-    if (c.top && y >= c.h - 0.12) continue;       // standing on / jumping onto it
+    if (c.door && interact.door.open > 0.35) continue;
+    if (c.top && y >= c.h - (cat.grounded ? 0.05 : 0.12)) continue;       // standing on it (walking only smooths bumps under 5 cm)
     if (c.top && !cat.grounded && cat.landOn != null && c.h <= cat.landOn + 0.08) continue;   // climbing onto the chosen platform
     if (c.top && !cat.grounded && c.h <= y + 0.1) continue;  // already above it: can come down onto it
     if (!c.top && y >= c.h) continue;
@@ -1563,7 +1621,7 @@ function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
   const moved = a._lx == null ? 1 : Math.hypot(a.pos.x - a._lx, a.pos.z - a._lz);
   a._lx = a.pos.x; a._lz = a.pos.z;
   // wedge: pushing / heading somewhere but hardly moving (between furniture, in corners)
-  const wedgeAfter = isPlayer ? 1.2 : 2.0;
+  const wedgeAfter = isPlayer ? 1e9 : 2.0;   // player wedges: sideways slide in updateCat
   if (inside) a.stuckT = (a.stuckT || 0) + dt;
   else if (trying && moved < 0.004 && a.grounded !== false && a.phase !== 'do') a.stuckT = (a.stuckT || 0) + dt;
   else a.stuckT = 0;
@@ -1571,7 +1629,7 @@ function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
   a.stuckT = 0;
   // inside a solid: if we are standing on top of something, stay on top; otherwise step out to the nearest free spot
   const top = groundHeightFor(a, a.pos.x, a.pos.z);
-  if (inside && top > 0.05 && a.pos.y < top - 0.05 && top - a.pos.y < 0.9) { a.pos.y = top; unstuckCount[isPlayer ? 'player' : 'npc']++; return; }
+  if (!isPlayer && inside && top > 0.05 && a.pos.y < top - 0.05 && top - a.pos.y < 0.9) { a.pos.y = top; unstuckCount[isPlayer ? 'player' : 'npc']++; return; }
   const f = nearestFree(a.pos.x, a.pos.z, Math.min(a.pos.y, 0.0) , r, a);
   if (f) { a.pos.x = f.x; a.pos.z = f.z; if (!inside || a.pos.y < 0.05) {} a.pos.y = groundHeightFor(a, f.x, f.z) > a.pos.y ? a.pos.y : Math.max(0, groundHeightFor(a, f.x, f.z)); unstuckCount[isPlayer ? 'player' : 'npc']++; }
   if (!isPlayer && a.task && !a.social) { a.phase = 'think'; a.task = null; a.t = 0.5; }
@@ -1614,6 +1672,7 @@ let runHeldT = 0;
 let lastPx = 0, lastPz = 0;
 let stuckT = 0;
 let wasOutside = false;
+const _ucCam = new THREE.Vector3(), _ucRight = new THREE.Vector3(), _ucMove = new THREE.Vector3();
 function updateCat(dt) {
   if (cat.ride) {
     const r = W.updateRide(cat, dt);
@@ -1628,10 +1687,11 @@ function updateCat(dt) {
   let ix = input.x + k.x, iy = input.y + k.y;
   let mag = Math.min(1, Math.hypot(ix, iy));
   // camera-relative direction (camera looks toward -z, plus optional right-side orbit)
-  const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir); camDir.y = 0; camDir.normalize();
-  const right = new THREE.Vector3(-camDir.z, 0, camDir.x);
-  const move = new THREE.Vector3().addScaledVector(right, ix).addScaledVector(camDir, -iy);
+  const camDir = _ucCam; camera.getWorldDirection(camDir); camDir.y = 0; camDir.normalize();
+  const right = _ucRight.set(-camDir.z, 0, camDir.x);
+  const move = _ucMove.set(0, 0, 0).addScaledVector(right, ix).addScaledVector(camDir, -iy);
   if (move.lengthSq() > 0) move.normalize();
+  if (window.__drive) { move.set(window.__drive.x, 0, window.__drive.z).normalize(); mag = 1; }   // test hook: world-space stick
 
   // tap-to-move: walk to the tapped spot, stop when close or blocked for a while
   if (moveTarget.on && mag < 0.05) {
@@ -1644,7 +1704,7 @@ function updateCat(dt) {
   let speed = 2.3 * mag * spd;
   if (mag > 0.8) speed = 3.6 * mag * spd;          // push far = auto-run
   // long run = zoomies
-  if (speed > 3.0 * spd) { runHeldT += dt; if (runHeldT > 1.6 && cat.zoomT <= 0) { startZoomiesBurst(); runHeldT = -4; } }
+  if (false) { runHeldT += dt; if (runHeldT > 1.6 && cat.zoomT <= 0) { startZoomiesBurst(); runHeldT = -4; } }
   else runHeldT = Math.max(0, runHeldT - dt * 2);
   if (runHeldT < 0) runHeldT += dt;
   if (cat.zoomT > 0 && mag > 0.05) speed = 5.4 * spd;
@@ -1659,18 +1719,14 @@ function updateCat(dt) {
     else if (d > 0.05) { move.set(dx / d, 0, dz / d); speed = Math.min(3.2, d / Math.max(dt, 0.016)); }
   }
 
-  // gentle steering through doorways: when a cat walks toward a door, ease it toward the middle of the opening
-  if (speed > 0.1 && W && W.buildings) {
-    const doors = W.buildings.map(b => b.door); if (interact.door) doors.push({ x: interact.door.x, z: interact.door.z });
-    for (const d of doors) {
-      const dz = d.z - cat.pos.z, dx = d.x - cat.pos.x;
-      if (Math.abs(dz) > 1.6 || Math.abs(dx) > 1.3 || Math.abs(dx) < 0.03) continue;
-      if (Math.sign(move.z) !== Math.sign(dz) || Math.abs(move.z) < 0.35) continue;   // only while heading through the door
-      const w = 1 - Math.abs(dz) / 1.6;
-      move.x += Math.sign(dx) * 0.45 * w; if (move.lengthSq() > 0) move.normalize();
-      break;
-    }
+  // auto-unstuck glide (sideways, never a hop)
+  if (cat.glide) {
+    cat.glide.t -= dt;
+    const gx = cat.glide.x - cat.pos.x, gz = cat.glide.z - cat.pos.z, gd = Math.hypot(gx, gz);
+    if (cat.glide.t <= 0 || gd < 0.05) cat.glide = null;
+    else { move.set(gx / gd, 0, gz / gd); speed = Math.min(2.6, gd / Math.max(dt, 0.016)); }
   }
+  const ox = cat.pos.x, oz = cat.pos.z;
   const nx = cat.pos.x + move.x * speed * dt, nz = cat.pos.z + move.z * speed * dt;
   const bx = blocked(nx, cat.pos.z, cat.pos.y), bz = blocked(cat.pos.x, nz, cat.pos.y);
   if (!bx) cat.pos.x = nx;
@@ -1683,6 +1739,28 @@ function updateCat(dt) {
       if (!blocked(cat.pos.x, sz, cat.pos.y)) { cat.pos.z = sz; break; }
     }
   }
+  // rounded body: when a corner or edge catches, try turning the step a little so the cat glides past
+  if ((bx || bz) && speed > 0.1) {
+    const want = speed * dt, got = Math.hypot(cat.pos.x - ox, cat.pos.z - oz);
+    if (got < want * 0.5) {
+      const base = Math.atan2(move.x, move.z);
+      for (const da of [0.45, -0.45, 0.9, -0.9, 1.3, -1.3]) {
+        const an = base + da, sx = ox + Math.sin(an) * want * 0.85, sz = oz + Math.cos(an) * want * 0.85;
+        if (!blocked(sx, sz, cat.pos.y)) { cat.pos.x = sx; cat.pos.z = sz; break; }
+      }
+    }
+  }
+  const actual = Math.hypot(cat.pos.x - ox, cat.pos.z - oz) / Math.max(dt, 1e-3);
+  cat.actSpeed = (cat.actSpeed || 0) + (actual - (cat.actSpeed || 0)) * Math.min(1, dt * 12);
+  // wedged: the stick is held but the cat has hardly moved for 0.7 s -> glide sideways to open floor
+  if (mag > 0.3 && cat.grounded && !cat.ride && !cat.glide) {
+    if (!cat.wedge) cat.wedge = { t: 0, x: cat.pos.x, z: cat.pos.z };
+    cat.wedge.t += dt;
+    if (cat.wedge.t >= 0.7) {
+      if (Math.hypot(cat.pos.x - cat.wedge.x, cat.pos.z - cat.wedge.z) < 0.18) freeGlide(move);
+      cat.wedge = { t: 0, x: cat.pos.x, z: cat.pos.z };
+    }
+  } else if (mag <= 0.3) cat.wedge = null;
   if (move.lengthSq() > 0 && speed > 0.1) {
     const target = Math.atan2(move.x, move.z);
     let d = target - cat.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
@@ -1717,9 +1795,9 @@ function updateCat(dt) {
   // animation choice
   let anim = 'idle';
   if (!cat.grounded || cat.state === 'pounce') anim = 'jump';   // leopard jump clip, played once per hop
-  else if (speed > 3.3 * spd) anim = 'run';
-  else if (speed > 0.15) anim = 'walk';
-  if (cat.grounded && speed < 0.15) {
+  else if ((cat.actSpeed || 0) > 3.0 * spd) anim = 'run';
+  else if ((cat.actSpeed || 0) > 0.25) anim = 'walk';     // walk only when really moving; blocked = idle
+  if (cat.grounded && (cat.actSpeed || 0) <= 0.25) {
     if (cat.state === 'nap' && cat.actions.sleep) anim = 'sleep';
     else if (cat.state === 'meow' && cat.actions.cute) anim = 'cute';
     else if (cat.state === 'sniff' && cat.actions.sniff) anim = 'sniff';
@@ -1925,8 +2003,8 @@ function updateDoor(dt) {
   // auto-open as a cat comes close, close again once everyone has gone
   const dd = Math.hypot(cat.pos.x - d.x, cat.pos.z - d.z);
   const npcNear = npcs.some(n => n.pos && Math.hypot(n.pos.x - d.x, n.pos.z - d.z) < 2.4);
-  if (dd < 2.4 || npcNear) d.target = 1; else if (dd > 3.6) d.target = 0;
-  d.open += (d.target - d.open) * Math.min(1, dt * 3.2);
+  if (dd < 3.4 || npcNear) d.target = 1; else if (dd > 4.4) d.target = 0;
+  d.open += (d.target - d.open) * Math.min(1, dt * 6.0);
   const e = d.open * d.open * (3 - 2 * d.open);   // smooth ease
   d.pivot.rotation.y = -e * Math.PI * 0.55;
 }
@@ -2050,6 +2128,9 @@ document.getElementById('btnPlay').onclick = async () => {
 // ---------------------------------------------------------------------------
 const clock = new THREE.Timer(); if (clock.connect) clock.connect(document);
 let frames = 0, fpsTime = 0;
+// a system that throws is logged once and skipped for that frame; the rest (moving the cat) keeps working
+const loopErrs = {}; window.__loopErrs = loopErrs;
+function safe(name, fn) { try { fn(); } catch (e) { if (!loopErrs[name]) { loopErrs[name] = String(e && e.stack || e).slice(0, 400); console.error('[loop]', name, e); } } }
 function loop() {
   requestAnimationFrame(loop);
   clock.update(); const dtRaw = clock.getDelta(); const dt = Math.min(0.05, dtRaw);
@@ -2058,27 +2139,26 @@ function loop() {
   if (STUDIO.on) studioFrame(dt);
   if (playing && started) updateEnergy(dt);
   if (playing) {
-    updateCat(dt);
-    updateToys(dt);
-    updateZoomies(dt);
-    updateContext();
-    updateNap(dt);
-    updateExtras(dt);
-    updateNpcs(dt);
-    separateCats();
-    doorwayClear(dt);
-    unstuck(cat, dt, cat.radius, true, dtRaw);
-    for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw);
-    updateBuddies(dt);
-    updateSocial(dt);
-    updateWorld(dt);
-    updateLife(dt);
+    safe('cat', () => updateCat(dt));
+    safe('toys', () => updateToys(dt));
+    safe('zoom', () => updateZoomies(dt));
+    safe('ctx', () => updateContext());
+    safe('nap', () => updateNap(dt));
+    safe('extras', () => updateExtras(dt));
+    safe('npcs', () => updateNpcs(dt));
+    safe('sep', () => separateCats());
+    safe('doorway', () => doorwayClear(dt));
+    safe('unstuck', () => { unstuck(cat, dt, cat.radius, true, dtRaw); for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw); });
+    safe('buddies', () => updateBuddies(dt));
+    safe('social', () => updateSocial(dt));
+    safe('world', () => updateWorld(dt));
+    safe('life', () => updateLife(dt));
   }
-  updateDoor(dt);
-  updateCamera(dt);
-  updateMusic(dt);
-  updateCourseAssist(dt);
-  updateAccessories();
+  safe('door', () => updateDoor(dt));
+  safe('camera', () => updateCamera(dt));
+  safe('music', () => updateMusic(dt));
+  safe('course', () => updateCourseAssist(dt));
+  safe('acc', () => updateAccessories());
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
   if (blades) bladeUni.value += dt;
@@ -2860,6 +2940,7 @@ async function spawnSisters() {
   let i = 0;
   for (const id of ANIMAL_ORDER) {
     if (id === activeId || npcs.some(n => n.id === id)) continue;
+    if (!['luna', 'lexie', 'lavender'].includes(id)) continue;   // only the sisters roam together; other animals start alone
     if (npcs.length >= MAX_ROAMERS) break;           // keeps phones fast when the zoo grows
     const [x, z] = spots[i++ % spots.length];
     try { await spawnNpc(id, x, z); } catch (e) { console.warn('could not load', id, e); }
@@ -3685,7 +3766,7 @@ function narrate(name) {
   try { if (narrAudio) narrAudio.pause(); } catch (e) {}
   let f = UI_VOICE[name], dir = 'voice/ui/';
   if (!f) { const tip = TIPS.find(t => t.text === name); if (tip) { f = tip.file; dir = 'voice/narrator/'; } }
-  if (f) { try { narrAudio = new Audio(dir + f); narrAudio.play().catch(() => {}); return; } catch (e) {} }
+  if (f) { try { narrAudio = VQ.play(dir + f, 'narr'); return; } catch (e) {} }
   narrateTTS(name);
 }
 function narrateTTS(text, tip = false) { missingNarration(text); return; }   // no robotic browser voice: missing lines stay silent
@@ -3697,7 +3778,7 @@ function narrateTTS_unused(text, tip = false) {
 function narrateTip(tip) {
   if (!save.narrator) return;
   try { if (narrAudio) narrAudio.pause(); } catch (e) {}
-  try { narrAudio = new Audio('voice/narrator/' + tip.file); narrAudio.play().catch(() => {}); } catch (e) {}
+  try { narrAudio = VQ.play('voice/narrator/' + tip.file, 'narr'); } catch (e) {}
 }
 TIPS.forEach(t => { t.file = t.text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48).replace(/-$/, '') + '.mp3'; });
 
@@ -4195,7 +4276,8 @@ const _showTip0 = showTip;
 showTip = function () { _showTip0(); const id = ANIMAL_ORDER[(tipIdx + 2) % ANIMAL_ORDER.length]; const im = $('tipPic'); if (im) im.src = ANIMALS[id].pic; };
 
 // ---------- HUD: portrait, level, health, energy, quest ----------
-function playerLevel() { return 1 + Math.floor(GOALS.filter(goalDone).length / 2); }
+function playerLevel() { return 1 + Math.floor(GOALS.filter(goalDone).length / 2) + Math.floor((save.actXp || 0) / 3); }
+const ESCAPE_KEY_LVL = 8;
 let statusT = 0;
 function updateStatus() {
   $('spImg').src = ANIMALS[activeId].pic; $('spName').textContent = catName(); $('spLvl').textContent = playerLevel();
@@ -4292,7 +4374,13 @@ buildPicker = function () {
   card.querySelectorAll('.pick').forEach(b => { b.onclick = () => choosePlayer(b.dataset.cat); });
   // other animals: one pick each (locked for now)
   for (const id of ANIMAL_ORDER) if (!ANIMALS[id].group) {
-    const b = document.createElement('button'); b.className = 'pick single' + (id === activeId ? ' sel' : ''); b.dataset.cat = id; b.dataset.narrate = ANIMALS[id].name;
+    if (ANIMALS[id].rescue && !(save.rescued || []).includes(id)) {
+      const b = document.createElement('button'); b.className = 'pick locked rescue'; b.setAttribute('aria-label', ANIMALS[id].name + ' rescue at the Catcher Hideout'); b.dataset.narrate = 'Catcher Hideout';
+      b.innerHTML = '<img class="pic silhP" alt="" src="' + ANIMALS[id].pic + '"><span class="lock">🚐</span>';
+      b.onclick = () => { try { sfx.pop(); } catch (e) {} b.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 300 }); };
+      box.appendChild(b); continue;
+    }
+    const b = document.createElement('button'); b.className = 'pick single' + (id === activeId ? ' sel' : '') + (ANIMALS[id].rescue ? ' rescued' : ''); b.dataset.cat = id; b.dataset.narrate = ANIMALS[id].name;
     b.innerHTML = '<img class="pic" alt="" src="' + ANIMALS[id].pic + '"><span class="pname">' + ANIMALS[id].name + '</span>'; b.onclick = () => choosePlayer(id); box.appendChild(b);
   }
   for (const f of FUTURE_ANIMALS) {
@@ -4897,16 +4985,7 @@ function jumpForgive(dt) {
     CA.buf -= dt;
     if ((cat.grounded || CA.coyote > 0) && !(cat.crouchT > 0) && !cat.ride) { CA.buf = 0; cat.crouchT = 0; launchJump(); }
   }
-  // auto-climb: walking into a low climbable ledge hops up onto it
-  if (cat.grounded && cat.speed > 0.6 && !cat.ride && !(cat.crouchT > 0)) {
-    const fx = Math.sin(cat.yaw), fz = Math.cos(cat.yaw), ax = cat.pos.x + fx * (cat.radius + 0.25), az = cat.pos.z + fz * (cat.radius + 0.25);
-    if (blocked(ax, az, cat.pos.y)) {
-      for (const c of colliders) {
-        if (!c.top || c.h <= cat.pos.y + 0.12 || c.h > cat.pos.y + 0.75) continue;
-        if (ax > c.x0 - 0.1 && ax < c.x1 + 0.1 && az > c.z0 - 0.1 && az < c.z1 + 0.1) { cat.crouchT = 0.1; cat.assist = { x: THREE.MathUtils.clamp(ax, c.x0 + 0.1, c.x1 - 0.1), z: THREE.MathUtils.clamp(az, c.z0 + 0.1, c.z1 - 0.1), t: 0.6 }; cat.landOn = c.h; break; }
-      }
-    }
-  }
+  // (no auto-climb: the cat only gets onto things when the jump button is pressed)
 }
 
 // sisters/friends never loiter in a doorway: anyone standing in a door opening steps aside to the nearer side
@@ -4925,3 +5004,1111 @@ function doorwayClear(dt) {
     }
   }
 }
+
+// find open floor next to a wedged cat and glide there (sideways first, then back)
+function freeGlide(move) {
+  const base = Math.atan2(move.x, move.z);
+  let best = null, bs = 1e9;
+  for (const da of [Math.PI / 2, -Math.PI / 2, Math.PI * 0.7, -Math.PI * 0.7, Math.PI]) for (const d of [0.35, 0.55, 0.85]) {
+    const an = base + da, x = cat.pos.x + Math.sin(an) * d, z = cat.pos.z + Math.cos(an) * d;
+    if (blocked(x, z, cat.pos.y) || blocked((x + cat.pos.x) / 2, (z + cat.pos.z) / 2, cat.pos.y)) continue;
+    const ahead = !blocked(x + move.x * 0.4, z + move.z * 0.4, cat.pos.y) ? 0 : 1;   // prefer a spot from which the stick direction is open
+    const sc = ahead * 2 + d + Math.abs(da) * 0.2;
+    if (sc < bs) { bs = sc; best = { x, z }; }
+  }
+  if (best) { cat.glide = { x: best.x, z: best.z, t: 0.45 }; window.__glides = (window.__glides || 0) + 1; }
+}
+
+// ---------- music: only one track ever plays. Old track fades out (~0.5 s) and is paused, then the new one fades in (~0.5 s).
+// Volume goes through Web Audio gain (iPhone ignores audio.volume), music ducks to 50% while a voice speaks.
+var MUS = { cur: null, lvl: {}, gain: {}, duck: 1, offT: {} };
+function musGain(id, a) {
+  if (MUS.gain[id] !== undefined) return MUS.gain[id];
+  MUS.gain[id] = null;
+  try { const c = ac(); if (c) { const src = c.createMediaElementSource(a), g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(c.destination); MUS.gain[id] = g; a.volume = 1; } } catch (e) { MUS.gain[id] = null; }
+  return MUS.gain[id];
+}
+function musSet(id, a, v) { const g = musGain(id, a); if (g) g.gain.value = v; else a.volume = Math.max(0, Math.min(1, v)); }
+function musPause(id) { const a = MUSIC.el[id]; if (a && !a.paused) a.pause(); MUS.lvl[id] = 0; if (a) musSet(id, a, 0); }
+updateMusic = function (dt) {
+  dt = Math.min(dt || 0.016, 0.1);
+  const want = save.music === false || onBreak || document.hidden ? null : musicFor();
+  MUS.duck += ((VQ.busy() ? 0.5 : 1) - MUS.duck) * Math.min(1, dt * 8);
+  // fade out anything that is not wanted; only when nothing else is audible may the wanted one start
+  let others = false;
+  for (const id of ['home', 'outdoor', 'play']) {
+    if (id === want) continue;
+    const a = MUSIC.el[id]; if (!a || a.paused) continue;
+    MUS.lvl[id] = Math.max(0, (MUS.lvl[id] || 0) - dt * 2 * Math.max(0.2, (MUSIC.base[id] || 1) * musicVol()));
+    MUS.offT[id] = (MUS.offT[id] || 0) + dt;
+    if (MUS.lvl[id] <= 0.002 || MUS.offT[id] > 0.6) musPause(id); else { musSet(id, a, MUS.lvl[id]); others = true; }
+  }
+  MUS.cur = want;
+  if (!want) return;
+  MUS.offT[want] = 0;
+  if (others) return;
+  let a = MUSIC.el[want];
+  if (!a) { a = MUSIC.el[want] = new Audio('assets/music/' + want + '.mp3'); a.loop = true; a.preload = 'auto'; MUS.lvl[want] = 0; musSet(want, a, 0); }
+  const target = musicVol() * (MUSIC.base[want] || 1);
+  const l = MUS.lvl[want] || 0;
+  MUS.lvl[want] = l + Math.sign(target - l) * Math.min(Math.abs(target - l), dt * 2 * Math.max(0.2, target));
+  musSet(want, a, MUS.lvl[want] * MUS.duck);
+  if (a.paused) a.play().catch(() => {});
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { for (const id of ['home', 'outdoor', 'play']) musPause(id); VQ.stopAll(); }
+});
+window.__VQ = VQ; window.__MUS = MUS;
+
+// ---------- HUD layout: keep the minimap in a free spot (never under the party row, follow button, quest card...) ----------
+const HUD_IDS = ['actHud', 'actTap', 'decoBar', 'statusPanel', 'sisSwitch', 'questPanel', 'topbtns', 'coinPill', 'skyChip', 'stars', 'goals', 'followBtn', 'followHud', 'joy', 'actions', 'tagHud', 'tagDone', 'hsHud', 'courseHud', 'courseHelp'];
+function hudRects() {
+  const out = [];
+  for (const id of HUD_IDS) {
+    const el = document.getElementById(id); if (!el) continue;
+    const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || el.classList.contains('hidden')) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    out.push({ id, l: r.left, t: r.top, r: r.right, b: r.bottom });
+  }
+  return out;
+}
+let hudKey = '';
+function layoutHud(force) {
+  const mm = document.getElementById('minimap'), hud = document.getElementById('hud'); if (!mm || !hud) return;
+  const rects = hudRects();
+  const key = rects.map(r => r.id + (r.l | 0) + ',' + (r.t | 0) + ',' + (r.r | 0) + ',' + (r.b | 0)).join('|') + innerWidth + 'x' + innerHeight;
+  if (key === hudKey && !force) return; hudKey = key;
+  const hb = hud.getBoundingClientRect(), pad = 6;
+  // stack floating cards under whatever already sits above them (party row, quest card, follow chip): never on top of each other
+  const vis = e => e && !e.classList.contains('hidden') && getComputedStyle(e).display !== 'none';
+  const fixed = [];
+  for (const id of ['statusPanel', 'coinPill', 'skyChip', 'stars']) { const e = document.getElementById(id); if (vis(e)) fixed.push(e.getBoundingClientRect()); }
+  for (const e of document.querySelectorAll('#topbtns > *')) if (vis(e)) fixed.push(e.getBoundingClientRect());
+  for (const id of ['sisSwitch', 'questPanel', 'followHud']) {
+    const e = document.getElementById(id); if (!vis(e)) continue;
+    e.style.removeProperty('top'); let r = e.getBoundingClientRect(), top = r.top;
+    for (let k = 0; k < 6; k++) { const hit = fixed.filter(f => r.left < f.right + 4 && r.right > f.left - 4 && top < f.bottom + 6 && top + r.height > f.top - 6); if (!hit.length) break; top = Math.max(...hit.map(f => f.bottom)) + 8; }
+    if (Math.abs(top - r.top) > 0.5) e.style.setProperty('top', Math.round(top - hb.top) + 'px', 'important');
+    fixed.push(e.getBoundingClientRect());
+  }
+  rects.length = 0; rects.push(...hudRects());
+  const hit = (x, y, s) => x < hb.left + 4 || y < hb.top + 4 || x + s > hb.right - 4 || y + s > hb.bottom - 4 || rects.some(r => x < r.r + pad && x + s > r.l - pad && y < r.b + pad && y + s > r.t - pad);
+  const left = rects.filter(r => ['statusPanel', 'sisSwitch'].includes(r.id)), quest = rects.find(r => r.id === 'questPanel');
+  const lowL = left.length ? Math.max(...left.map(r => r.b)) : hb.top + 60;
+  const cands = [];
+  for (const s of [84, 74, 64, 56]) {
+    cands.push([hb.left + 10, lowL + 8, s]);                          // under the cat card / party row
+    if (quest) cands.push([quest.r - s, quest.b + 8, s]);            // under the quest card
+    if (quest) cands.push([quest.l - s - 10, quest.t, s]);           // left of the quest card
+    for (let y = lowL + 8; y < hb.bottom - s; y += 12) cands.push([hb.left + 10, y, s]);
+    for (let x = hb.left + 10; x < hb.right - s; x += 16) cands.push([x, lowL + 8, s]);
+  }
+  let pick = cands.find(c => !hit(c[0], c[1], c[2]));
+  if (!pick) pick = [hb.left + 10, lowL + 8, 52];
+  mm.classList.add('placed');
+  mm.style.setProperty('--mmLeft', Math.round(pick[0] - hb.left) + 'px');
+  mm.style.setProperty('--mmTop', Math.round(pick[1] - hb.top) + 'px');
+  mm.style.setProperty('--mmSize', pick[2] + 'px');
+}
+window.__layoutHud = layoutHud;
+addEventListener('resize', () => setTimeout(() => layoutHud(true), 60));
+setInterval(() => { if (!document.hidden) layoutHud(false); }, 400);
+
+// ---------- anti-stuck: seal narrow dead-end pockets (gaps the cat fits into but can't turn in) ----------
+// Scans a room on a grid with the cat's real collision test, finds small pockets narrower than ~0.3 m of free
+// space (gap < cat width + 0.3 m) and fills them with a low invisible platform. Cats on furniture tops are not affected.
+var SEAL = { done: new Set(), jobs: [], seals: [] };
+function sealScanJob(key, x0, x1, z0, z1, step) {
+  if (SEAL.done.has(key)) return; SEAL.done.add(key);
+  const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step);
+  SEAL.jobs.push({ key, x0, z0, step, nx, nz, row: 0, free: new Uint8Array(nx * nz) });
+}
+function sealStep(budgetMs) {
+  const job = SEAL.jobs[0]; if (!job) return;
+  const t0 = performance.now(), g = cat.grounded; cat.grounded = true;
+  while (job.row < job.nz && performance.now() - t0 < budgetMs) {
+    const z = job.z0 + (job.row + 0.5) * job.step;
+    for (let i = 0; i < job.nx; i++) job.free[job.row * job.nx + i] = blocked(job.x0 + (i + 0.5) * job.step, z, 0) ? 0 : 1;
+    job.row++;
+  }
+  cat.grounded = g;
+  if (job.row < job.nz) return;
+  SEAL.jobs.shift();
+  const { nx, nz, free, step } = job, narrow = new Uint8Array(nx * nz), lim = Math.round(0.3 / step);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i; if (!free[k]) continue;
+    let a = i, b = i; while (a > 0 && free[k - (i - a) - 1]) a--; while (b < nx - 1 && free[j * nx + b + 1]) b++;
+    let c = j, d = j; while (c > 0 && free[(c - 1) * nx + i]) c--; while (d < nz - 1 && free[(d + 1) * nx + i]) d++;
+    const wx = b - a + 1, wz = d - c + 1;
+    const edge = a === 0 || b === nx - 1 || c === 0 || d === nz - 1;
+    if (!edge && Math.min(wx, wz) < lim) narrow[k] = 1;
+  }
+  const seen = new Uint8Array(nx * nz);
+  for (let k0 = 0; k0 < nx * nz; k0++) {
+    if (!narrow[k0] || seen[k0]) continue;
+    const st = [k0], comp = []; seen[k0] = 1;
+    while (st.length) { const k = st.pop(); comp.push(k); const i = k % nx, j = (k / nx) | 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue; const kk = jj * nx + ii; if (narrow[kk] && !seen[kk]) { seen[kk] = 1; st.push(kk); } } }
+    let i0 = 1e9, i1 = -1, j0 = 1e9, j1 = -1;
+    for (const k of comp) { const i = k % nx, j = (k / nx) | 0; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+    const ex = (i1 - i0 + 1) * step, ez = (j1 - j0 + 1) * step;
+    if (comp.length * step * step > 0.8 || Math.max(ex, ez) > 2.2) continue;   // long corridors stay open
+    const r = cat.radius, cx0 = job.x0 + i0 * step, cx1 = job.x0 + (i1 + 1) * step, cz0 = job.z0 + j0 * step, cz1 = job.z0 + (j1 + 1) * step;
+    const sx = Math.min(r * 0.8, (cx1 - cx0) / 2), sz = Math.min(r * 0.8, (cz1 - cz0) / 2);
+    const s = { x0: cx0 + sx, x1: cx1 - sx, z0: cz0 + sz, z1: cz1 - sz, h: 0.45, top: true, seal: true, room: job.key };
+    colliders.push(s); SEAL.seals.push({ room: job.key, x0: cx0, x1: cx1, z0: cz0, z1: cz1 });
+  }
+}
+function sealRooms() {
+  sealScanJob('home', -HX, HX, ZB, ZF, 0.08);
+  for (const b of (W.buildings || [])) {
+    const x0 = b.x0 ?? (b.x - b.w / 2), x1 = b.x1 ?? (b.x + b.w / 2), z0 = b.z0 ?? (b.z - b.d / 2), z1 = b.z1 ?? (b.z + b.d / 2);
+    if (isFinite(x0) && isFinite(z0) && Math.abs(cat.pos.x - (x0 + x1) / 2) < 30 && Math.abs(cat.pos.z - (z0 + z1) / 2) < 30) sealScanJob('b' + Math.round(x0) + ',' + Math.round(z0), x0, x1, z0, z1, 0.1);
+  }
+  if (W.isAway && W.isAway()) { const tx = Math.floor(cat.pos.x / 20), tz = Math.floor(cat.pos.z / 20);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) sealScanJob('o' + (tx + a) + ',' + (tz + b), (tx + a) * 20, (tx + a + 1) * 20, (tz + b) * 20, (tz + b + 1) * 20, 0.2); }
+}
+setInterval(() => { try { if (started) sealRooms(); } catch (e) {} }, 700);
+setInterval(() => { try { if (started && !document.hidden) sealStep(4); } catch (e) {} }, 50);   // ~10% of a frame budget until the room is scanned
+window.__SEAL = SEAL;
+
+setInterval(() => { if (window.__game && !window.__game.blocked) { window.__game.colliders = colliders; window.__game.blocked = blocked; } }, 400);
+
+// new ElevenLabs lines (activities pack)
+const ACT_VOICE = {"ui": {"Fishing": "fishing.mp3", "Catch!": "catch.mp3", "Treasure hunt": "treasure-hunt.mp3", "Dig": "dig.mp3", "Race": "race.mp3", "Shop": "shop.mp3", "Decorate": "decorate.mp3", "Daily quests": "daily-quests.mp3", "Tap fast!": "tap-fast.mp3", "Catcher Hideout": "catcher-hideout.mp3", "Kitten": "kitten.mp3", "Puppy": "puppy.mp3", "Open": "open.mp3", "Put here": "put-here.mp3", "Rescued!": "rescued.mp3", "New friend!": "new-friend.mp3", "Catchers": "catchers.mp3", "Buy": "buy.mp3", "You win!": "you-win.mp3", "Great run!": "great-run.mp3", "Cat bed": "cat-bed.mp3", "Scratching post": "scratching-post.mp3", "Rug": "rug.mp3", "Lamp": "lamp.mp3", "Plant": "plant.mp3", "Ball": "ball.mp3", "Fish tank": "fish-tank.mp3", "Cat tree": "cat-tree.mp3", "Cushion": "cushion.mp3", "Toy mouse": "toy-mouse.mp3", "Ginger": "ginger.mp3", "Shadow": "shadow.mp3", "Snowy": "snowy.mp3", "Put away": "put-away.mp3", "Turn": "turn.mp3", "Butterfly": "butterfly.mp3", "Mouse": "mouse.mp3", "Treat": "treat.mp3", "Rescue": "rescue.mp3", "Done": "done.mp3"}, "luna": {"Uh oh! A catcher! Run!": "uh-oh-a-catcher-run.mp3", "Hold on! We're coming to save you!": "hold-on-we-re-coming-to-save-you.mp3", "Ready? Race me!": "ready-race-me.mp3"}, "lexie": {"Quick... hide in a box.": "quick-hide-in-a-box.mp3", "I'll open the cage... you're free.": "i-ll-open-the-cage-you-re-free.mp3", "Okay... let's race.": "okay-let-s-race.mp3"}, "lavender": {"Swat him! Go, go, go!": "swat-him-go-go-go.mp3", "Got him! Run, run, run!": "got-him-run-run-run.mp3", "Ready, set, race me!": "ready-set-race-me.mp3"}};
+Object.assign(UI_VOICE, ACT_VOICE.ui); for (const id of ['luna', 'lexie', 'lavender']) if (ANIMALS[id] && ACT_VOICE[id]) Object.assign(ANIMALS[id].voice.clips, ACT_VOICE[id]);
+
+// ===================== ACTIVITIES PACK (fishing, critters, treasure, races, shop + decorate, daily quests, townsfolk, catchers) =====================
+// Models: every person / prop has a GLB slot. glb:null = simple placeholder shapes. When a real Meshy GLB arrives, set the path
+// (compressed with _tools/compress_glb.sh) and the humanoid clips are found by name (idle, walk, run, sneak, grab, carry, stumble).
+const HUMAN_CLIPS = { idle: /^idle|idle_\d+$/i, walk: /^walking$|casual_walk|walk/i, run: /^running$|run_0?\d|run/i, sneak: /cautious|crouch_walk|sneak/i, grab: /collect|grab|pick/i, carry: /carry/i, stumble: /stumble|dizzy|hit/i, wave: /wave/i, throw: /throw|toss/i };
+const ACT_MODELS = {
+  catcher: { glb: 'models/catcher.glb', height: 1.78, clips: HUMAN_CLIPS, color: '#c9b38a', tints: ['#ffffff', '#e8f0ff'] },
+  catcher_guard: { glb: 'models/catcher.glb', height: 1.72, clips: HUMAN_CLIPS, color: '#c9b38a', tints: ['#f4e6ff'] },   // swappable slot: female officer stationed at the Animal Control building
+  catcher_patrol2: { glb: 'models/catcher.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#c9b38a', tints: ['#e4f5dc'] }, // swappable slot: 2nd male officer patrolling town
+  baker: { glb: null, height: 1.7, clips: HUMAN_CLIPS, color: '#fffaf0', hat: '#ffffff' },
+  kid: { glb: null, height: 1.15, clips: HUMAN_CLIPS, color: '#7ec8e3', hat: null },
+  carrier: { glb: 'models/carrier.glb', size: [0.95, 0.62, 0.62], color: '#8fb6d8' },
+  van: { glb: 'models/van.glb', size: [2.1, 2.1, 4.6], color: '#f4f6f8' },
+  hideout: { glb: 'models/hideout.glb', size: [14, 5.5, 9], color: '#c9d3dc' },
+  cage: { glb: null, size: [1.1, 1.0, 1.0], color: '#9aa4ad' },
+  rod: { glb: null, color: '#a0703c' }, fish: { glb: null, color: '#ff9f43' }, chest: { glb: null, color: '#b07a3c' },
+};
+const glbCache = {};
+function actGlb(path) { if (!glbCache[path]) glbCache[path] = load(path); return glbCache[path]; }
+function primMat(c, o = {}) { return new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, ...o }); }
+function placeholderPerson(slot) {
+  const S = ACT_MODELS[slot], h = S.height || 1.7, g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(h * 0.16, h * 0.42, 4, 10), primMat(S.color)); body.position.y = h * 0.42; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(h * 0.11, 16, 12), primMat('#f2c9a0')); head.position.y = h * 0.84; head.castShadow = true; g.add(head);
+  if (S.hat) { const hat = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.1, h * 0.12, h * 0.12, 14), primMat(S.hat)); hat.position.y = h * 0.97; g.add(hat); }
+  for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(h * 0.05, h * 0.22, 3, 8), primMat('#4a5a7a')); leg.position.set(s * h * 0.07, h * 0.14, 0); leg.name = 'leg' + s; g.add(leg); }
+  g.userData.prim = true; return g;
+}
+// a person: placeholder at once, real GLB swapped in when it loads
+function makePerson(slot, tintIdx = 0) {
+  const S = ACT_MODELS[slot], root = new THREE.Group(), P = { slot, root, model: placeholderPerson(slot), mixer: null, actions: {}, cur: null, h: S.height || 1.7 };
+  root.add(P.model); scene.add(root);
+  if (S.glb) actGlb(S.glb).then(g => {
+    if (!root.parent && !P.keep) return;
+    const m = SkeletonUtils.clone(g.scene);
+    const bb = new THREE.Box3().setFromObject(m), s = P.h / Math.max(0.01, bb.max.y - bb.min.y);
+    m.scale.setScalar(s); m.position.y = -bb.min.y * s;
+    const tint = S.tints ? S.tints[tintIdx % S.tints.length] : null;
+    m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; n.material = n.material.clone(); if (tint) n.material.color.set(tint); } });
+    P.mixer = new THREE.AnimationMixer(m);
+    for (const [k, re] of Object.entries(S.clips || {})) { const c = g.animations.find(a => re.test(a.name)); if (c) P.actions[k] = P.mixer.clipAction(c); }
+    // exact names win over loose matches (Meshy/Mixamo officer)
+    const exact = { idle: 'Idle_11', walk: 'Walking', run: 'Running', sneak: 'Cautious_Crouch_Walk_Forward', grab: 'Collect_Object', carry: 'Carry_Heavy_Object_Walk', stumble: 'Stumble_Walk' };
+    for (const [k, n] of Object.entries(exact)) { const c = g.animations.find(a => a.name === n); if (c) P.actions[k] = P.mixer.clipAction(c); }
+    if (!P.actions.idle && g.animations[0]) P.actions.idle = P.mixer.clipAction(g.animations[0]);
+    root.remove(P.model); P.model = m; root.add(m); const want = P.want || 'idle'; P.cur = null; personAnim(P, want);
+  }).catch(e => console.warn('model', slot, e));
+  return P;
+}
+function personAnim(P, name, fade = 0.25) {
+  P.want = name;
+  const a = P.actions[name] || P.actions[name === 'sneak' ? 'walk' : name === 'carry' ? 'walk' : 'idle'] || P.actions.idle;
+  if (!a || a === P.cur) return;
+  a.reset().fadeIn(fade).play(); if (P.cur) P.cur.fadeOut(fade); P.cur = a;
+}
+function personUpdate(P, dt, moving) {
+  if (P.mixer) { P.mixer.update(dt); return; }
+  // placeholder: legs swing while moving, gentle bob
+  const t = performance.now() / 1000, sp = moving ? 9 : 0;
+  P.model.children.forEach(c => { if (c.name === 'leg-1') c.rotation.x = Math.sin(t * sp) * 0.5; if (c.name === 'leg1') c.rotation.x = -Math.sin(t * sp) * 0.5; });
+  P.model.position.y = moving ? Math.abs(Math.sin(t * sp)) * 0.04 : 0;
+  P.model.rotation.z = P.want === 'stumble' ? Math.sin(t * 14) * 0.25 : 0;
+}
+function removePerson(P) { if (P && P.root.parent) P.root.parent.remove(P.root); }
+// people only mumble: a soft wordless hum
+function mumble(vol = 0.06) { try { const base = 160 + Math.random() * 60; for (let i = 0; i < 3; i++) tone(base * (1 + (Math.random() - 0.5) * 0.25), 0.16, 'triangle', vol, (Math.random() - 0.5) * 60, i * 0.17); } catch (e) {} }
+function bark() { tone(260, 0.08, 'square', 0.07, -120); tone(230, 0.1, 'square', 0.06, -90, 0.13); }
+function labelSprite(text, w = 256, h = 96, bg = '#fff8f0', fg = '#4a2c55') {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = bg; g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 26); g.fill(); g.stroke();
+  g.font = 'bold ' + Math.round(h * 0.5) + 'px system-ui, Apple Color Emoji, Segoe UI Emoji'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = fg; g.fillText(text, w / 2, h / 2 + 2);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true })); sp.renderOrder = 20; sp.scale.set(w / 200, h / 200, 1); return sp;
+}
+function emojiSprite(e, s = 0.6) { const sp = labelSprite(e, 128, 128, 'rgba(0,0,0,0)'); sp.scale.set(s, s, 1); return sp; }
+// health bar like Dog Sim's: green on dark, nobody gets hurt (it's "dizzy" meter for catchers)
+function hpBar() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 20;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true })); sp.renderOrder = 21; sp.scale.set(0.9, 0.14, 1);
+  sp.userData.set = v => { const g = c.getContext('2d'); g.clearRect(0, 0, 128, 20); g.fillStyle = '#2b2233cc'; g.beginPath(); g.roundRect(0, 0, 128, 20, 9); g.fill(); g.fillStyle = v > 0.5 ? '#6fdc6f' : v > 0.25 ? '#ffd23f' : '#ff8a5c'; g.beginPath(); g.roundRect(3, 3, Math.max(0, 122 * v), 14, 7); g.fill(); sp.material.map.needsUpdate = true; };
+  sp.userData.set(1); return sp;
+}
+function groundY(x, z) { try { return Math.max(0, W.groundAt ? (W.groundAt(x, z, 0) || 0) : 0); } catch (e) { return 0; } }
+function freeAt(x, z, r = 0.45) { const g = cat.grounded; cat.grounded = true; const b = blocked(x, z, 0); cat.grounded = g; return !b && !W.blockAt(x, z, 0, r); }
+function outdoorsNow() { return W.isAway() && !W.inBuilding(cat.pos.x, cat.pos.z); }
+function actSay(line) {
+  // a sister says it (only the sisters talk); other animals: the line shows as a picture bubble only
+  const sis = ['luna', 'lexie', 'lavender'];
+  const owner = sis.find(id => ANIMALS[id] && ANIMALS[id].voice.clips && ANIMALS[id].voice.clips[line]);
+  if (!owner) return;
+  if (activeId === owner) { say(line, owner); return; }
+  const n = npcs.find(x => x.id === owner && x.model); if (n) catSay(n, line, '💬');
+}
+function actNarr(name) { try { narrate(name); } catch (e) {} }
+function hasLine(id, line) { return !!(ANIMALS[id] && ANIMALS[id].voice.clips[line]); }
+
+// ---------- UI: activity chip (top centre), big tap button, panels ----------
+function el(tag, id, cls, html) { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+const actHud = el('div', 'actHud', 'hidden'); $('hud').appendChild(actHud);
+const actTap = el('button', 'actTap', 'hidden'); actTap.setAttribute('aria-label', 'tap'); $('hud').appendChild(actTap);
+const dqBtn = el('button', 'btnDaily', 'round', '📅'); dqBtn.setAttribute('aria-label', 'daily quests'); dqBtn.dataset.narrate = 'Daily quests'; $('topbtns').insertBefore(dqBtn, $('btnPause'));
+const decoBtn = el('button', 'btnDecor', 'round hidden', '🛋️'); decoBtn.setAttribute('aria-label', 'decorate'); decoBtn.dataset.narrate = 'Decorate'; $('topbtns').insertBefore(decoBtn, $('btnPause'));
+const actPanel = el('div', 'actPanel', 'screen hidden'); document.body.appendChild(actPanel);
+let actTapFn = null;
+function showTap(ico, fn, narr) { actTap.innerHTML = '<span>' + ico + '</span>'; actTap.classList.remove('hidden'); actTapFn = fn; if (narr) actTap.dataset.narrate = narr; }
+function hideTap() { actTap.classList.add('hidden'); actTapFn = null; }
+actTap.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (actTapFn) actTapFn(); });
+function chip(html) { actHud.innerHTML = html; actHud.classList.remove('hidden'); }
+function unchip() { actHud.classList.add('hidden'); }
+function openPanel(html, wire) { actPanel.innerHTML = '<div class="apCard">' + html + '</div>'; actPanel.classList.remove('hidden'); playing = false; wire(actPanel); }
+function closePanel() { actPanel.classList.add('hidden'); playing = true; }
+
+// ---------- daily quests: 3 a day, picture cards, 20 coins each, 50 bonus for all 3 ----------
+const DQ_POOL = [
+  { id: 'fish', ico: '🎣', goal: 2 }, { id: 'butterfly', ico: '🦋', goal: 3 }, { id: 'mouse', ico: '🐭', goal: 2 }, { id: 'treasure', ico: '❌', goal: 1 },
+  { id: 'race', ico: '🏁', goal: 1 }, { id: 'swat', ico: '🐾', goal: 2 }, { id: 'shop', ico: '🛍️', goal: 1 }, { id: 'pet', ico: '🧒', goal: 1 }, { id: 'treat', ico: '🍪', goal: 1 }, { id: 'rescue', ico: '🔓', goal: 1 },
+];
+function todayKey() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function dqEnsure() {
+  if (save.daily && save.daily.day === todayKey()) return save.daily;
+  const pool = DQ_POOL.slice(); const list = [];
+  let seed = [...todayKey()].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
+  while (list.length < 3) { seed = (seed * 1103515245 + 12345) >>> 0; const q = pool.splice(seed % pool.length, 1)[0]; list.push({ id: q.id, n: 0, goal: q.goal, done: false }); }
+  save.daily = { day: todayKey(), list, bonus: false }; persist(); return save.daily;
+}
+function dq(id, n = 1) {
+  const D = dqEnsure(); const q = D.list.find(x => x.id === id && !x.done); if (!q) return;
+  q.n = Math.min(q.goal, q.n + n);
+  if (q.n >= q.goal) { q.done = true; save.coins = (save.coins || 0) + 20; save.actXp = (save.actXp || 0) + 1; try { sfx.fanfare(); } catch (e) {} spawnHeart(cat.pos.x, cat.pos.y + 1.1, cat.pos.z, '📅'); actNarr('Done'); }
+  if (!D.bonus && D.list.every(x => x.done)) { D.bonus = true; save.coins += 50; setTimeout(() => { showRaceCount('🏆'); setTimeout(() => $('raceCount').classList.add('hidden'), 1500); }, 600); }
+  persist(); try { updateWorldHud(); } catch (e) {}
+  dqBtn.classList.toggle('dot', D.list.some(x => !x.done));
+}
+function openDaily() {
+  const D = dqEnsure();
+  const rows = D.list.map(q => { const P = DQ_POOL.find(p => p.id === q.id); return '<div class="dqRow' + (q.done ? ' done' : '') + '"><span class="dqIco">' + P.ico + '</span><span class="dqBar"><i style="width:' + Math.round(q.n / q.goal * 100) + '%"></i></span><span class="dqN">' + q.n + '/' + q.goal + '</span><span class="dqRw">' + (q.done ? '✅' : '🪙 20') + '</span></div>'; }).join('');
+  openPanel('<div class="apHead">📅</div>' + rows + '<div class="dqBonus' + (D.bonus ? ' done' : '') + '">🎁 🪙 50</div><button class="apBtn" id="apClose" aria-label="done" data-narrate="Done">✅</button>', p => { p.querySelector('#apClose').onclick = closePanel; });
+  actNarr('Daily quests');
+}
+dqBtn.onclick = openDaily;
+
+// ---------- fishing at the lake dock ----------
+const FISHSPOT = { x: 2, z: -121.6 };
+const FISH = { on: false, phase: null, t: 0, bob: null, rod: null };
+function fishStart() {
+  if (FISH.on) return; FISH.on = true; FISH.phase = 'wait'; FISH.t = 1.6 + Math.random() * 2.4; FISH.gotT = 0;
+  cat.yaw = Math.PI; cat.state = 'sniff'; cat.stateT = 0.4;
+  if (!FISH.bob) { FISH.bob = new THREE.Group(); const a = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), primMat('#ff5a5a')); const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), primMat('#ffffff')); FISH.bob.add(a, b); scene.add(FISH.bob); }
+  FISH.bob.visible = true; FISH.bob.position.set(cat.pos.x, 0.02, cat.pos.z - 2.6);
+  chip('🎣 <span class="dots">···</span>'); actNarr('Fishing'); hideTap();
+}
+function fishStop() { FISH.on = false; if (FISH.bob) FISH.bob.visible = false; unchip(); hideTap(); }
+function fishCatch() {
+  if (FISH.phase !== 'bite') return;
+  FISH.phase = 'got'; FISH.t = 1.3; hideTap();
+  const f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), primMat(['#ff9f43', '#7ad3ff', '#ffd23f', '#ff8ad8'][Math.floor(Math.random() * 4)])); f.scale.set(1.5, 0.7, 0.6);
+  f.position.copy(FISH.bob.position); scene.add(f); FISH.fishObj = f; FISH.fv = { x: (cat.pos.x - f.position.x) / 1.0, y: 4, z: (cat.pos.z - f.position.z) / 1.0 };
+  try { sfx.splash(); } catch (e) {} worldCoin(5, cat.pos.x, cat.pos.y, cat.pos.z); dq('fish'); actNarr('Catch!');
+  chip('🎣 🐟 ✨');
+}
+function updateFishing(dt) {
+  const near = Math.hypot(cat.pos.x - FISHSPOT.x, cat.pos.z - FISHSPOT.z);
+  if (FISH.on && near > 2.6) fishStop();
+  if (FISH.fishObj) { const f = FISH.fishObj; FISH.fv.y -= 9 * dt; f.position.x += FISH.fv.x * dt; f.position.y += FISH.fv.y * dt; f.position.z += FISH.fv.z * dt; f.rotation.z += dt * 8; if (f.position.y < -0.5 || FISH.fv.y < -5) { scene.remove(f); FISH.fishObj = null; spawnHeart(cat.pos.x, cat.pos.y + 0.8, cat.pos.z, '💖'); } }
+  if (!FISH.on) return;
+  FISH.t -= dt; const b = FISH.bob, t = performance.now() / 1000;
+  if (FISH.phase === 'wait') { b.position.y = 0.02 + Math.sin(t * 2) * 0.02; if (FISH.t <= 0) { FISH.phase = 'bite'; FISH.t = 1.6; showTap('🐟', fishCatch, 'Catch!'); chip('🎣 ❗'); try { sfx.splash(); } catch (e) {} } }
+  else if (FISH.phase === 'bite') { b.position.y = -0.05 + Math.sin(t * 22) * 0.05; if (FISH.t <= 0) { FISH.phase = 'wait'; FISH.t = 1.5 + Math.random() * 2; hideTap(); chip('🎣 <span class="dots">···</span>'); spawnHeart(b.position.x, 0.4, b.position.z, '💦'); } }
+  else if (FISH.phase === 'got') { if (FISH.t <= 0) { FISH.phase = 'wait'; FISH.t = 2 + Math.random() * 2.5; chip('🎣 <span class="dots">···</span>'); } }
+}
+
+// ---------- butterflies and mice (catch and let go) ----------
+const CRIT = [];
+function makeButterfly(x, z) {
+  const g = new THREE.Group(), col = ['#ff9ad5', '#9ad7ff', '#ffe066', '#c3a6ff'][CRIT.length % 4];
+  const wm = new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 0.6 });
+  const L = new THREE.Mesh(new THREE.CircleGeometry(0.13, 12), wm), R = L.clone();
+  L.position.x = -0.1; R.position.x = 0.1; L.rotation.x = R.rotation.x = -Math.PI / 2;
+  const pl = new THREE.Group(), pr = new THREE.Group(); pl.add(L); pr.add(R); g.add(pl, pr);
+  const bd = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.12, 2, 6), primMat('#5a4060')); bd.rotation.x = Math.PI / 2; g.add(bd);
+  g.position.set(x, 0.9, z); scene.add(g);
+  return { kind: 'butterfly', obj: g, wings: [pl, pr], x, z, hx: x, hz: z, y: 0.9, t: Math.random() * 10, away: 0 };
+}
+function makeMouse(x, z) {
+  const g = new THREE.Group(), m = primMat('#b8b0b8');
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 9), m); b.scale.set(0.8, 0.7, 1.3); b.position.y = 0.08; g.add(b);
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), primMat('#ffb6c8', { side: THREE.DoubleSide })); e.position.set(s * 0.06, 0.17, 0.08); g.add(e); }
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.004, 0.25, 5), primMat('#e8a0b0')); tail.rotation.x = Math.PI / 2.3; tail.position.set(0, 0.06, -0.2); g.add(tail);
+  g.position.set(x, 0, z); scene.add(g);
+  return { kind: 'mouse', obj: g, x, z, hx: x, hz: z, y: 0, t: Math.random() * 10, tx: x, tz: z, away: 0 };
+}
+let critMade = false;
+function makeCritters() {
+  if (critMade) return; critMade = true;
+  const spots = [[-10, -64], [0, -70], [14, -80], [30, -66], [44, -90], [-8, -44], [10, -48], [-14, -26], [80, -36], [104, -40]];
+  spots.forEach(([x, z], i) => { if (freeAt(x, z)) CRIT.push(makeButterfly(x, z)); });
+  for (const [x, z] of [[6, -64], [22, -76], [-16, -84], [70, -50], [96, -30], [-12, -36]]) if (freeAt(x, z)) CRIT.push(makeMouse(x, z));
+}
+function catchCritter(c) {
+  if (c.away > 0) return;
+  c.away = 9; spawnHeart(c.obj.position.x, c.obj.position.y + 0.4, c.obj.position.z, c.kind === 'butterfly' ? '🦋' : '🐭');
+  spawnHeart(cat.pos.x, cat.pos.y + 0.9, cat.pos.z, '✨'); worldCoin(2, cat.pos.x, cat.pos.y, cat.pos.z);
+  try { sfx.pop(); } catch (e) {} dq(c.kind); actNarr(c.kind === 'butterfly' ? 'Butterfly' : 'Mouse');
+}
+function updateCritters(dt) {
+  if (!started || !W.isAway()) { for (const c of CRIT) c.obj.visible = false; return; }
+  for (const c of CRIT) {
+    const far = Math.hypot(c.hx - cat.pos.x, c.hz - cat.pos.z) > 45; c.obj.visible = !far; if (far) continue;
+    c.t += dt; if (c.away > 0) c.away -= dt;
+    const dc = Math.hypot(c.x - cat.pos.x, c.z - cat.pos.z);
+    if (c.kind === 'butterfly') {
+      const flee = c.away > 0 ? 2.2 : 0;
+      c.x = c.hx + Math.sin(c.t * 0.7) * 2.2 + Math.sin(c.t * 0.31) * 1.2; c.z = c.hz + Math.cos(c.t * 0.53) * 2.2;
+      c.y = 0.8 + Math.sin(c.t * 2.1) * 0.35 + flee;
+      c.obj.position.set(c.x, c.y, c.z); c.obj.rotation.y = c.t * 0.7;
+      const f = Math.sin(c.t * 18) * 0.9; c.wings[0].rotation.z = f; c.wings[1].rotation.z = -f;
+      // a jump that reaches it, or a claw swipe, catches it
+      if (c.away <= 0 && dc < 0.75 && cat.pos.y + 0.6 > c.y - 0.45) catchCritter(c);
+    } else {
+      if (c.away <= 0 && dc < 3 && !cat.caught) { const a = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); c.tx = c.x + Math.sin(a) * 2; c.tz = c.z + Math.cos(a) * 2; }
+      else if (Math.hypot(c.tx - c.x, c.tz - c.z) < 0.2) { c.tx = c.hx + (Math.random() - 0.5) * 6; c.tz = c.hz + (Math.random() - 0.5) * 6; }
+      const dx = c.tx - c.x, dz = c.tz - c.z, d = Math.hypot(dx, dz);
+      if (d > 0.05) { const sp = (dc < 3 ? 2.3 : 0.9) * dt, nx = c.x + dx / d * sp, nz = c.z + dz / d * sp; if (freeAt(nx, nz, 0.15)) { c.x = nx; c.z = nz; } else { c.tx = c.hx; c.tz = c.hz; } c.obj.rotation.y = Math.atan2(dx, dz); }
+      c.obj.position.set(c.x, groundY(c.x, c.z), c.z); c.obj.visible = c.away <= 7;
+      if (c.away <= 0 && dc < 0.55 && cat.state === 'pounce') catchCritter(c);
+    }
+  }
+}
+
+// ---------- treasure hunt: a map X, warmer/colder chip, dig ----------
+const TREASURE = { on: false, x: 0, z: 0, pinX: 0, pinZ: 0, digs: 0, chest: null };
+function treasureNew() {
+  for (let i = 0; i < 60; i++) {
+    const a = [[-20, 50, -95, -60], [-16, 16, -52, -22], [66, 124, -78, -22]][i % 3];
+    const x = a[0] + Math.random() * (a[1] - a[0]), z = a[2] + Math.random() * (a[3] - a[2]);
+    if (!freeAt(x, z, 0.8) || W.inBuilding(x, z) || W.inHome(x, z)) continue;
+    const pa = Math.random() * Math.PI * 2, pd = 5 + Math.random() * 3;
+    Object.assign(TREASURE, { on: true, x, z, pinX: x + Math.sin(pa) * pd, pinZ: z + Math.cos(pa) * pd, digs: 0 });
+    save.treasure = { x, z, pinX: TREASURE.pinX, pinZ: TREASURE.pinZ }; persist();
+    const old = W.places.find(p => p.id === 'treasure'); if (old) W.places.splice(W.places.indexOf(old), 1);
+    W.places.push({ id: 'treasure', icon: '❌', label: 'Treasure hunt', x: TREASURE.pinX, z: TREASURE.pinZ, area: W.areaOf(TREASURE.pinX, TREASURE.pinZ) });
+    try { buildMap(); } catch (e) {}
+    return;
+  }
+}
+function treasureDig() {
+  if (!TREASURE.on) return;
+  TREASURE.digs++; cat.state = 'scratch'; cat.stateT = 0.35; spawnHeart(TREASURE.x, 0.3, TREASURE.z, '🟫'); try { sfx.swoosh(); } catch (e) {}
+  if (TREASURE.digs === 1) actNarr('Dig');
+  if (TREASURE.digs < 5) return;
+  TREASURE.on = false; hideTap();
+  const ch = new THREE.Group(); const box = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.48), primMat('#b07a3c')); box.position.y = 0.21; const lid = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.5), primMat('#d9a441', { metalness: 0.3 })); lid.position.y = 0.48; ch.add(box, lid);
+  ch.position.set(TREASURE.x, -0.4, TREASURE.z); scene.add(ch); TREASURE.chest = { obj: ch, lid, t: 0 };
+  worldCoin(30, TREASURE.x, 0.6, TREASURE.z); dq('treasure'); try { sfx.fanfare(); } catch (e) {}
+  const item = DECOR_ITEMS[Math.floor(Math.random() * DECOR_ITEMS.length)]; decorGive(item.id); spawnHeart(TREASURE.x, 1.3, TREASURE.z, item.ico);
+  actNarr('You win!'); unchip();
+  setTimeout(treasureNew, 4000);
+}
+function updateTreasure(dt) {
+  if (TREASURE.chest) { const C = TREASURE.chest; C.t += dt; C.obj.position.y = Math.min(0, -0.4 + C.t * 0.8); C.lid.rotation.x = -Math.min(1.2, Math.max(0, C.t - 0.6) * 2); if (C.t > 6) { scene.remove(C.obj); TREASURE.chest = null; } }
+  if (!TREASURE.on || !started) return;
+  const d = Math.hypot(cat.pos.x - TREASURE.x, cat.pos.z - TREASURE.z);
+  if (d < 24 && W.isAway() && !FISH.on && !CATCH.held) {
+    chip('❌ ' + (d < 2 ? '🔥🔥🔥' : d < 6 ? '🔥🔥' : d < 12 ? '🔥' : '❄️'));
+    if (d < 1.3) { if (!actTapFn) showTap('⛏️', treasureDig, 'Dig'); } else if (actTapFn === treasureDig) hideTap();
+  } else if (actHud.innerHTML.startsWith('❌')) { unchip(); if (actTapFn === treasureDig) hideTap(); }
+}
+
+// ---------- obstacle course race: a friend races you; rubber-banded so it's close ----------
+const CRACE = { on: false, who: null, temp: null, u: 0, won: null };
+async function courseRacer() {
+  const n = npcs.find(x => x.model && x.id !== activeId);
+  if (n) return { n, temp: false };
+  try { const b = await buildBody(activeId === 'kitten' ? 'puppy' : 'kitten'); const ag = makeAgent(new THREE.Vector3(3, 0, -23.5)); Object.assign(ag, b); ag.root = new THREE.Group(); ag.root.add(b.model); scene.add(ag.root); ag.id = b.id; return { n: ag, temp: true }; } catch (e) { return null; }
+}
+function cpPos(u) { const i = Math.min(COURSE_CP.length - 2, Math.floor(u)), f = Math.min(1, u - i), a = COURSE_CP[i], b = COURSE_CP[i + 1]; return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, yaw: Math.atan2(b.x - a.x, b.z - a.z) }; }
+function updateCourseRace(dt) {
+  const C = W.course; if (!C) return;
+  if (C.on && !CRACE.on && !CRACE.starting) {
+    CRACE.starting = true;
+    courseRacer().then(r => { CRACE.starting = false; if (!r || !W.course.on) { if (r && r.temp) scene.remove(r.n.root); return; } Object.assign(CRACE, { on: true, who: r.n, temp: r.temp, u: 0, won: null }); if (!r.temp) r.n.social = { kind: 'act' }; actNarr('Race');
+      const sis = ['luna', 'lexie', 'lavender'].find(id => r.n.id === id); if (sis) actSay(sis === 'luna' ? 'Ready? Race me!' : sis === 'lexie' ? "Okay... let's race." : 'Ready, set, race me!'); });
+  }
+  if (!CRACE.on) return;
+  const n = CRACE.who, myU = typeof CA !== 'undefined' ? CA.cp : 0;
+  const gap = CRACE.u - myU, sp = 1.05 * (gap > 1.5 ? 0.55 : gap < -1.5 ? 1.5 : 1);
+  if (CRACE.u < COURSE_CP.length - 1) CRACE.u = Math.min(COURSE_CP.length - 1, CRACE.u + sp * dt * 0.55);
+  const p = cpPos(CRACE.u); n.pos.set(p.x, p.y, p.z); n.yaw = p.yaw; if (n.root) { n.root.position.copy(n.pos); n.root.rotation.y = n.yaw; }
+  try { playAnimOn(n, 'run'); if (n.mixer && CRACE.temp) n.mixer.update(dt); } catch (e) {}
+  if (CRACE.u >= COURSE_CP.length - 1 && CRACE.won == null) CRACE.won = false;
+  if (!C.on) {   // player finished or left the course
+    const finished = C.finish && Math.hypot(cat.pos.x - C.finish.x, cat.pos.z - C.finish.z) < 2;
+    if (finished) { if (CRACE.won !== false) { worldCoin(10, cat.pos.x, cat.pos.y, cat.pos.z); actNarr('You win!'); } else { worldCoin(3, cat.pos.x, cat.pos.y, cat.pos.z); actNarr('Great run!'); } dq('race'); }
+    if (CRACE.temp) scene.remove(n.root); else { n.social = null; }
+    CRACE.on = false; CRACE.who = null;
+  }
+}
+
+// ---------- townsfolk: the baker tosses treats, kids pet cats (people only mumble) ----------
+const FOLK = { made: false, baker: null, kids: [], treats: [], bakerT: 0 };
+function makeFolk() {
+  if (FOLK.made) return; FOLK.made = true;
+  const b = makePerson('baker'); b.root.position.set(102.6, 0, -58.6); b.root.rotation.y = 0; b.x = 102.6; b.z = -58.6; FOLK.baker = b;
+  for (const [x, z, c] of [[-6, -31, '#7ec8e3'], [7, -33, '#ffb3c7']]) { ACT_MODELS.kid.color = c; const k = makePerson('kid'); k.hx = x; k.hz = z; k.x = x; k.z = z; k.tx = x; k.tz = z; k.petT = 0; k.root.position.set(x, 0, z); FOLK.kids.push(k); }
+}
+function updateFolk(dt) {
+  if (!FOLK.made) return;
+  const away = W.isAway();
+  const B = FOLK.baker; B.root.visible = away; FOLK.bakerT -= dt;
+  if (away) {
+    const d = Math.hypot(cat.pos.x - B.x, cat.pos.z - B.z);
+    B.root.rotation.y = d < 8 ? Math.atan2(cat.pos.x - B.x, cat.pos.z - B.z) : 0; personAnim(B, 'idle'); personUpdate(B, dt, false);
+    if (d < 4 && FOLK.bakerT <= 0 && !cat.caught) {
+      FOLK.bakerT = 20; mumble(); personAnim(B, 'throw');
+      const t = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.04, 8, 14), primMat('#e0a060')); t.rotation.x = Math.PI / 2; t.position.set(B.x, 1.2, B.z); scene.add(t);
+      const tx = cat.pos.x + (Math.random() - 0.5) * 0.8, tz = cat.pos.z + (Math.random() - 0.5) * 0.8;
+      FOLK.treats.push({ obj: t, x0: B.x, z0: B.z, tx, tz, t: 0, landed: false });
+    }
+  }
+  for (const T of FOLK.treats.slice()) {
+    if (!T.landed) { T.t += dt / 0.9; const u = Math.min(1, T.t); T.obj.position.set(T.x0 + (T.tx - T.x0) * u, 1.2 + Math.sin(u * Math.PI) * 1.2 - 1.15 * u + 0.05, T.z0 + (T.tz - T.z0) * u); if (u >= 1) T.landed = true; }
+    else if (Math.hypot(cat.pos.x - T.tx, cat.pos.z - T.tz) < 0.7) { scene.remove(T.obj); FOLK.treats.splice(FOLK.treats.indexOf(T), 1); save.energy = Math.min(100, (save.energy || 0) + 25); spawnHeart(cat.pos.x, cat.pos.y + 0.8, cat.pos.z, '😋'); try { sfx.coin(); } catch (e) {} dq('treat'); actNarr('Treat'); }
+  }
+  for (const k of FOLK.kids) {
+    k.root.visible = away; if (!away) continue;
+    k.petT -= dt;
+    const d = Math.hypot(cat.pos.x - k.x, cat.pos.z - k.z);
+    let moving = false;
+    if (d < 1.6 && k.petT <= 0 && !cat.caught) { k.petT = 14; k.pet = 2.2; mumble(0.05); spawnHeart(cat.pos.x, cat.pos.y + 0.8, cat.pos.z, '💖'); try { sfx.purr(); } catch (e) {} dq('pet'); }
+    if (k.pet > 0) { k.pet -= dt; k.root.rotation.y = Math.atan2(cat.pos.x - k.x, cat.pos.z - k.z); k.model.scale.y = 0.8; if (Math.random() < dt * 3) spawnHeart(cat.pos.x, cat.pos.y + 0.7, cat.pos.z, '💗'); }
+    else {
+      k.model.scale.y = 1;
+      if (Math.hypot(k.tx - k.x, k.tz - k.z) < 0.2) { k.tx = k.hx + (Math.random() - 0.5) * 8; k.tz = k.hz + (Math.random() - 0.5) * 6; }
+      const dx = k.tx - k.x, dz = k.tz - k.z, dd = Math.hypot(dx, dz);
+      if (dd > 0.05) { const nx = k.x + dx / dd * 0.9 * dt, nz = k.z + dz / dd * 0.9 * dt; if (freeAt(nx, nz, 0.3) && Math.hypot(nx - cat.pos.x, nz - cat.pos.z) > 0.6) { k.x = nx; k.z = nz; moving = true; } else { k.tx = k.hx; k.tz = k.hz; } k.root.rotation.y = Math.atan2(dx, dz); }
+    }
+    k.root.position.set(k.x, 0, k.z); personAnim(k, moving ? 'walk' : 'idle'); personUpdate(k, dt, moving);
+  }
+}
+
+// ---------- toy and furniture shop (Toys shop in town) + decorate your home ----------
+const DECOR_ITEMS = [
+  { id: 'bed', ico: '🛏️', name: 'Cat bed', price: 40, w: 0.9, d: 0.7, h: 0.22, col: '#ff9ac1' },
+  { id: 'post', ico: '🪵', name: 'Scratching post', price: 35, w: 0.45, d: 0.45, h: 0.9, col: '#d8b98a' },
+  { id: 'rug', ico: '🟣', name: 'Rug', price: 25, w: 1.8, d: 1.2, h: 0.02, col: '#b79be8', flat: true },
+  { id: 'lamp', ico: '💡', name: 'Lamp', price: 30, w: 0.4, d: 0.4, h: 1.4, col: '#ffe08a' },
+  { id: 'plant', ico: '🪴', name: 'Plant', price: 20, w: 0.45, d: 0.45, h: 0.8, col: '#6cc070' },
+  { id: 'ball', ico: '⚽', name: 'Ball', price: 10, w: 0.3, d: 0.3, h: 0.3, col: '#ff6b6b', toy: true },
+  { id: 'tank', ico: '🐠', name: 'Fish tank', price: 60, w: 1.0, d: 0.5, h: 0.75, col: '#8fd3ff' },
+  { id: 'tree', ico: '🌲', name: 'Cat tree', price: 80, w: 0.8, d: 0.8, h: 1.5, col: '#c9a77a' },
+  { id: 'cushion', ico: '🟠', name: 'Cushion', price: 15, w: 0.7, d: 0.7, h: 0.14, col: '#ffb36b' },
+  { id: 'toymouse', ico: '🐭', name: 'Toy mouse', price: 8, w: 0.25, d: 0.25, h: 0.12, col: '#c8c0c8', toy: true },
+];
+const DECOR_NAME = { bed: 'Cat bed', post: 'Scratching post', rug: 'Rug', lamp: 'Lamp', plant: 'Plant', ball: 'Ball', tank: 'Fish tank', tree: 'Cat tree', cushion: 'Cushion', toymouse: 'Toy mouse' };
+function decorSave() { save.decor = save.decor || { inv: {}, placed: [] }; return save.decor; }
+function decorGive(id) { const D = decorSave(); D.inv[id] = (D.inv[id] || 0) + 1; persist(); }
+function decorMesh(it) {
+  const g = new THREE.Group(), m = primMat(it.col);
+  if (it.id === 'bed' || it.id === 'cushion') { const c = new THREE.Mesh(new THREE.CylinderGeometry(it.w / 2, it.w / 2, it.h, 20), m); c.scale.z = it.d / it.w; c.position.y = it.h / 2; g.add(c); if (it.id === 'bed') { const r = new THREE.Mesh(new THREE.TorusGeometry(it.w / 2 - 0.05, 0.07, 8, 20), primMat('#ffd0e4')); r.rotation.x = Math.PI / 2; r.scale.y = it.d / it.w; r.position.y = it.h; g.add(r); } }
+  else if (it.id === 'post') { const b = new THREE.Mesh(new THREE.BoxGeometry(it.w, 0.06, it.d), primMat('#f0e0c0')); b.position.y = 0.03; const p = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, it.h, 12), m); p.position.y = it.h / 2; g.add(b, p); }
+  else if (it.id === 'rug') { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, it.h, 28), m); r.scale.set(it.w, 1, it.d); r.position.y = 0.01; g.add(r); }
+  else if (it.id === 'lamp') { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, it.h, 8), primMat('#888')); p.position.y = it.h / 2; const s = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.3, 16, 1, true), primMat(it.col, { emissive: '#ffcc55', emissiveIntensity: 0.5, side: THREE.DoubleSide })); s.position.y = it.h; const b = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.05, 14), primMat('#888')); g.add(p, s, b); }
+  else if (it.id === 'plant') { const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.3, 14), primMat('#d2785a')); pot.position.y = 0.15; const l = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), m); l.position.y = 0.55; g.add(pot, l); }
+  else if (it.id === 'ball' || it.id === 'toymouse') { const b = new THREE.Mesh(new THREE.SphereGeometry(it.w / 2, 14, 10), m); b.position.y = it.w / 2; if (it.id === 'toymouse') b.scale.set(0.8, 0.6, 1.3); g.add(b); }
+  else if (it.id === 'tank') { const st = new THREE.Mesh(new THREE.BoxGeometry(it.w, 0.4, it.d), primMat('#9c7a5a')); st.position.y = 0.2; const t = new THREE.Mesh(new THREE.BoxGeometry(it.w * 0.95, 0.35, it.d * 0.9), new THREE.MeshPhysicalMaterial({ color: it.col, transparent: true, opacity: 0.55, roughness: 0.1 })); t.position.y = 0.58; const f = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), primMat('#ff9f43')); f.position.set(0.1, 0.6, 0); f.name = 'fish'; g.add(st, t, f); }
+  else if (it.id === 'tree') { const b = new THREE.Mesh(new THREE.BoxGeometry(it.w, 0.08, it.d), m); b.position.y = 0.04; const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, it.h, 10), primMat('#e6d3b0')); p.position.y = it.h / 2; g.add(b, p); for (const [y, s] of [[0.7, 0.6], [it.h, 0.55]]) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(s / 2, s / 2, 0.08, 16), m); pl.position.y = y; g.add(pl); } }
+  g.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+  return g;
+}
+const DECO = { carry: null, placed: [] };
+function decorCollider(it, x, z, rot) {
+  if (it.flat || it.toy) return null;   // rugs and small toys: flat or soft, the cat walks over them
+  const sw = rot % 2 ? it.d : it.w, sd = rot % 2 ? it.w : it.d;
+  return { x0: x - sw / 2, x1: x + sw / 2, z0: z - sd / 2, z1: z + sd / 2, h: it.h, top: true, decor: true };
+}
+function decorPlaceObj(p) {
+  const it = DECOR_ITEMS.find(i => i.id === p.id); if (!it) return;
+  const o = decorMesh(it); o.position.set(p.x, 0, p.z); o.rotation.y = (p.rot || 0) * Math.PI / 2; scene.add(o);
+  const c = decorCollider(it, p.x, p.z, p.rot || 0); if (c) colliders.push(c);
+  DECO.placed.push({ p, o, c });
+}
+function resealHome() { try { SEAL.done.delete('home'); for (let i = colliders.length - 1; i >= 0; i--) if (colliders[i].seal && colliders[i].room === 'home') colliders.splice(i, 1); SEAL.seals = SEAL.seals.filter(s => s.room !== 'home'); } catch (e) {} }
+function decorFits(it, x, z, rot) {
+  if (x < -HX + 0.5 || x > HX - 0.5 || z < ZB + 0.5 || z > ZF - 1.4) return false;
+  const c = decorCollider(it, x, z, rot) || { x0: x - it.w / 2, x1: x + it.w / 2, z0: z - it.d / 2, z1: z + it.d / 2 };
+  if (it.flat) return true;
+  for (const k of colliders) if (!k.seal && k.h > 0.05 && c.x0 < k.x1 + 0.05 && c.x1 > k.x0 - 0.05 && c.z0 < k.z1 + 0.05 && c.z1 > k.z0 - 0.05) return false;
+  // the cat must not be inside it, and it must not make a too-narrow gap (closes it if < cat width)
+  if (cat.pos.x > c.x0 - 0.35 && cat.pos.x < c.x1 + 0.35 && cat.pos.z > c.z0 - 0.35 && cat.pos.z < c.z1 + 0.35) return false;
+  return true;
+}
+const decoBar = el('div', 'decoBar', 'hidden', '<button id="dbPut" aria-label="put here" data-narrate="Put here">✅</button><button id="dbTurn" aria-label="turn" data-narrate="Turn">🔄</button><button id="dbAway" aria-label="put away" data-narrate="Put away">📦</button>'); $('hud').appendChild(decoBar);
+function decorCarry(id) {
+  const it = DECOR_ITEMS.find(i => i.id === id); if (!it) return;
+  if (DECO.carry) decorCancel();
+  const o = decorMesh(it); scene.add(o); DECO.carry = { it, o, rot: 0 }; decoBar.classList.remove('hidden'); closePanel();
+}
+function decorCancel() { if (!DECO.carry) return; scene.remove(DECO.carry.o); DECO.carry = null; decoBar.classList.add('hidden'); }
+function decorTarget() { const C = DECO.carry, f = 0.9 + Math.max(C.it.w, C.it.d) / 2; return { x: Math.round((cat.pos.x + Math.sin(cat.yaw) * f) * 10) / 10, z: Math.round((cat.pos.z + Math.cos(cat.yaw) * f) * 10) / 10 }; }
+$('dbTurn').onclick = () => { if (!DECO.carry) return; DECO.carry.rot = (DECO.carry.rot + 1) % 4; actNarr('Turn'); try { sfx.pop(); } catch (e) {} };
+$('dbAway').onclick = () => { actNarr('Put away'); decorCancel(); };
+$('dbPut').onclick = () => {
+  const C = DECO.carry; if (!C) return;
+  const t = decorTarget();
+  if (!decorFits(C.it, t.x, t.z, C.rot)) { try { sfx.boing(); } catch (e) {} C.o.position.y = 0.15; return; }
+  const D = decorSave(); D.inv[C.it.id]--; if (D.inv[C.it.id] <= 0) delete D.inv[C.it.id];
+  const p = { id: C.it.id, x: t.x, z: t.z, rot: C.rot }; D.placed.push(p); persist();
+  scene.remove(C.o); DECO.carry = null; decoBar.classList.add('hidden');
+  decorPlaceObj(p); resealHome(); spawnHeart(t.x, 0.8, t.z, '✨'); try { sfx.coin(); } catch (e) {} actNarr('Put here');
+};
+function updateDecor(dt) {
+  const home = started && W.inHome(cat.pos.x, cat.pos.z) && !W.isAway() && groupOf && groupOf();
+  decoBtn.classList.toggle('hidden', !home);
+  if (!home && DECO.carry) decorCancel();
+  if (DECO.carry) {
+    const C = DECO.carry, t = decorTarget(); C.o.position.set(t.x, 0.02 + Math.max(0, C.o.position.y - 0.02) * 0.85, t.z); C.o.rotation.y = C.rot * Math.PI / 2;
+    const ok = decorFits(C.it, t.x, t.z, C.rot); C.o.traverse(n => { if (n.isMesh) { n.material.transparent = true; n.material.opacity = ok ? 0.85 : 0.4; } });
+  }
+  for (const d of DECO.placed) { const f = d.o.getObjectByName('fish'); if (f) { const t = performance.now() / 1000; f.position.x = Math.sin(t * 0.8) * 0.35; f.rotation.y = Math.cos(t * 0.8) > 0 ? 0 : Math.PI; } }
+}
+function openDecorate() {
+  const D = decorSave();
+  const items = DECOR_ITEMS.filter(i => D.inv[i.id] > 0);
+  const html = '<div class="apHead">🛋️</div><div class="apGrid">' + (items.length ? items.map(i => '<button class="apItem" data-id="' + i.id + '" aria-label="' + i.name + '" data-narrate="' + i.name + '"><span class="apIco">' + i.ico + '</span><span class="apN">×' + D.inv[i.id] + '</span></button>').join('') : '<div class="apEmpty">🛍️ ➡️ 🧸</div>') + '</div>' +
+    (D.placed.length ? '<button class="apBtn alt" id="apPickUp" aria-label="put away all" data-narrate="Put away">📦</button>' : '') + '<button class="apBtn" id="apClose" aria-label="done" data-narrate="Done">✅</button>';
+  openPanel(html, p => {
+    p.querySelectorAll('.apItem').forEach(b => b.onclick = () => { actNarr(DECOR_NAME[b.dataset.id]); decorCarry(b.dataset.id); });
+    p.querySelector('#apClose').onclick = closePanel;
+    const pu = p.querySelector('#apPickUp'); if (pu) pu.onclick = () => { for (const d of DECO.placed) { scene.remove(d.o); if (d.c) { const i = colliders.indexOf(d.c); if (i >= 0) colliders.splice(i, 1); } decorGive(d.p.id); } DECO.placed.length = 0; decorSave().placed = []; persist(); resealHome(); closePanel(); actNarr('Put away'); };
+  });
+  actNarr('Decorate');
+}
+decoBtn.onclick = openDecorate;
+function openShop() {
+  const D = decorSave();
+  const html = '<div class="apHead">🛍️ <span class="apCoins">🪙 ' + (save.coins || 0) + '</span></div><div class="apGrid">' + DECOR_ITEMS.map(i => '<button class="apItem' + ((save.coins || 0) < i.price ? ' poor' : '') + '" data-id="' + i.id + '" aria-label="' + i.name + '" data-narrate="' + i.name + '"><span class="apIco">' + i.ico + '</span><span class="apP">🪙 ' + i.price + '</span>' + (D.inv[i.id] ? '<span class="apN">×' + D.inv[i.id] + '</span>' : '') + '</button>').join('') + '</div><button class="apBtn" id="apClose" aria-label="done" data-narrate="Done">✅</button>';
+  openPanel(html, p => {
+    p.querySelectorAll('.apItem').forEach(b => b.onclick = () => {
+      const it = DECOR_ITEMS.find(i => i.id === b.dataset.id); actNarr(it.name);
+      if ((save.coins || 0) < it.price) { b.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 250 }); try { sfx.boing(); } catch (e) {} return; }
+      save.coins -= it.price; decorGive(it.id); persist(); try { sfx.coin(); updateWorldHud(); } catch (e) {} dq('shop'); setTimeout(() => { actNarr('Buy'); }, 500); openShop();
+    });
+    p.querySelector('#apClose').onclick = closePanel;
+  });
+}
+function shopSpot() { const b = W.buildings.find(b => /toy/i.test(b.label || '')); if (!b) return null; return { x: (b.x0 + b.x1) / 2, z: b.z0 + 1.4 }; }
+
+// ---------- cat catchers + Catcher Hideout (kid-safe: swats make them stumble; caught cats wiggle out or get rescued) ----------
+const HIDE = { x: 112, z: -94, w: 11, d: 7.5, made: false, cages: [], van: null };
+const CATCH = { list: [], t: 45, held: null, inCage: null, wig: 0, warned: false, rescueT: 0, friend: null, carryT: 0 };
+function makeHideout() {
+  if (HIDE.made) return; HIDE.made = true;
+  // choose a free spot at the edge of town
+  for (const [x, z] of [[112, -94], [118, -90], [100, -94], [122, -76]]) { let ok = true; for (let i = -6; i <= 6 && ok; i += 2) for (let k = -5; k <= 5 && ok; k += 2) if (W.blockAt(x + i, z + k, 0, 0.3)) ok = false; if (ok) { HIDE.x = x; HIDE.z = z; break; } }
+  const g = new THREE.Group(), { x, z, w, d } = HIDE, T = 0.25, H = 2.9, trim = primMat('#5b7da8');
+  const add = (bx, by, bz, sx, sy, sz, m, solid = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(bx, by + sy / 2, bz); b.castShadow = b.receiveShadow = true; g.add(b); if (solid && W.addSolid) W.addSolid(bx - sx / 2, bx + sx / 2, bz - sz / 2, bz + sz / 2, by + sy); return b; };
+  // concrete kennel courtyard in front of the realistic Animal Control building (open front so pets can sneak right up to the cages)
+  add(x, 0, z, w + 2.4, 0.04, d + 1.5, primMat('#d8d2c8'), false);
+  const bph = new THREE.Group();
+  const phBody = new THREE.Mesh(new THREE.BoxGeometry(14, 4.6, 7.5), primMat('#c9d3dc')); phBody.position.set(x, 2.3, z - d / 2 - 4.1); bph.add(phBody);
+  const phStripe = new THREE.Mesh(new THREE.BoxGeometry(14.05, 0.35, 0.1), trim); phStripe.position.set(x, 3.2, z - d / 2 - 0.3); bph.add(phStripe);
+  g.add(bph);
+  if (W.addSolid) W.addSolid(x - 7.1, x + 7.1, z - d / 2 - 8.0, z - d / 2 - 0.2, 5.5);
+  if (ACT_MODELS.hideout && ACT_MODELS.hideout.glb) actGlb(ACT_MODELS.hideout.glb).then(gl => {
+    const bm = gl.scene.clone(true);
+    const bb = new THREE.Box3().setFromObject(bm), sz = bb.getSize(new THREE.Vector3()), sc = 15.0 / Math.max(0.01, sz.x, sz.z);
+    if (sz.z > sz.x) bm.rotation.y = Math.PI / 2;   // wide facade faces +z toward the kennel courtyard
+    bm.scale.setScalar(sc); bm.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(bm);
+    bm.position.set(x - (b2.min.x + b2.max.x) * 0.5, -b2.min.y, (z - d / 2 - 4.1) - (b2.min.z + b2.max.z) * 0.5);
+    bm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+    g.remove(bph); g.add(bm); HIDE.bldgLoaded = true;
+  }).catch(() => {});
+  // realistic white animal control van parked beside the hideout (swaps placeholder for Meshy GLB)
+  const vx = x - w / 2 - 2.6, vz = z + 0.6;
+  const v = new THREE.Group(), vph = new THREE.Group();
+  const vb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 4.2), primMat('#f4f6f8')); vb.position.y = 1.15; vph.add(vb);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); vph.add(cab);
+  const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; vph.add(vs);
+  for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 16), primMat('#333')); wh.rotation.z = Math.PI / 2; wh.position.set(sx * 0.95, 0.38, sz); vph.add(wh); }
+  v.add(vph); v.position.set(vx, 0, vz); g.add(v);
+  if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
+    const vm = gl.scene.clone(true);
+    const bb = new THREE.Box3().setFromObject(vm), sz = bb.getSize(new THREE.Vector3()), sc = 4.6 / Math.max(0.01, sz.x, sz.z);
+    if (sz.x > sz.z) vm.rotation.y = Math.PI / 2;   // orient long axis along +z
+    vm.scale.setScalar(sc); vm.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(vm);
+    vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
+    vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+    v.remove(vph); v.add(vm); v.userData.loaded = true;
+  }).catch(() => {});
+  if (W.addSolid) W.addSolid(vx - 1.15, vx + 1.15, vz - 2.4, vz + 2.4, 2.2); HIDE.van = v;
+  // cages along the back wall: 3 hold rescue cats, the last one is where a caught player waits
+  const bars = primMat('#9aa4ad', { metalness: 0.5, roughness: 0.4 });
+  ['ginger', 'shadow', 'snowy', null].forEach((rid, i) => {
+    const cx = x - w / 2 + 1.6 + i * 2.6, cz = z - d / 2 + 1.1, c = new THREE.Group(); c.position.set(cx, 0, cz);
+    const S = 1.2, Hc = 1.0;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(S, 0.06, S), primMat('#7d8790')); base.position.y = 0.03; c.add(base);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(S, 0.05, S), bars); top.position.y = Hc; c.add(top);
+    for (let k = 0; k <= 6; k++) { const u = -S / 2 + k * S / 6; for (const [bx, bz] of [[u, -S / 2], [-S / 2, u], [S / 2, u]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(bx, Hc / 2, bz); c.add(b); } }
+    const doorG = new THREE.Group(); doorG.position.set(-S / 2, 0, S / 2); for (let k = 0; k <= 6; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(k * S / 6, Hc / 2, 0); doorG.add(b); } const lock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.06), primMat('#ffd23f')); lock.position.set(S - 0.08, 0.55, 0.04); doorG.add(lock); c.add(doorG);
+    g.add(c);
+    const solid = W.addSolid ? W.addSolid(cx - S / 2, cx + S / 2, cz - S / 2, cz + S / 2, Hc) : null;
+    const cage = { i, x: cx, z: cz, rid, obj: c, door: doorG, open: 0, opening: false, solid, pet: null, rescued: rid ? (save.rescued || []).includes(rid) : false };
+    HIDE.cages.push(cage);
+    if (rid && !cage.rescued) buildBody(rid).then(b => { const ag = makeAgent(new THREE.Vector3(cx, 0.06, cz)); Object.assign(ag, b); ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cx, 0.06, cz); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.75); scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {} cage.pet = ag; }).catch(() => {});
+  });
+  scene.add(g); HIDE.g = g;
+  // 1 officer stationed at the Animal Control building guarding the office/cages
+  if (!HIDE.guard) {
+    const gP = makePerson('catcher_guard', 0), gBar = hpBar(); gBar.position.y = 2.1; gP.root.add(gBar);
+    const gx = x + 1.2, gz = z + d / 2 + 0.9;
+    const gc = { P: gP, x: gx, z: gz, hx: gx, hz: gz, yaw: 0, hp: 100, state: 'guard', t: 0, bar: gBar, carrier: null, role: 'guard' };
+    gP.root.position.set(gx, 0, gz); HIDE.guard = gc; CATCH.list.push(gc);
+  }
+  if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Catcher Hideout', x, z: z + d / 2 + 3, area: 'town' });
+  try { buildMap(); } catch (e) {}
+}
+function catHidden() { return (W.props || []).some(p => p.kind === 'hide' && Math.hypot(p.x - cat.pos.x, p.z - cat.pos.z) < 0.4); }
+function catchersAllowed() { return save.catchers !== false && started && playing && outdoorsNow() && !HS.on && !TAG.on && !(W.course && W.course.on) && !FISH.on && !DECO.carry; }
+function spawnCatcher() {
+  const back = cat.yaw + Math.PI;
+  for (let i = 0; i < 20; i++) {
+    const a = back + (Math.random() - 0.5) * 1.6, d = 13 + Math.random() * 5, x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
+    if (!freeAt(x, z, 0.5) || W.inBuilding(x, z) || W.inHome(x, z) || W.areaOf(x, z) === 'lake') continue;
+    const patrolN = CATCH.list.filter(x => x.role !== 'guard').length; const slot = patrolN % 2 === 0 ? 'catcher' : 'catcher_patrol2'; const P = makePerson(slot, patrolN);
+    const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
+    const c = { P, x, z, yaw: 0, hp: 100, state: 'sneak', t: 0, bar, carrier: null, role: 'patrol' };
+    P.root.position.set(x, groundY(x, z), z); CATCH.list.push(c);
+    if (!CATCH.warned || Math.random() < 0.5) { CATCH.warned = true; setTimeout(() => { actSay('Uh oh! A catcher! Run!'); }, 900); }
+    actNarr('Catchers'); return c;
+  }
+  return null;
+}
+function makeCarrier() {
+  const g = new THREE.Group(), ph = new THREE.Group(), m = primMat('#8fb6d8'), bars = primMat('#ffffff');
+  const L = 0.95, Hh = 0.62, D = 0.62;
+  const box = (sx, sy, sz, px, py, pz, mm) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mm); b.position.set(px, py, pz); ph.add(b); };
+  box(L, 0.05, D, 0, 0, 0, m); box(L, 0.05, D, 0, Hh, 0, m); box(L, Hh, 0.04, 0, Hh / 2, -D / 2, m); box(0.04, Hh, D, -L / 2, Hh / 2, 0, m);
+  for (let k = 0; k <= 5; k++) box(0.02, Hh, 0.02, L / 2, Hh / 2, -D / 2 + k * D / 5, bars);
+  ph.traverse(n => { if (n.isMesh) n.castShadow = true; }); g.add(ph);
+  const S = ACT_MODELS.carrier;
+  if (S && S.glb) actGlb(S.glb).then(gl => {
+    const cm = gl.scene.clone(true);
+    const bb = new THREE.Box3().setFromObject(cm), sz = bb.getSize(new THREE.Vector3()), sc = L / Math.max(0.01, sz.x, sz.z);
+    cm.scale.setScalar(sc); cm.position.set(-(bb.min.x + bb.max.x) * 0.5 * sc, -bb.min.y * sc, -(bb.min.z + bb.max.z) * 0.5 * sc);
+    cm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; } });
+    g.remove(ph); g.add(cm); g.userData.loaded = true;
+  }).catch(() => {});
+  return g;
+}
+function swatCatcher(c, by = cat) {
+  if (c.state === 'flee' || c.state === 'leave') return false;
+  c.hp = Math.max(0, c.hp - 25); c.bar.userData.set(c.hp / 100);
+  const a = Math.atan2(c.x - by.pos.x, c.z - by.pos.z), nx = c.x + Math.sin(a) * 0.8, nz = c.z + Math.cos(a) * 0.8; if (freeAt(nx, nz, 0.4)) { c.x = nx; c.z = nz; }
+  spawnHeart(c.x, 2.0, c.z, '💫'); mumble(0.07); try { sfx.boing(); } catch (e) {}
+  if (by === cat) dq('swat');
+  if (c.hp <= 0) catcherDizzy(c); else { c.state = 'stumble'; c.t = 1.1; personAnim(c.P, 'stumble'); }
+  return true;
+}
+function catcherDizzy(c) {
+  c.state = 'flee'; c.t = 6; personAnim(c.P, 'stumble');
+  if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw) * 0.7, 0, c.z + Math.cos(c.yaw) * 0.7); scene.add(cr); setTimeout(() => scene.remove(cr), 4000); c.carrier = null; }
+  if (CATCH.held === c) freeCat('drop');
+  worldCoin(10, c.x, 1.2, c.z); spawnHeart(c.x, 2.3, c.z, '⭐');
+}
+function freeCat(how) {
+  const c = CATCH.held; CATCH.held = null; cat.caught = false; CATCH.wig = 0; hideTap(); unchip();
+  if (c && how !== 'drop') { catcherDizzy(c); return; }
+  const a = cat.yaw; let x = cat.pos.x + Math.sin(a + Math.PI / 2) * 1.0, z = cat.pos.z + Math.cos(a + Math.PI / 2) * 1.0;
+  if (!freeAt(x, z)) { const f = nearestFree(cat.pos.x, cat.pos.z, 0, cat.radius, cat); if (f) { x = f.x; z = f.z; } }
+  cat.pos.set(x, groundY(x, z), z); cat.vy = 0; cat.grounded = true;
+  spawnHeart(x, 1, z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
+}
+function hasEscapeKey() { return playerLevel() >= ESCAPE_KEY_LVL; }
+function escapeKeyTap() {
+  if (!hasEscapeKey() || !CATCH.inCage) return;
+  CATCH.wig = Math.min(1, CATCH.wig + 0.34);
+  try { tone(780 + CATCH.wig * 320, 0.08, 'triangle', 0.08, 120); } catch (e) {}
+  spawnHeart(cat.pos.x, cat.pos.y + 0.8, cat.pos.z, '🗝️');
+  chip('🗝️ <span class="wig"><i style="width:' + Math.round(CATCH.wig * 100) + '%"></i></span>');
+  if (CATCH.wig >= 1) openCage(CATCH.inCage, true);
+}
+async function switchToRescuer() {
+  const cage = CATCH.inCage; if (!cage) return;
+  const captiveId = activeId;
+  // pick another playable animal (another sister if playing a sister, else a friend)
+  const sis = groupOf && groupOf() ? groupOf().members.filter(id => id !== captiveId) : [];
+  const resId = sis[0] || (captiveId === 'kitten' ? 'puppy' : 'kitten');
+  CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
+  CATCH.captive = { id: captiveId, cage };
+  // leave the captured pet visibly waiting inside the locked cage
+  try {
+    const b = await buildBody(captiveId);
+    const ag = makeAgent(new THREE.Vector3(cage.x, 0.06, cage.z)); Object.assign(ag, b);
+    ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cage.x, 0.06, cage.z); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.8);
+    scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {}
+    cage.pet = ag; cage.captive = captiveId;
+  } catch (e) {}
+  // switch player to the rescuer outside the Catcher Hideout so they can sneak in, swat the guard, and open the cage
+  if (sis.length && npcs.some(x => x.id === resId)) { await switchSister(resId); const cn = npcs.find(x => x.id === captiveId); if (cn) { scene.remove(cn.root); npcs.splice(npcs.indexOf(cn), 1); } }
+  else { await loadPlayer(resId); }
+  cat.pos.set(HIDE.x, 0, HIDE.z + HIDE.d / 2 + 5.5); cat.yaw = Math.PI; cat.vy = 0; cat.grounded = true;
+  if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  try { updateCamera(0, true); updateStatus(); } catch (e) {}
+  // place a guard catcher by the hideout entrance if none is nearby
+  if (!CATCH.list.some(c => Math.hypot(c.x - HIDE.x, c.z - HIDE.z) < 12)) {
+    const P = makePerson('catcher', 1); const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
+    const gc = { P, x: HIDE.x + 1.2, z: HIDE.z + HIDE.d / 2 + 1.4, yaw: 0, hp: 100, state: 'sneak', t: 0, bar, carrier: null };
+    P.root.position.set(gc.x, 0, gc.z); CATCH.list.push(gc);
+  }
+  chip('🔓 ' + ANIMALS[captiveId].name); actNarr('Rescue');
+  if (resId === 'lexie') actSay("I'll open the cage... you're free."); else if (resId === 'lavender') actSay('Swat him! Go, go, go!'); else actSay("Hold on! We're coming to save you!");
+}
+function catchPlayer(c) {
+  CATCH.held = c; cat.caught = true; c.state = 'carry'; c.t = 0; CATCH.carryT = 0; CATCH.wig = 0;
+  c.carrier = makeCarrier(); c.carrier.position.set(-0.5, 0.25, 0.55); c.carrier.rotation.y = Math.PI / 2; c.P.root.add(c.carrier);
+  personAnim(c.P, 'carry'); mumble();
+  hideTap(); chip('🚐 🔒');
+  setTimeout(() => { if (CATCH.held) actSay("Hold on! We're coming to save you!"); }, 1500);
+}
+function finishInCage(c, cage) {
+  CATCH.held = null; CATCH.ride = null;
+  if (c) {
+    if (c.carrier) { c.P.root.remove(c.carrier); c.carrier = null; }
+    if (c.role === 'guard') { c.state = 'guard'; }
+    else { removePerson(c.P); const idx = CATCH.list.indexOf(c); if (idx >= 0) CATCH.list.splice(idx, 1); }
+  }
+  cage.door.rotation.y = 0; cage.open = 0; cage.opening = false; CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0;
+  cat.pos.set(cage.x, 0.06, cage.z); cat.yaw = 0; try { updateCamera(0, true); } catch (e) {}
+  actNarr('Catcher Hideout');
+  if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
+  else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
+}
+function toCage() {
+  const c = CATCH.held; if (!c) return;
+  makeHideout();
+  const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
+  finishInCage(c, cage);
+}
+function openCage(cage, self) {
+  if (cage.opening) return; cage.opening = true;
+  try { sfx.pop(); } catch (e) {} actNarr('Open');
+  if (CATCH.inCage === cage) {
+    CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
+    setTimeout(() => { cat.pos.set(cage.x, 0, cage.z + 1.2); cat.yaw = 0; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
+    return;
+  }
+  if (cage.captive) {
+    const cid = cage.captive; cage.captive = null; CATCH.captive = null; unchip(); dq('rescue');
+    save.actXp = (save.actXp || 0) + 2; persist();
+    setTimeout(async () => {
+      if (cage.pet) { scene.remove(cage.pet.root); cage.pet = null; }
+      if (groupOf && groupOf() && groupOf().members.includes(cid)) { await spawnNpc(cid, cage.x, cage.z + 1.2); }
+      cage.opening = false; cage.open = 0;
+      spawnHeart(cage.x, 1.2, cage.z + 1, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
+    }, 500);
+    return;
+  }
+  if (cage.rid && !cage.rescued) {
+    cage.rescued = true; save.rescued = save.rescued || []; if (!save.rescued.includes(cage.rid)) save.rescued.push(cage.rid); save.actXp = (save.actXp || 0) + 2; persist(); dq('rescue');
+    setTimeout(() => { if (cage.pet) { cage.pet.free = 2.4; } spawnHeart(cage.x, 1.2, cage.z + 1, '🎉'); try { sfx.fanfare(); } catch (e) {} actNarr('New friend!'); try { buildPicker(); } catch (e) {} }, 500);
+  }
+}
+function friendRescue(dt) {
+  // No automatic self-escape: the captured pet stays locked in the cage until the player switches to another animal
+  // to sneak in & break them out, OR uses the Level 8+ Escape Key (🗝️).
+  CATCH.cageT += dt;
+}
+function updateCatchers(dt) {
+  if (!started) return;
+  // cages: doors swing, freed rescue cats run out, then go home with you (playable in the picker)
+  for (const k of HIDE.cages) {
+    const want = (k.opening || k.rescued) ? 1 : 0; k.open += (want - k.open) * Math.min(1, dt * 5); k.door.rotation.y = -k.open * 1.7;
+    if (k.pet && k.pet.free > 0) { k.pet.free -= dt; k.pet.root.position.z += dt * 1.4; try { playAnimOn(k.pet, 'run'); } catch (e) {} if (k.pet.free <= 0) { scene.remove(k.pet.root); k.pet = null; } }
+    if (k.pet && k.pet.mixer) k.pet.mixer.update(dt);
+  }
+  if (CATCH.inCage) { friendRescue(dt); if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12); return; }
+  CATCH.t -= dt * (isCalm() ? 0.35 : 1);
+  updatePatrolVan(dt);
+  const roaming = CATCH.list.filter(x => x.role !== 'guard').length;
+  if (CATCH.t <= 0 && catchersAllowed() && roaming < (isCalm() ? 1 : 2)) { CATCH.t = 65 + Math.random() * 45; spawnCatcher(); }
+  for (const c of CATCH.list.slice()) {
+    const dx = cat.pos.x - c.x, dz = cat.pos.z - c.z, d = Math.hypot(dx, dz);
+    let moving = false, speed = 0;
+    const lost = !outdoorsNow() || catHidden() || d > 24 || save.catchers === false;
+    if (c.state === 'guard') {
+      // stationed at the Animal Control building: patrols by the entrance/cages, chases if a pet sneaks close
+      const dh = Math.hypot(c.x - c.hx, c.z - c.hz);
+      if (d < 6.5 && !catHidden() && !cat.caught && save.catchers !== false && dh < 12) {
+        c.state = 'sneak';
+      } else {
+        const px = c.hx + Math.sin(performance.now() / 2400) * 1.6, pz = c.hz;
+        const pdx = px - c.x, pdz = pz - c.z, pd = Math.hypot(pdx, pdz);
+        if (pd > 0.15) { c.yaw = Math.atan2(pdx, pdz); speed = 0.8; moving = true; personAnim(c.P, 'walk'); }
+        else { c.yaw = 0; personAnim(c.P, 'idle'); }
+      }
+    } else if (c.state === 'returnVan') {
+      // van officer walking back to the stopped patrol van
+      const V = VAN_PATROL; const vx = V.x - Math.cos(V.yaw) * 1.5, vz = V.z + Math.sin(V.yaw) * 1.5;
+      const vdx = vx - c.x, vdz = vz - c.z, vd = Math.hypot(vdx, vdz);
+      if (vd < 0.7 || c.t > 12) { removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); V.officer = null; V.state = 'drive'; V.cd = 18; continue; }
+      c.t += dt; c.yaw = Math.atan2(vdx, vdz); speed = 2.2; moving = true; personAnim(c.P, 'walk');
+    } else if (c.state === 'sneak') {
+      personAnim(c.P, d < 5 ? 'run' : 'sneak'); speed = d < 5 ? 2.1 : 1.5;
+      if (lost) { if (c.role === 'guard') { c.state = 'guard'; } else if (c.fromVan) { c.state = 'returnVan'; c.t = 0; } else { c.state = 'leave'; c.t = 8; } spawnHeart(c.x, 2.1, c.z, '❓'); mumble(); }
+      else if (d < 1.15) { c.state = 'grab'; c.t = 0.9; personAnim(c.P, 'grab'); }
+      else { c.yaw = Math.atan2(dx, dz); moving = true; }
+    } else if (c.state === 'grab') {
+      c.t -= dt; c.yaw = Math.atan2(dx, dz);
+      if (c.t <= 0) { if (d < 1.45 && !catHidden() && outdoorsNow()) catchPlayer(c); else { c.state = 'sneak'; spawnHeart(c.x, 2.1, c.z, '💨'); } }
+    } else if (c.state === 'stumble') {
+      c.t -= dt; if (c.t <= 0) c.state = 'sneak';
+    } else if (c.state === 'carry') {
+      // Phase 1: carry crate to the white Animal Control van (no fade-to-black)
+      makeHideout(); makePatrolVan();
+      const V = VAN_PATROL;
+      if (!CATCH.ride) {
+        // if van is far away, pull it up nearby on the street/open ground
+        if (Math.hypot(V.x - c.x, V.z - c.z) > 14) { V.x = c.x + 5.5; V.z = c.z + 1.5; V.yaw = Math.atan2(HIDE.x - V.x, HIDE.z - V.z); }
+        V.state = 'loading'; V.speed = 0; V.obj.visible = true; V.obj.position.set(V.x, 0, V.z); V.obj.rotation.y = V.yaw;
+        CATCH.ride = { phase: 'struggle', t: 0, x0: V.x, z0: V.z, tx: HIDE.x - HIDE.w / 2 - 2.6, tz: HIDE.z + 2.5, useVan: !!c.fromVan || Math.hypot(HIDE.x - c.x, HIDE.z - c.z) > 22 };
+      }
+      const R = CATCH.ride; R.t += dt;
+      if (R.phase === 'struggle') {
+        // Phase 0 (~1.5 s): playful struggle getting the pet into the carrier on the ground (no fade, kid-safe)
+        personAnim(c.P, 'grab'); speed = 0; moving = false;
+        if (c.carrier) { c.carrier.position.set(0, 0.02, 0.85); c.carrier.rotation.z = Math.sin(R.t * 24) * 0.12; }
+        if (Math.random() < dt * 4) spawnHeart(c.x + Math.sin(c.yaw) * 0.8, 0.7, c.z + Math.cos(c.yaw) * 0.8, Math.random() < 0.5 ? '💨' : '💫');
+        if (R.t >= 1.5) {
+          if (c.carrier) { c.carrier.position.set(-0.5, 0.25, 0.55); c.carrier.rotation.z = 0; }
+          R.phase = R.useVan ? 'toVan' : 'toCage'; R.t = 0;
+        }
+      } else if (R.phase === 'toVan') {
+        personAnim(c.P, 'carry'); speed = 2.6; moving = true;
+        const vx = V.x - Math.sin(V.yaw) * 2.2, vz = V.z - Math.cos(V.yaw) * 2.2;
+        const ddx = vx - c.x, ddz = vz - c.z, dd = Math.hypot(ddx, ddz);
+        c.yaw = Math.atan2(ddx, ddz);
+        if (dd < 1.2 || R.t > 2.0) { R.phase = 'drive'; R.t = 0; R.x0 = V.x; R.z0 = V.z; c.P.root.visible = false; chip('🚐 ➡️ 🐾'); }
+      } else if (R.phase === 'drive') {
+        // Phase 2: brisk live drive (~2.8 s) to the Animal Control building, camera follows the van
+        const u = Math.min(1, R.t / 2.8), sm = u * u * (3 - 2 * u);
+        const nx = R.x0 + (R.tx - R.x0) * sm, nz = R.z0 + (R.tz - R.z0) * sm;
+        V.yaw = Math.atan2(R.tx - R.x0, R.tz - R.z0); V.x = nx; V.z = nz; V.speed = 4;
+        V.obj.position.set(V.x, Math.sin(performance.now() / 80) * 0.02, V.z); V.obj.rotation.y = V.yaw;
+        c.x = V.x; c.z = V.z; c.P.root.position.set(c.x, 0, c.z);
+        if (u >= 1) {
+          R.phase = 'toCage'; R.t = 0; V.speed = 0; V.state = 'drive'; V.cd = 25;
+          c.x = R.tx + 2.0; c.z = R.tz; c.P.root.visible = true;
+        }
+      } else if (R.phase === 'toCage') {
+        // Phase 3: carry crate from van to the bigger kennel cage and lock pet in
+        const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
+        personAnim(c.P, 'carry'); speed = 3.0; moving = true;
+        const ddx = cage.x - c.x, ddz = (cage.z + 1.0) - c.z, dd = Math.hypot(ddx, ddz);
+        c.yaw = Math.atan2(ddx, ddz);
+        if (dd < 1.5) cage.door.rotation.y = -1.3;
+        if (dd < 0.7 || R.t > 2.2) { finishInCage(c, cage); continue; }
+      }
+    } else if (c.state === 'flee' || c.state === 'leave') {
+      c.t -= dt; personAnim(c.P, c.state === 'flee' && c.t > 4.8 ? 'stumble' : 'run'); speed = c.state === 'flee' && c.t > 4.8 ? 0.3 : 3; moving = true; c.yaw = Math.atan2(-dx, -dz);
+      c.P.root.traverse(n => { if (n.material && n.isMesh) { n.material.transparent = true; n.material.opacity = Math.min(1, c.t / 1.5); } });
+      if (c.t <= 0) { if (c.role === 'guard') { c.hp = 100; c.bar.userData.set(1); c.x = c.hx; c.z = c.hz; c.state = 'guard'; c.P.root.traverse(n => { if (n.material && n.isMesh) n.material.opacity = 1; }); continue; } if (c.fromVan && VAN_PATROL.officer === c) { VAN_PATROL.officer = null; VAN_PATROL.state = 'drive'; VAN_PATROL.cd = 25; } removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); continue; }
+    }
+    if (moving && speed > 0) {
+      const sx = Math.sin(c.yaw) * speed * dt, sz = Math.cos(c.yaw) * speed * dt;
+      let ok = false;
+      for (const da of [0, 0.6, -0.6, 1.2, -1.2]) { const a = c.yaw + da, nx = c.x + Math.sin(a) * speed * dt, nz = c.z + Math.cos(a) * speed * dt; if (freeAt(nx, nz, 0.35) && !(W.inHome(nx, nz))) { c.x = nx; c.z = nz; ok = true; break; } }
+      if (!ok) moving = false;
+    }
+    c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw;
+    personUpdate(c.P, dt, moving);
+    // cats never pass through people
+    if (!cat.caught && d < 0.55 && d > 0.001) { const push = (0.55 - d); const nx = cat.pos.x + dx / d * push, nz = cat.pos.z + dz / d * push; if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; } }
+    c.bar.visible = c.state !== 'carry';
+  }
+  if (CATCH.list.length && !CATCH.held) { const c = CATCH.list.find(k => k.state !== 'leave' && k.state !== 'flee'); if (c && !FISH.on && !TREASURE.on) chip('🚐 <span class="wig hpw"><i style="width:' + c.hp + '%"></i></span>'); }
+  else if (!CATCH.held && actHud.innerHTML.startsWith('🚐')) unchip();
+}
+// hold the cat in the carrier / cage
+function holdCat(dt) {
+  if (CATCH.ride && CATCH.ride.phase === 'struggle' && CATCH.held && CATCH.held.carrier) { const v = new THREE.Vector3(); CATCH.held.carrier.getWorldPosition(v); const jt = performance.now() / 55; cat.pos.set(v.x + Math.sin(jt) * 0.12, 0.06 + Math.abs(Math.cos(jt)) * 0.08, v.z + Math.cos(jt) * 0.12); cat.yaw = CATCH.held.yaw + Math.sin(jt * 0.7) * 0.6; }
+  else if (CATCH.ride && CATCH.ride.phase === 'drive') { cat.pos.set(VAN_PATROL.x, 0.9, VAN_PATROL.z); cat.yaw = VAN_PATROL.yaw; }
+  else if (CATCH.held && CATCH.held.carrier) { const v = new THREE.Vector3(); CATCH.held.carrier.getWorldPosition(v); cat.pos.set(v.x, v.y + 0.04, v.z); cat.yaw = CATCH.held.yaw + Math.PI / 2; }
+  else if (CATCH.inCage) { cat.pos.set(CATCH.inCage.x, 0.06, CATCH.inCage.z); }
+  cat.vy = 0; cat.grounded = true; cat.speed = 0; cat.actSpeed = 0;
+  if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  try { playAnim('idle'); if (cat.mixer) {} } catch (e) {}
+  if (cat.model) cat.model.rotation.z *= 0.85;
+}
+
+// ---------- hooks into the game ----------
+const _wctx = W.context;
+W.context = function (a) {
+  if (a === cat && started) {
+    const fd = Math.hypot(cat.pos.x - FISHSPOT.x, cat.pos.z - FISHSPOT.z);
+    if (fd < 1.8 && !FISH.on) return { kind: 'act', ico: '🎣', fx: '🐟', x: FISHSPOT.x, z: FISHSPOT.z - 1.5, y: 0, fn: fishStart };
+    const sh = shopSpot(); if (sh && Math.hypot(cat.pos.x - sh.x, cat.pos.z - sh.z) < 1.8) return { kind: 'act', ico: '🛍️', fx: '🧸', x: sh.x, z: sh.z, fn: () => { actNarr('Shop'); openShop(); } };
+    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.3) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
+    for (const c of CRIT) if (c.away <= 0 && c.obj.visible && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.3) return { kind: 'act', ico: c.kind === 'butterfly' ? '🦋' : '🐭', fx: '🐾', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); cat.state = 'pounce'; cat.stateT = 0.35; catchCritter(c); } };
+    for (const c of CATCH.list) if ((c.state === 'sneak' || c.state === 'grab') && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.8) return { kind: 'act', ico: '🐾', fx: '💫', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); try { clawSwipe(); } catch (e) { swatCatcher(c); } } };
+  }
+  return _wctx(a);
+};
+const _dwt = doWorldThing;
+doWorldThing = function (o) { if (o && o.kind === 'act') { o.fn(); return; } return _dwt(o); };
+const _clawHit = clawHit;
+clawHit = function () {
+  let hits = _clawHit();
+  for (const c of CATCH.list) if ((c.state === 'sneak' || c.state === 'grab' || c.state === 'stumble') && inFront(c.x, c.z, 1.9, 0.0)) { if (swatCatcher(c)) hits++; }
+  for (const c of CRIT) if (c.away <= 0 && c.obj.visible && inFront(c.x, c.z, 1.5, 0.0) && Math.abs(c.y - cat.pos.y) < 1.5) { catchCritter(c); hits++; }
+  return hits;
+};
+const _updCat = updateCat;
+updateCat = function (dt) { if (cat.caught || CATCH.held || CATCH.inCage) { holdCat(dt); return; } return _updCat(dt); };
+const _unstuck = unstuck;
+unstuck = function (...a) { if ((a[0] === cat || a[0] === undefined) && (cat.caught || CATCH.inCage)) return; return _unstuck(...a); };
+function updateActs(dt) {
+  if (!started) return;
+  try { makeFolk(); makeCritters(); if (!HIDE.made && W.isAway()) makeHideout(); } catch (e) { console.warn(e); }
+  if (!playing) return;
+  try { updateFishing(dt); } catch (e) { console.warn(e); }
+  try { updateCritters(dt); } catch (e) { console.warn(e); }
+  try { updateTreasure(dt); } catch (e) { console.warn(e); }
+  try { updateCourseRace(dt); } catch (e) { console.warn(e); }
+  try { updateFolk(dt); } catch (e) { console.warn(e); }
+  try { updateDecor(dt); } catch (e) { console.warn(e); }
+  try { updateCatchers(dt); } catch (e) { console.warn(e); }
+}
+const _uca = updateCourseAssist;
+updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
+// start-up: restore placed furniture, today's quests, a treasure on the map
+(function actsInit() {
+  const D = decorSave(); for (const p of D.placed) decorPlaceObj(p);
+  dqEnsure(); dqBtn.classList.toggle('dot', save.daily.list.some(x => !x.done));
+  if (save.treasure) { Object.assign(TREASURE, save.treasure, { on: true, digs: 0 }); W.places.push({ id: 'treasure', icon: '❌', label: 'Treasure hunt', x: TREASURE.pinX, z: TREASURE.pinZ, area: W.areaOf(TREASURE.pinX, TREASURE.pinZ) }); }
+  else setTimeout(treasureNew, 1500);
+  if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Catcher Hideout', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3, area: 'town' });
+})();
+window.__acts = { FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+
+// ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
+var AUDIO_AWAY = false;
+function audioAway(on) {
+  if (AUDIO_AWAY === on) return; AUDIO_AWAY = on;
+  if (on) { for (const id of ['home', 'outdoor', 'play']) musPause(id); VQ.stopAll(); try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {} }
+  else { try { if (AC && AC.state !== 'running') AC.resume(); } catch (e) {} }
+}
+addEventListener('blur', () => audioAway(true));
+addEventListener('pagehide', () => audioAway(true));
+addEventListener('focus', () => audioAway(false));
+addEventListener('pageshow', () => audioAway(false));
+document.addEventListener('visibilitychange', () => audioAway(document.hidden));
+addEventListener('pointerdown', () => { if (AUDIO_AWAY) audioAway(false); }, true);
+try {
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Cat House', artist: 'Music' });
+    navigator.mediaSession.setActionHandler('pause', () => { save.music = false; persist(); for (const id of ['home', 'outdoor', 'play']) musPause(id); try { refreshSettings && refreshSettings(); } catch (e) {} });
+    navigator.mediaSession.setActionHandler('play', () => { save.music = true; persist(); try { refreshSettings && refreshSettings(); } catch (e) {} });
+  }
+} catch (e) {}
+const _updMus2 = updateMusic;
+updateMusic = function (dt) { if (AUDIO_AWAY) return; return _updMus2(dt); };
+
+// ---------- patrolling white animal control van (t239u): drives town routes, stops when it spots a pet, officer hops out ----------
+const VAN_ROUTE = [
+  [-22, -13], [18, -13], [58, -13], [93, -13], [116, -13], [93, -13], [58, -13], [18, -13],
+];
+const VAN_PATROL = { made: false, obj: null, wp: 0, x: 58, z: -13, yaw: Math.PI / 2, speed: 0, state: 'drive', officer: null, cd: 10, t: 0 };
+function makePatrolVan() {
+  if (VAN_PATROL.made) return; VAN_PATROL.made = true;
+  const v = new THREE.Group(), ph = new THREE.Group(), trim = primMat('#5b7da8');
+  const vb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 4.2), primMat('#f4f6f8')); vb.position.y = 1.15; ph.add(vb);
+  const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; ph.add(vs);
+  v.add(ph); v.position.set(VAN_PATROL.x, 0, VAN_PATROL.z); scene.add(v); VAN_PATROL.obj = v;
+  if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
+    const vm = gl.scene.clone(true);
+    const bb = new THREE.Box3().setFromObject(vm), sz = bb.getSize(new THREE.Vector3()), sc = 4.6 / Math.max(0.01, sz.x, sz.z);
+    if (sz.x > sz.z) vm.rotation.y = Math.PI / 2;
+    vm.scale.setScalar(sc); vm.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(vm);
+    vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
+    vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+    v.remove(ph); v.add(vm); v.userData.loaded = true;
+  }).catch(() => {});
+}
+function updatePatrolVan(dt) {
+  if (!started) return;
+  if (!W.isAway()) { if (VAN_PATROL.obj) VAN_PATROL.obj.visible = false; return; }
+  makePatrolVan();
+  const V = VAN_PATROL; V.obj.visible = true;
+  if (V.cd > 0) V.cd -= dt;
+  const dc = Math.hypot(cat.pos.x - V.x, cat.pos.z - V.z);
+  if (V.state === 'loading') return;
+  if (V.state === 'drive') {
+    const [tx, tz] = VAN_ROUTE[V.wp];
+    const dx = tx - V.x, dz = tz - V.z, d = Math.hypot(dx, dz);
+    if (d < 1.2) V.wp = (V.wp + 1) % VAN_ROUTE.length;
+    else {
+      const wantYaw = Math.atan2(dx, dz);
+      let da = wantYaw - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+      V.yaw += da * Math.min(1, dt * 4);
+      const maxSp = isCalm() ? 2.6 : 4.2;
+      V.speed += (maxSp - V.speed) * Math.min(1, dt * 2.5);
+      V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+    }
+    // spot the player outdoors -> pull up and deploy an officer!
+    const roaming = CATCH.list.filter(x => x.role !== 'guard').length;
+    if (V.cd <= 0 && dc < 12 && !catHidden() && catchersAllowed() && roaming < 2 && !V.officer) {
+      V.state = 'braking'; V.t = 0; spawnHeart(V.x, 2.6, V.z, '🚐');
+    }
+  } else if (V.state === 'braking') {
+    V.speed = Math.max(0, V.speed - dt * 7); V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+    V.t += dt;
+    if (V.speed <= 0.1 || V.t > 1.0) {
+      V.state = 'stopped'; V.speed = 0;
+      const ox = V.x - Math.cos(V.yaw) * 1.6, oz = V.z + Math.sin(V.yaw) * 1.6;
+      const slot = CATCH.list.filter(x => x.role !== 'guard').length % 2 === 0 ? 'catcher' : 'catcher_patrol2';
+      const P = makePerson(slot, 1), bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
+      const oc = { P, x: ox, z: oz, yaw: Math.atan2(cat.pos.x - ox, cat.pos.z - oz), hp: 100, state: 'sneak', t: 0, bar, carrier: null, role: 'patrol', fromVan: true };
+      P.root.position.set(ox, 0, oz); CATCH.list.push(oc); V.officer = oc;
+      actNarr('Catchers'); actSay('Uh oh! A catcher! Run!');
+    }
+  } else if (V.state === 'stopped') {
+    if (!V.officer || !CATCH.list.includes(V.officer)) { V.officer = null; V.state = 'drive'; V.cd = 20; }
+  }
+  V.obj.position.set(V.x, Math.sin(performance.now() / 90) * (V.speed > 0.3 ? 0.015 : 0), V.z);
+  V.obj.rotation.y = V.yaw;
+  // keep player from walking through the van
+  if (!cat.caught && dc < 2.3) {
+    const ux = (cat.pos.x - V.x) / Math.max(0.01, dc), uz = (cat.pos.z - V.z) / Math.max(0.01, dc);
+    const nx = V.x + ux * 2.35, nz = V.z + uz * 2.35;
+    if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; }
+  }
+}
+window.__acts.VAN_PATROL = VAN_PATROL;

@@ -165,6 +165,7 @@ export function createWorld(ctx) {
     if (s && vBand(s.V, x, z, y + STEP + 0.02, y + BODY, r)) return true;
     return false;
   };
+  W.addSolid = addSolid;
   W.inHome = (x, z) => x > HOME.x0 && x < HOME.x1 && z > HOME.z0 && z < HOME.z1;
   W.isAway = () => { const c = ctx.getCat(); return !W.inHome(c.pos.x, c.pos.z); };
   W.areaOf = (x, z) => {
@@ -572,7 +573,7 @@ export function createWorld(ctx) {
     const fm = mat('#fff4e0', { rough: 0.6 });
     for (const sx of [-1, 1]) tbox(g, x + sx * (doorW / 2 + 0.07), 0, z + d / 2 + 0.02, 0.14, doorH + 0.14, 0.3, fm, 1, false);
     tbox(g, x, doorH, z + d / 2 + 0.02, doorW + 0.28, 0.16, 0.3, fm, 1, false);
-    tbox(g, x, 0, z + d / 2 + 0.5, doorW + 0.8, 0.1, 0.8, M.side(), 1);
+    tbox(g, x, 0, z + d / 2 + 0.5, doorW + 0.8, 0.04, 0.8, M.side(), 1, false);
     gableRoof(roofG, x, h, z, w, d, h * 0.42, o.roof);
     const b = { x0: x - w / 2 + T, x1: x + w / 2 - T, z0: z - d / 2 + T, z1: z + d / 2 - T, door: { x, z: z + d / 2 }, sides, SM, roofG, pivot, open: 0, label: o.label, fade: { back: 1, left: 1, right: 1, front: 1 } };
     W.buildings.push(b);
