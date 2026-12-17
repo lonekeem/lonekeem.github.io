@@ -69,7 +69,7 @@ export function createWorld(ctx) {
     const i = Math.floor(x / HC), k = Math.floor(z / HC);
     for (let di = -1; di <= 1; di++) for (let dk = -1; dk <= 1; dk++) {
       const L = hash.get(hk(i + di, k + dk)); if (!L) continue;
-      for (const c of L) if (y < c.h && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
+      for (const c of L) if ((c.wall || y < c.h) && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
     }
     for (const c of circles) if (y < (c.h ?? 0.5) && Math.hypot(x - c.x, z - c.z) < c.r + r) return c;
     for (const e of ellipses) {
@@ -538,14 +538,14 @@ export function createWorld(ctx) {
     tbox(sides.back, x, 0, z - d / 2 + T / 2, w, h, T, SM.back[0], 2.2); tbox(sides.back, x, 0.3, z - d / 2 + T + 0.01, w - 2 * T, h - 0.32, 0.02, SM.back[1], 2, false);
     tbox(sides.left, x - w / 2 + T / 2, 0, z, T, h, d, SM.left[0], 2.2); tbox(sides.left, x - w / 2 + T + 0.01, 0.3, z, 0.02, h - 0.32, d - 2 * T, SM.left[1], 2, false);
     tbox(sides.right, x + w / 2 - T / 2, 0, z, T, h, d, SM.right[0], 2.2); tbox(sides.right, x + w / 2 - T - 0.01, 0.3, z, 0.02, h - 0.32, d - 2 * T, SM.right[1], 2, false);
-    addSolid(x - w / 2, x + w / 2, z - d / 2, z - d / 2 + T, h + 2);
-    addSolid(x - w / 2, x - w / 2 + T, z - d / 2, z + d / 2, h + 2); addSolid(x + w / 2 - T, x + w / 2, z - d / 2, z + d / 2, h + 2);
+    addSolid(x - w / 2, x + w / 2, z - d / 2, z - d / 2 + T, h + 2).wall = true;
+    addSolid(x - w / 2, x - w / 2 + T, z - d / 2, z + d / 2, h + 2).wall = true; addSolid(x + w / 2 - T, x + w / 2, z - d / 2, z + d / 2, h + 2).wall = true;
     // front wall with a wide door gap
     const sw = (w - doorW) / 2, fz = z + d / 2 - T / 2;
     for (const s of [-1, 1]) {
       const cx = x + s * (doorW / 2 + sw / 2);
       tbox(sides.front, cx, 0, fz, sw, h, T, SM.front[0], 2.2); tbox(sides.front, cx, 0.3, fz - T / 2 - 0.01, sw - 0.02, h - 0.32, 0.02, SM.front[1], 2, false);
-      addSolid(Math.min(x + s * doorW / 2, x + s * w / 2), Math.max(x + s * doorW / 2, x + s * w / 2), z + d / 2 - T, z + d / 2, h + 2);
+      addSolid(Math.min(x + s * doorW / 2, x + s * w / 2), Math.max(x + s * doorW / 2, x + s * w / 2), z + d / 2 - T, z + d / 2, h + 2).wall = true;
     }
     tbox(sides.front, x, doorH, fz, doorW, h - doorH, T, SM.front[0], 2.2);
     if (o.shop) {
@@ -649,7 +649,7 @@ export function createWorld(ctx) {
     for (const [cx, cz, sx, sz] of [[0, -hw, hw * 2, 0.04], [0, hw, hw * 2, 0.04], [-hw, 0, 0.04, hw * 2], [hw, 0, 0.04, hw * 2]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, hh, sz), cm); m.position.set(cx, hh / 2, cz); m.castShadow = true; bx.add(m); }
     const fl = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, 0.02, hw * 2), cm); fl.position.y = 0.01; bx.add(fl);
     for (const s2 of [-1, 1]) { const flap = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, 0.02, hw * 0.9), cm); flap.position.set(0, hh, s2 * (hw + hw * 0.38)); flap.rotation.x = s2 * 0.5; bx.add(flap); }
-    for (const [cx, cz, hx, hz] of [[x, z - hw, hw, 0.04], [x, z + hw, hw, 0.04], [x - hw, z, 0.04, hw], [x + hw, z, 0.04, hw]]) topC(cx - hx, cx + hx, cz - hz, cz + hz, hh, 'pitRim');
+    topC(x - hw, x + hw, z - hw, z + hw, hh, 'hideBox');   // solid box: no hollow inside to get trapped in
     addProp(bx, 'hide', { r: hw, y: 0.3 });
     nap('box' + x + z, x, z, 0.02, 0.4);
   }
