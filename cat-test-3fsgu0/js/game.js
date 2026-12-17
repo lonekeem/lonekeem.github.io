@@ -12,7 +12,7 @@ const SAVE_KEY = 'cathouse_proto_v1';
 const defaults = { collar: '#ff4fa3', hat: 'none', fur: 'none', sound: true, voice: true, limit: 0, goals: {} };
 let save = { ...defaults };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) {}
-function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+function persist() { try { if (typeof activeId === 'string') { save.looks = save.looks || {}; save.looks[activeId] = { collar: save.collar, hat: save.hat, fur: save.fur }; save.animal = activeId; } } catch (e) {} try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
 // ---------------------------------------------------------------------------
 // Renderer / scene
@@ -162,7 +162,7 @@ grassTex.repeat.set(10, 10);
 const TEX = {};
 const texLoader = new THREE.TextureLoader();
 async function loadTextures() {
-  const defs = { grass: [14, true], grass_n: [14, false], wood: [3.2, true], plaster: [2, true], stone: [1.2, true], planks: [1, true], planks_n: [1, false] };
+  const defs = { grass: [14, true], grass_n: [14, false], wood: [3.2, true], plaster: [2, true], stone: [1.2, true], planks: [1, true], planks_n: [1, false], rock_n: [1, false] };
   await Promise.all(Object.entries(defs).map(async ([k, [rep, srgb]]) => {
     const t = await texLoader.loadAsync('assets/tex/' + k + '.webp');
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -375,6 +375,32 @@ function addFenceTops() {
   colliders.push({ x0: YX - 0.12, x1: YX + 0.12, z0: ZF, z1: YF, h: fh, top: true, kind: 'fence' });
 }
 
+// natural stepping stones: irregular flat flagstones with a real rock texture, set into the grass
+function buildStepStones() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pts = [[0.05, 6.15, 0.42], [-0.35, 7.05, 0.36], [0.3, 7.85, 0.4], [-0.15, 8.75, 0.38], [0.35, 9.6, 0.34], [-0.25, 10.45, 0.37], [0.15, 11.4, 0.33]];
+  for (const [x, z, r] of pts) {
+    const g = new THREE.CylinderGeometry(r * 0.9, r, 0.08, 22, 2);
+    const pos = g.attributes.position;
+    const k1 = rnd() * 6, k2 = rnd() * 6, k3 = rnd() * 6;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i), vz = pos.getZ(i), vy = pos.getY(i);
+      const a = Math.atan2(vz, vx);
+      const n = 1 + 0.16 * Math.sin(a * 2 + k1) + 0.09 * Math.sin(a * 3 + k2) + 0.05 * Math.sin(a * 5 + k3);
+      pos.setX(i, vx * n * 1.15); pos.setZ(i, vz * n * 0.9);
+      if (vy > 0) pos.setY(i, vy + 0.012 * Math.sin(vx * 9 + k1) * Math.cos(vz * 7 + k2));   // slightly uneven top
+    }
+    g.computeVertexNormals();
+    const tint = new THREE.Color().setHSL(0.09 + rnd() * 0.05, 0.05 + rnd() * 0.08, 0.78 + rnd() * 0.12);
+    const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.92, metalness: 0 });
+    if (TEX.stone) { mat.map = TEX.stone.clone(); mat.map.needsUpdate = true; mat.map.offset.set(rnd(), rnd()); mat.map.repeat.set(0.9, 0.9); }
+    if (TEX.rock_n) { mat.normalMap = TEX.rock_n.clone(); mat.normalMap.needsUpdate = true; mat.normalMap.repeat.set(0.9, 0.9); mat.normalScale.set(1.2, 1.2); }
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, 0.0, z); m.rotation.y = rnd() * Math.PI; m.receiveShadow = true; m.castShadow = false;
+    m.name = 'stepStone';
+    scene.add(m);
+  }
+}
 async function buildWorld() {
   await loadTextures();
   buildSky();
@@ -468,7 +494,7 @@ async function buildWorld() {
   await Promise.all(PL);
   dressSurfaces();
   Y.push(place(N('rock_smallA'), -2, 13.5, { s: 2 }));
-  for (let i = 0; i < 4; i++) Y.push(place(N('path_stone'), 0, 6.2 + i * 1.4, { s: 1.8, shadow: false }));
+  buildStepStones();
   await Promise.all(Y);
 
   // grass patches Luna can nibble (taller grass clumps with a soft ring)
@@ -610,57 +636,183 @@ async function buildCatTree(x, z) {
 // ---------------------------------------------------------------------------
 // Luna
 // ---------------------------------------------------------------------------
-const CAT_SCALE = 1.35;
-const cat = {
-  root: new THREE.Group(), model: null, mixer: null, actions: {}, current: null,
-  pos: new THREE.Vector3(-1.5, 0, 1.5), yaw: 0, vy: 0, grounded: true, state: 'idle', stateT: 0,
-  speed: 0, zoomT: 0, radius: 0.32,
+// ---------------------------------------------------------------------------
+// Animals: one data entry per animal. A new animal = a new entry + its GLB.
+//   model      GLB path (meshopt + webp, ~1 MB)
+//   pic        picker picture (no reading needed)
+//   clips      our animation key -> clip name in the GLB (missing clips fall back cleanly)
+//   sniff      a sub-range of a clip used as "sniff" (optional)
+//   yawFix     turns the model so its nose points +z (measured from the rig)
+//   bones      head bones for the collar/hat (optional)
+//   scale, speed, jumpReach   size and movement stats
+//   voice      TTS pitch/rate, call sound (meow tone; a dog could use a low bark tone), and a
+//              slot for real voice clips later: drop MP3s in clipBase and list them in clips
+//   weights    how much the roaming AI likes each generic activity (personality)
+//   traits     meowEvery (s), talkEvery (s), personalSpace (m, 0 = doesn't mind company)
+//   lines      what she says (falls back to the shared LINES)
+// ---------------------------------------------------------------------------
+const CAT_CLIPS = { idle: 'cat_idle', walk: 'cat_walk', run: 'cat_run', jump: 'leopard_jump_loop', sleep: 'cat_shuijiao', cute: 'cat_sajiao', idle1: 'cat_idle1', idle2: 'cat_idle2' };
+const ANIMALS = {
+  luna: {
+    name: 'Luna', kind: 'cat', model: 'models/luna-sleep.glb', pic: 'assets/pics/luna.webp',
+    clips: CAT_CLIPS, sniff: { clip: 'idle1', from: 3.9, to: 5.7 }, yawFix: 0,
+    bones: { neck: 'head_01', head: 'head_02' }, crown: true, collar: '#ff4fa3',
+    scale: 1.35, speed: 1.0, jumpReach: 1.3,
+    voice: { pitch: 1.45, rate: 1.0, meow: { hz: 620, slide: 260, dur: 0.42, vol: 0.16 }, clipBase: 'voice/luna/', clips: {} },
+    // needy, vocal diva: doors, treats, grass; keeps apart from her sisters
+    weights: { wander: 1, nap: 1.2, climb: 0.6, drink: 1.2, scratch: 1, door: 2.6, outside: 2.4, window: 0.8, plant: 0.2, zoomies: 0.4, social: 0.1, sniff: 1, stretch: 0.6, meowAt: 2.2 },
+    traits: { meowEvery: 12, personalSpace: 1.7, talkEvery: 18 },
+    lines: {
+      hello: ["Hi! I'm Luna! Let's play!"],
+      meow: ["Meow! Feed me!", "Meow! Pet me, please!", "Meeoow! Look at me!"],
+      doorAsk: ["Meow! Open that door! I have places to be!"],
+      npcDoor: ["Meow! Open the door! I have places to be!", "Meooow! Door, please!"],
+      npcAvoid: ["Hmph! This is MY spot!", "Excuse me! Personal space!"],
+      npcBoop: ["Okay, one boop. Just one!", "Hmph. Fine. Boop."],
+      npcNap: ["Beauty sleep time."],
+      npcGrass: ["Grass is a lifestyle!"],
+      npcDrink: ["Slurp! Where are my treats?"],
+      npcMeow: ["Meow! Somebody pet me!", "Meow! I'm hungry!"],
+    },
+  },
+  lexie: {
+    name: 'Lexie', kind: 'cat', model: 'models/lexie.glb', pic: 'assets/pics/lexie.webp',
+    clips: CAT_CLIPS, sniff: { clip: 'idle1', from: 3.9, to: 5.7 }, yawFix: 0.43,
+    bones: { neck: 'head_01', head: 'head_02' }, collar: '#9b59d0',
+    scale: 1.3, speed: 0.9, jumpReach: 1.2,
+    voice: { pitch: 1.25, rate: 0.88, meow: { hz: 760, slide: 120, dur: 0.22, vol: 0.07 }, clipBase: 'voice/lexie/', clips: {} },
+    // shy, chill and sweet: naps a lot, rubs her head on legs, rarely meows
+    weights: { wander: 0.8, nap: 2.6, climb: 0.3, drink: 1, scratch: 0.8, door: 0, outside: 0, window: 0.6, plant: 0.1, zoomies: 0.1, social: 2.0, sniff: 1.2, stretch: 1, meowAt: 0.1 },
+    traits: { meowEvery: 60, personalSpace: 0, talkEvery: 30 },
+    lines: {
+      hello: ["Hi... I'm Lexie."],
+      meow: ["Mew.", "Hi... pet me?", "Purr..."],
+      doorAsk: ["Um... the door? Okay..."],
+      treat: ["Oh! A treat? Thank you..."],
+      nap: ["So cozy...", "Purr... sleepy."],
+      outside: ["Ooh... the yard is so big."],
+      npcRub: ["Purr... I like you.", "Mew... you're my friend."],
+      npcBoop: ["Hehe... boop.", "Purr..."],
+      npcNap: ["So cozy..."],
+    },
+  },
+  lavender: {
+    name: 'Lavender', kind: 'cat', model: 'models/lavender.glb', pic: 'assets/pics/lavender.webp',
+    clips: CAT_CLIPS, sniff: { clip: 'idle1', from: 3.9, to: 5.7 }, yawFix: 0.65,
+    bones: { neck: 'neck1', head: 'head' }, collar: '#ffd34d',
+    scale: 1.25, speed: 1.15, jumpReach: 1.5,
+    voice: { pitch: 1.7, rate: 1.12, meow: { hz: 540, slide: 420, dur: 0.3, vol: 0.14 }, clipBase: 'voice/lavender/', clips: {} },
+    // youngest and fearless: zoomies, hanging plants, windows, the very top of the cat tree
+    weights: { wander: 0.8, nap: 0.7, climb: 2.6, drink: 0.8, scratch: 1.2, door: 0.4, outside: 0.8, window: 2.0, plant: 2.4, zoomies: 2.4, social: 0.6, sniff: 0.6, stretch: 0.4, meowAt: 0.5 },
+    traits: { meowEvery: 25, personalSpace: 0, talkEvery: 16 },
+    lines: {
+      hello: ["I'm Lavender! Let's go fast!"],
+      meow: ["Mrrow! Let's play!", "Catch me if you can!", "Meow! Adventure time!"],
+      doorAsk: ["Open it! I'm not scared!"],
+      zoomStart: ["Zoomies! Wheee! Follow the paw prints!"],
+      hang: ["Got you, plant! Boing!"],
+      window: ["Birds! Let me at them!"],
+      npcZoom: ["Zoomies! Wheee!", "Can't catch me!"],
+      npcPlant: ["Got you, plant!", "Boing! Swing, plant, swing!"],
+      npcWindow: ["Birds! Let me at them!"],
+      npcTop: ["I'm on top of the world!"],
+      npcBoop: ["Boop! Tag, you're it!"],
+    },
+  },
 };
+const ANIMAL_ORDER = Object.keys(ANIMALS);
+const MAX_ROAMERS = 4;                 // most animals roaming at once (besides the player)
+let activeId = ANIMALS[save.animal] ? save.animal : ANIMAL_ORDER[0];
+const AC_ = () => ANIMALS[activeId];
+// pick a line for an animal: her own words first, then the shared ones
+function L(key, id = activeId) {
+  const own = ANIMALS[id] && ANIMALS[id].lines[key];
+  const list = own || LINES[key] || [''];
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+const CAT_SCALE = 1.35;
+function makeAgent(pos) {
+  return {
+    root: new THREE.Group(), model: null, fix: null, mixer: null, actions: {}, current: null, bones: {}, material: null,
+    pos, yaw: 0, vy: 0, grounded: true, state: 'idle', stateT: 0, speed: 0, zoomT: 0, radius: 0.32, baseScale: CAT_SCALE,
+  };
+}
+const cat = makeAgent(new THREE.Vector3(-1.5, 0, 1.5));
+cat.id = activeId;
 scene.add(cat.root);
 const collarGroup = new THREE.Group();
 const accessories = { collar: null, crown: null, hat: null };
 
-async function loadLuna() {
-  const g = await load('models/luna-sleep.glb');   // Luna with extra animations (Sleep, Act Cute, ...)
+// Build a posed, animated body for an animal (generic for every entry in ANIMALS).
+async function buildBody(id) {
+  const cfg = ANIMALS[id];
+  const g = await load(cfg.model);
   const m = SkeletonUtils.clone(g.scene);
-  m.scale.setScalar(CAT_SCALE);
+  const fix = new THREE.Group(); fix.rotation.y = cfg.yawFix || 0; fix.add(m);
+  const model = new THREE.Group(); model.add(fix); model.scale.setScalar(cfg.scale);
+  let material = null;
   m.traverse(n => {
     if (n.isMesh || n.isSkinnedMesh) {
       n.castShadow = true; n.frustumCulled = false;
-      n.material = n.material.clone();
-      n.material.side = THREE.FrontSide;
-      cat.material = n.material;
+      n.material = n.material.clone(); n.material.side = THREE.FrontSide;
+      material = n.material;
     }
   });
-  cat.model = m;
-  cat.root.add(m);
-  cat.mixer = new THREE.AnimationMixer(m);
-  for (const clip of g.animations) {
-    const key = { cat_idle: 'idle', cat_walk: 'walk', cat_run: 'run', leopard_jump_loop: 'jump', cat_shuijiao: 'sleep', cat_sajiao: 'cute', cat_idle1: 'idle1', cat_idle2: 'idle2', rabbit_ANIM_Rabbit_1Hop: 'rabbitHop' }[clip.name] || clip.name;
-    cat.actions[key] = cat.mixer.clipAction(clip);
+  const mixer = new THREE.AnimationMixer(m);
+  const actions = {};
+  const byName = {}; for (const c of g.animations) byName[c.name] = c;
+  for (const [key, name] of Object.entries(cfg.clips)) if (byName[name]) actions[key] = mixer.clipAction(byName[name]);
+  // fallbacks so a missing clip never breaks anything
+  if (!actions.idle) actions.idle = mixer.clipAction(g.animations[0]);
+  for (const k of ['walk', 'run', 'jump']) if (!actions[k]) actions[k] = actions.walk || actions.idle;
+  // sniff: a slice of another clip (Lavender's file may lack idle1 -> try idle2, else no sniff)
+  if (cfg.sniff) {
+    const srcA = actions[cfg.sniff.clip] || actions.idle1 || actions.idle2;
+    if (srcA) {
+      const src = srcA.getClip(), fps = 30;
+      const to = Math.min(cfg.sniff.to, src.duration), from = Math.min(cfg.sniff.from, Math.max(0, to - 1));
+      const sn = THREE.AnimationUtils.subclip(src, 'sniff', Math.round(from * fps), Math.round(to * fps), fps);
+      if (sn.duration > 0.2) actions.sniff = mixer.clipAction(sn);
+    }
   }
-  // Sniff: the new file has no clip named Sniff; the sit-and-sniff part of cat_idle1 (about 3.9-5.6 s) is used.
-  // Get Up: no clip named Get Up either; waking plays the Sleep clip backwards (lying -> standing) when it has a rise, else a slow fade to idle.
-  if (cat.actions.idle1) {
-    const src = cat.actions.idle1.getClip();
-    const fps = 30;
-    const sniff = THREE.AnimationUtils.subclip(src, 'sniff', Math.round(3.9 * fps), Math.round(5.7 * fps), fps);
-    cat.actions.sniff = cat.mixer.clipAction(sniff);
+  for (const k of ['sleep', 'cute', 'sniff', 'idle1', 'idle2']) if (actions[k]) { actions[k].setLoop(k === 'sleep' ? THREE.LoopRepeat : THREE.LoopOnce); actions[k].clampWhenFinished = true; }
+  // get up: the sleep clip played backwards
+  if (actions.sleep) {
+    const gu = actions.sleep.getClip().clone(); gu.name = 'getup';
+    actions.getup = mixer.clipAction(gu); actions.getup.setLoop(THREE.LoopOnce); actions.getup.clampWhenFinished = true;
   }
-  for (const k of ['sleep', 'cute', 'sniff']) if (cat.actions[k]) { cat.actions[k].setLoop(k === 'sleep' ? THREE.LoopRepeat : THREE.LoopOnce); cat.actions[k].clampWhenFinished = true; }
-  cat.bones = {};
-  m.traverse(n => { if (n.isBone) cat.bones[n.name] = n; });
-  playAnim('idle');
-  buildAccessories();
+  const bones = {}; m.traverse(n => { if (n.isBone) bones[n.name] = n; });
+  return { id, cfg, model, mixer, actions, bones, material };
+}
+function attachBody(a, body) {
+  if (a.model) a.root.remove(a.model);
+  if (a.mixer) a.mixer.stopAllAction();
+  a.id = body.id; a.cfg = body.cfg;
+  a.model = body.model; a.mixer = body.mixer; a.actions = body.actions; a.bones = body.bones; a.material = body.material;
+  a.baseScale = body.cfg.scale; a.current = null;
+  a.root.add(a.model);
+  playAnimOn(a, 'idle', 0);
+}
+async function loadPlayer(id) {
+  const body = await buildBody(id);
+  attachBody(cat, body);
+  activeId = id; cat.id = id;
+  if (!accessories.collar) buildAccessories();
+  restoreLook();
   applyLook();
 }
-function playAnim(name, fade = 0.18) {
-  const next = cat.actions[name];
-  if (!next || cat.current === next) return;
+// kept for the old name
+async function loadLuna() { return loadPlayer(activeId); }
+function playAnimOn(a, name, fade = 0.18) {
+  const next = a.actions[name];
+  if (!next || a.current === next) return;
   next.reset().play();
-  if (cat.current) next.crossFadeFrom(cat.current, fade, false);
-  cat.current = next;
+  if (a.current && fade > 0) next.crossFadeFrom(a.current, fade, false);
+  else if (a.current) a.current.stop();
+  a.current = next;
 }
+function playAnim(name, fade = 0.18) { playAnimOn(cat, name, fade); }
 
 function buildAccessories() {
   // collar: a band around the neck
@@ -699,8 +851,10 @@ function buildAccessories() {
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _off = new THREE.Vector3();
 const HAT_OFFSET = new THREE.Vector3(0, 0.2, 0.0);
 function updateAccessories() {
-  if (!cat.bones.head_01) return;
-  const h1 = cat.bones.head_01, h2 = cat.bones.head_02;
+  const bn = (cat.cfg && cat.cfg.bones) || { neck: 'head_01', head: 'head_02' };
+  const h1 = cat.bones[bn.neck], h2 = cat.bones[bn.head];
+  if (!h1 || !h2) { collarGroup.visible = false; if (accessories.hat) accessories.hat.visible = false; return; }
+  collarGroup.visible = true; if (accessories.hat) accessories.hat.visible = true;
   h1.getWorldPosition(_v); h1.getWorldQuaternion(_q);
   cat.root.worldToLocal(collarGroup.position.copy(_v)); cat.root.getWorldQuaternion(_q2).invert().multiply(_q); collarGroup.quaternion.copy(_q2);
   // neck band sits just behind the head, slightly down
@@ -711,8 +865,14 @@ function updateAccessories() {
   accessories.hat.position.add(_off.copy(HAT_OFFSET).applyQuaternion(cat.root.quaternion));
   accessories.hat.quaternion.copy(cat.root.quaternion);
 }
+function restoreLook() {
+  save.looks = save.looks || {};
+  const l = save.looks[activeId] || { collar: AC_().collar || defaults.collar, hat: 'none', fur: 'none' };
+  save.collar = l.collar; save.hat = l.hat; save.fur = l.fur;
+}
 function applyLook() {
   if (accessories.collar) accessories.collar.material.color.set(save.collar);
+  if (accessories.crown) accessories.crown.visible = !!AC_().crown;
   if (accessories.hat) accessories.hat.children.forEach(c => { c.visible = c.name === save.hat; });
   if (cat.material) {
     const tints = { none: '#ffffff', peach: '#ffd2b8', mint: '#c8f5dc', sky: '#c6e2ff', lilac: '#e4d0ff' };
@@ -817,7 +977,7 @@ function reward(g) {
   sfx.fanfare();
   rewardTimer = 2.2;
   const all = stars() === GOALS.length;
-  say(all ? "Wow! You got all the stars! You're the best cat ever!" : LINES.reward[Math.floor(Math.random() * LINES.reward.length)]);
+  say(all ? "Wow! You got all the stars! You're the best cat ever!" : L('reward'));
   for (let i = 0; i < 6; i++) setTimeout(() => spawnHeart(cat.pos.x + (Math.random() - .5), 1 + Math.random(), cat.pos.z + (Math.random() - .5), '⭐'), i * 120);
 }
 
@@ -850,14 +1010,31 @@ const LINES = {
   outside: ["The yard! I love it outside!"],
 };
 let captionT = 0;
-function say(text, force = false) {
+// say a line in an animal's voice. Real voice clips can be dropped in later:
+// ANIMALS[id].voice.clips = { "line text": "file.mp3" } (files under voice.clipBase); otherwise built-in TTS.
+let voiceAudio = null;
+function say(text, who = activeId) {
+  const cfg = ANIMALS[who] || AC_();
   const cap = document.getElementById('caption');
-  cap.textContent = text; cap.classList.remove('hidden'); captionT = 3.0;
-  if (!save.voice || !save.sound || !('speechSynthesis' in window)) return;
+  cap.innerHTML = '';
+  if (cfg.pic) { const im = document.createElement('img'); im.src = cfg.pic; im.className = 'capPic'; im.alt = ''; cap.appendChild(im); }
+  cap.appendChild(document.createTextNode(text));
+  cap.classList.remove('hidden'); captionT = 3.0;
+  if (!save.voice || !save.sound) return;
+  const v = cfg.voice || {};
+  try { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } } catch (e) {}
+  const clip = v.clips && v.clips[text];
+  if (clip) {
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); voiceAudio = new Audio(v.clipBase + clip); voiceAudio.play().catch(() => speakTTS(text, v)); return; } catch (e) {}
+  }
+  speakTTS(text, v);
+}
+function speakTTS(text, v) {
+  if (!('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1.0; u.pitch = 1.45; u.volume = 0.9;
+    u.rate = v.rate || 1.0; u.pitch = Math.min(2, v.pitch || 1.45); u.volume = 0.9;
     speechSynthesis.speak(u);
   } catch (e) {}
 }
@@ -874,11 +1051,11 @@ function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0, delay = 0) {
   o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.05);
 }
 const sfx = {
-  meow() { tone(620, 0.38, 'triangle', 0.16, 260); tone(880, 0.3, 'sine', 0.05, 200, 0.05); },
+  meow(id = activeId, vol = 1) { const m = ((ANIMALS[id] || AC_()).voice || {}).meow || { hz: 620, slide: 260, dur: 0.38, vol: 0.16 }; tone(m.hz, m.dur, 'triangle', m.vol * vol, m.slide); tone(m.hz * 1.42, m.dur * 0.8, 'sine', m.vol * 0.3 * vol, m.slide * 0.8, 0.05); },
   purr() { tone(180, 0.2, 'sine', 0.08); },
   pop() { tone(700, 0.12, 'sine', 0.18, 500); },
   clink() { tone(1400, 0.15, 'triangle', 0.12, -600); tone(500, 0.2, 'sine', 0.1, -200, 0.08); },
-  boing() { tone(300, 0.25, 'sine', 0.14, 400); },
+  boing(vol = 1) { tone(300, 0.25, 'sine', 0.14 * vol, 400); },
   scratch() { for (let i = 0; i < 4; i++) tone(900 + i * 60, 0.06, 'sawtooth', 0.04, -300, i * 0.08); },
   nibble() { for (let i = 0; i < 3; i++) tone(400, 0.07, 'square', 0.04, 0, i * 0.12); },
   door() { tone(500, 0.3, 'sine', 0.1, 200); },
@@ -1026,10 +1203,12 @@ function doAction(a) {
     cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.4 : 0.6;   // Act Cute while meowing
     sfx.meow();
     spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬');
+    const nb = nearestNpc(1.1);
+    if (nb && !(nearDoor() && interact.door.target === 0)) { boopNpc(nb); return; }
     if (nearDoor() && interact.door.target === 0) {
-      interact.door.target = 1; sfx.door(); say(LINES.doorOpen[0]); addProgress('door');
-    } else if (nearDoor()) say(LINES.doorAsk[0]);
-    else say(LINES.meow[Math.floor(Math.random() * LINES.meow.length)]);
+      interact.door.target = 1; sfx.door(); say(L('doorOpen')); addProgress('door');
+    } else if (nearDoor()) say(L('doorAsk'));
+    else say(L('meow'));
   } else if (a === 'jump') {
     wakeUp();
     if (cat.grounded && !(cat.crouchT > 0)) {
@@ -1054,9 +1233,12 @@ function nearestPlatform() {
   // generous auto-assist: nearest climbable top that is higher than Luna and within a hop,
   // reachable with this jump (about 1.25 m up from where she stands). Lets kids chain jumps upward.
   let best = null, score = 1e9;
-  const reachUp = 1.3;
+  const reachUp = AC_().jumpReach || 1.3;
+  const seat = interact.couchSeat;
   for (const c of colliders) {
     if (!c.top || c.h < 0.1) continue;
+    // from the floor the couch seat comes first; the backrest only from the seat
+    if (c.kind === 'couchBack' && seat && cat.pos.y < seat.h - 0.1) continue;
     if (c.h <= cat.pos.y + 0.1) continue;
     if (c.h > cat.pos.y + reachUp) continue;
     const cx = THREE.MathUtils.clamp(cat.pos.x, c.x0 + 0.05, c.x1 - 0.05), cz = THREE.MathUtils.clamp(cat.pos.z, c.z0 + 0.05, c.z1 - 0.05);
@@ -1097,7 +1279,7 @@ function scratchMarks() {
 function eatGrass(g) {
   sniff();
   if (cat.state !== 'sniff') { cat.state = 'eat'; cat.stateT = 1.4; }
-  sfx.nibble(); say(LINES.grass[0]);
+  sfx.nibble(); say(L('grass'));
   g.eaten++;
   spawnHeart(g.x, 0.6, g.z, '🌿');
   addProgress('grass');
@@ -1124,6 +1306,8 @@ function findContext() {
   });
   if (cup) return ['cup', cup];
   if (mouse.obj && mouse.respawn <= 0 && dist2(cat.pos.x, cat.pos.z, mouse.x, mouse.z) < 1.6) return ['mouse', mouse];
+  const fr = nearestNpc(0.85);
+  if (fr) return ['friend', fr];
   const ns = nearestNapSpot();
   if (ns && ns.id === 'cubby' && cat.pos.y < 0.3) return ['nap', ns];   // cubby hide/nap beats nearby treats
   const tr = nearestOf(treats, 1.4, t => !t.taken);
@@ -1133,10 +1317,10 @@ function findContext() {
   if (ex) return ['x_' + ex[0].kind, ex[0]];
   return ['pounce', null];
 }
-const CTX_ICON = { door: ['🚪', '😺'], couch: ['🛋️', '🐾'], grass: ['🌿', '😋'], cup: ['🥤', '🐾'], treat: ['🐟', '😋'], mouse: ['🐭', '🐆'], pounce: ['🐾', '✨'], nap: ['😴', '💤'], x_knock: ['📚', '🐾'], x_yarn: ['🧶', '🐾'], x_box: ['📦', '🙈'], x_hang: ['🪴', '🐾'], x_cabinet: ['🗄️', '👀'], x_window: ['🪟', '🐦'], x_bowl: ['🥣', '💧'], x_scratchPost: ['🪵', '🐾'], x_scratchChair: ['🪑', '🐾'] };
+const CTX_ICON = { friend: ['💞', '🐾'], door: ['🚪', '😺'], couch: ['🛋️', '🐾'], grass: ['🌿', '😋'], cup: ['🥤', '🐾'], treat: ['🐟', '😋'], mouse: ['🐭', '🐆'], pounce: ['🐾', '✨'], nap: ['😴', '💤'], x_knock: ['📚', '🐾'], x_yarn: ['🧶', '🐾'], x_box: ['📦', '🙈'], x_hang: ['🪴', '🐾'], x_cabinet: ['🗄️', '👀'], x_window: ['🪟', '🐦'], x_bowl: ['🥣', '💧'], x_scratchPost: ['🪵', '🐾'], x_scratchChair: ['🪑', '🐾'] };
 const glowRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32), new THREE.MeshBasicMaterial({ color: '#fff27a', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
 glowRing.rotation.x = -Math.PI / 2; glowRing.visible = false; scene.add(glowRing);
-const HINT_LINES = { door: "Meow at the door and it will open!", couch: "Scratch, scratch! Try the couch!", grass: "Yummy grass! Want a nibble?", cup: "Can you knock the cup down?", treat: "Ooh, a treat!", mouse: "Look, a toy mouse!", nap: "Nap time? Curl up and sleep!", x_knock: "Knock it down!", x_yarn: "Bat the yarn ball!", x_box: "Hide in the box!", x_hang: "Bat the swinging plant!", x_cabinet: "Open it and peek!", x_window: "Look out the window!", x_bowl: "Slurp some water!", x_scratchPost: "Scratch, scratch!", x_scratchChair: "Scratch, scratch!" };
+const HINT_LINES = { friend: "Boop your sister!", door: "Meow at the door and it will open!", couch: "Scratch, scratch! Try the couch!", grass: "Yummy grass! Want a nibble?", cup: "Can you knock the cup down?", treat: "Ooh, a treat!", mouse: "Look, a toy mouse!", nap: "Nap time? Curl up and sleep!", x_knock: "Knock it down!", x_yarn: "Bat the yarn ball!", x_box: "Hide in the box!", x_hang: "Bat the swinging plant!", x_cabinet: "Open it and peek!", x_window: "Look out the window!", x_bowl: "Slurp some water!", x_scratchPost: "Scratch, scratch!", x_scratchChair: "Scratch, scratch!" };
 function updateContext(dt = 0.016) {
   const [kind, obj] = findContext();
   ctxKind = kind; ctxObj = obj;
@@ -1155,6 +1339,7 @@ function updateContext(dt = 0.016) {
   else if (kind === 'cup') { gx = obj.x; gz = obj.z; gy = obj.y + 0.02; }
   else if (kind === 'treat') { gx = obj.x; gz = obj.z; }
   else if (kind === 'mouse') { gx = mouse.x; gz = mouse.z; }
+  else if (kind === 'friend') { gx = obj.pos.x; gz = obj.pos.z; gy = obj.pos.y + 0.03; }
   else if (kind === 'nap') { gx = obj.x; gz = obj.z; gy = obj.h + 0.03; }
   else if (kind.startsWith('x_')) { gx = obj.kind === 'yarn' ? yarn.obj.position.x : obj.x; gz = obj.kind === 'yarn' ? yarn.obj.position.z : obj.z; gy = Math.max(0.03, (obj.y || 0) + 0.02); }
   glowRing.visible = gx !== null;
@@ -1169,9 +1354,10 @@ function updateContext(dt = 0.016) {
 function doContext() {
   const [kind, obj] = findContext();
   if (kind === 'door') { doAction('meow'); return; }
+  if (kind === 'friend') { boopNpc(obj); return; }
   if (kind === 'nap') { startNap(obj); return; }
   if (kind.startsWith('x_')) { doExtra(obj); return; }
-  if (kind === 'couch') { cat.state = 'scratch'; cat.stateT = 0.9; sfx.scratch(); addProgress('couch'); say(LINES.couch[0]); scratchMarks(); return; }
+  if (kind === 'couch') { cat.state = 'scratch'; cat.stateT = 0.9; sfx.scratch(); addProgress('couch'); say(L('couch')); scratchMarks(); return; }
   if (kind === 'grass') { eatGrass(obj); return; }
   if (kind === 'cup') { knockCup(obj); cat.state = 'scratch'; cat.stateT = 0.5; return; }
   if (kind === 'treat') {
@@ -1194,7 +1380,7 @@ let zoomActive = false, zoomIdx = 0;
 function startZoomies() {
   zoomActive = true; zoomIdx = 0;
   markers.forEach((m, i) => { m.hit = false; m.grp.visible = true; m.grp.scale.setScalar(i === 0 ? 1.5 : 1); });
-  say(LINES.zoomStart[0]);
+  say(L('zoomStart'));
 }
 function updateZoomies(dt) {
   if (!zoomActive) return;
@@ -1261,13 +1447,14 @@ function updateCat(dt) {
     else { move.set(dx / d, 0, dz / d); mag = d < 1.2 ? 0.6 : 0.8; }
   }
 
-  let speed = 2.3 * mag;
-  if (mag > 0.8) speed = 3.6 * mag;          // push far = auto-run
+  const spd = AC_().speed || 1;
+  let speed = 2.3 * mag * spd;
+  if (mag > 0.8) speed = 3.6 * mag * spd;          // push far = auto-run
   // long run = zoomies
-  if (speed > 3.0) { runHeldT += dt; if (runHeldT > 1.6 && cat.zoomT <= 0) { startZoomiesBurst(); runHeldT = -4; } }
+  if (speed > 3.0 * spd) { runHeldT += dt; if (runHeldT > 1.6 && cat.zoomT <= 0) { startZoomiesBurst(); runHeldT = -4; } }
   else runHeldT = Math.max(0, runHeldT - dt * 2);
   if (runHeldT < 0) runHeldT += dt;
-  if (cat.zoomT > 0 && mag > 0.05) speed = 5.4;
+  if (cat.zoomT > 0 && mag > 0.05) speed = 5.4 * spd;
   if (cat.state === 'pounce') { move.set(Math.sin(cat.yaw), 0, Math.cos(cat.yaw)); speed = 5.0; }
   if (cat.state === 'scratch' || cat.state === 'eat' || cat.state === 'meow') speed *= 0.2;
 
@@ -1315,7 +1502,7 @@ function updateCat(dt) {
   // animation choice
   let anim = 'idle';
   if (!cat.grounded || cat.state === 'pounce') anim = 'jump';   // leopard jump clip, played once per hop
-  else if (speed > 3.3) anim = 'run';
+  else if (speed > 3.3 * spd) anim = 'run';
   else if (speed > 0.15) anim = 'walk';
   if (cat.grounded && speed < 0.15) {
     if (cat.state === 'nap' && cat.actions.sleep) anim = 'sleep';
@@ -1345,16 +1532,16 @@ function updateCat(dt) {
     } else if (cat.landT > 0) { const k = cat.landT / 0.16; sy = 1 - 0.22 * k; sx = 1 + 0.1 * k; sz = 1 + 0.08 * k; }
     if (cat.state === 'nap' && !cat.actions.sleep) { sy = 0.62; sx = 1.12; sz = 0.95; rx = 0; py = 0.0 + Math.sin(t * 1.6) * 0.012; }
     const k = Math.min(1, dt * 18);
-    cat.model.scale.x += (CAT_SCALE * sx - cat.model.scale.x) * k;
-    cat.model.scale.y += (CAT_SCALE * sy - cat.model.scale.y) * k;
-    cat.model.scale.z += (CAT_SCALE * sz - cat.model.scale.z) * k;
+    cat.model.scale.x += (cat.baseScale * sx - cat.model.scale.x) * k;
+    cat.model.scale.y += (cat.baseScale * sy - cat.model.scale.y) * k;
+    cat.model.scale.z += (cat.baseScale * sz - cat.model.scale.z) * k;
     cat.model.rotation.x = rx;
     cat.model.position.y = py;
     if (cat.actions.idle) cat.actions.idle.timeScale = cat.state === 'nap' ? 0.25 : 1;
   }
 
   const outside = cat.pos.z > ZF + 0.5;
-  if (outside && !wasOutside) say(LINES.outside[0]);
+  if (outside && !wasOutside) say(L('outside'));
   wasOutside = outside;
 }
 
@@ -1407,7 +1594,7 @@ let idleMeowT = 14;
 function updateToys(dt) {
   treatSpin += dt;
   idleMeowT -= dt;
-  if (idleMeowT <= 0) { idleMeowT = 16 + Math.random() * 10; if (playing && cat.speed < 0.1 && captionT <= 0) { sfx.meow(); spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬'); say(nearDoor() ? LINES.doorAsk[0] : LINES.meow[Math.floor(Math.random() * 2)]); } }
+  if (idleMeowT <= 0) { const me = AC_().traits.meowEvery; idleMeowT = me * (1 + Math.random() * 0.7); if (playing && cat.speed < 0.1 && captionT <= 0 && !nap.on) { sfx.meow(); spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬'); say(nearDoor() ? L('doorAsk') : L('meow')); } }
   for (const t of treats) {
     if (t.taken) continue;
     t.m.rotation.y += dt * 1.5;
@@ -1415,7 +1602,7 @@ function updateToys(dt) {
     if (dist2(cat.pos.x, cat.pos.z, t.x, t.z) < 0.6 && cat.pos.y < 0.6) {
       t.taken = true; t.m.visible = false; t.glow.visible = false;
       sfx.pop(); spawnHeart(t.x, 0.8, t.z, '💖');
-      say(LINES.treat[Math.floor(Math.random() * LINES.treat.length)]);
+      say(L('treat'));
       addProgress('treats');
       setTimeout(() => { t.taken = false; t.m.visible = true; t.glow.visible = true; }, 25000);
     }
@@ -1453,7 +1640,7 @@ function updateToys(dt) {
       mouse.obj.rotation.y = Math.atan2(dx, dz);
       if (d < 0.55 && cat.pos.y < 0.5) {
         mouse.caught++; sfx.pop(); spawnHeart(mouse.x, 0.6, mouse.z, '🐭');
-        say(LINES.mouse[Math.floor(Math.random() * LINES.mouse.length)]);
+        say(L('mouse'));
         addProgress('mouse');
         mouse.obj.visible = false; mouse.respawn = 2.5;
         pickMouseTarget(false); mouse.x = mouse.tx; mouse.z = mouse.tz;
@@ -1472,7 +1659,7 @@ function knockCup(c) {
   if (l < 0.05) { dx = Math.sin(cat.yaw); dz = Math.cos(cat.yaw); }
   c.vx = dx / l * 1.3; c.vz = dz / l * 1.3; c.vy = 1.2; c.rv = 6;
   sfx.pop(); spawnHeart(c.x, c.y + 0.4, c.z, '✨');
-  say(LINES.cup[Math.floor(Math.random() * LINES.cup.length)]);
+  say(L('cup'));
   addProgress('cups');
 }
 function blockedForMouse(x, z) {
@@ -1566,28 +1753,56 @@ function openCloset(from) { closetReturn = from; buildCloset(); document.getElem
 document.getElementById('btnCloset').onclick = () => openCloset('game');
 document.getElementById('btnStartCloset').onclick = () => openCloset('start');
 document.getElementById('btnClosetDone').onclick = () => { document.getElementById('closet').classList.add('hidden'); if (closetReturn === 'game') playing = true; };
-document.querySelectorAll('.pick.soon').forEach(b => b.onclick = () => say(LINES.soon[0]));
+// cat picker: big picture buttons built from ANIMALS (a new animal shows up here by itself)
+let pickToken = 0, pickLoading = null;
+function buildPicker() {
+  const box = document.getElementById('picker');
+  box.innerHTML = '';
+  for (const id of ANIMAL_ORDER) {
+    const cfg = ANIMALS[id];
+    const b = document.createElement('button');
+    b.className = 'pick' + (id === activeId ? ' sel' : '');
+    b.dataset.cat = id; b.setAttribute('aria-label', cfg.name);
+    b.innerHTML = '<img class="pic" alt="" src="' + cfg.pic + '"><span class="pname">' + cfg.name + '</span>';
+    b.onclick = () => choosePlayer(id);
+    box.appendChild(b);
+  }
+}
+function choosePlayer(id) {
+  ac();
+  document.querySelectorAll('#picker .pick').forEach(x => x.classList.toggle('sel', x.dataset.cat === id));
+  sfx.meow(id);
+  say(L('hello', id), id);
+  if (id === activeId && cat.model) return;
+  const tok = ++pickToken;
+  pickLoading = loadPlayer(id).then(() => { if (tok === pickToken) persist(); }).catch(e => console.warn(e));
+}
+buildPicker();
 
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 let started = false;
-document.getElementById('btnPlay').onclick = () => {
+document.getElementById('btnPlay').onclick = async () => {
   ac();
+  if (pickLoading) await pickLoading;
   document.getElementById('start').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
   started = true; playing = true;
-  say(LINES.hello[0]);
+  persist();
+  say(L('hello'));
+  // the sisters load after the game starts and walk in on their own
+  setTimeout(() => spawnSisters(), 600);
 };
 
 // ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
-const clock = new THREE.Clock();
+const clock = new THREE.Timer(); if (clock.connect) clock.connect(document);
 let frames = 0, fpsTime = 0;
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, clock.getDelta());
+  clock.update(); const dt = Math.min(0.05, clock.getDelta());
   if (cat.mixer) cat.mixer.update(dt);
   if (playing) {
     updateCat(dt);
@@ -1596,6 +1811,7 @@ function loop() {
     updateContext();
     updateNap(dt);
     updateExtras(dt);
+    updateNpcs(dt);
   }
   updateDoor(dt);
   updateCamera(dt);
@@ -1617,7 +1833,7 @@ async function boot() {
     updateCamera(0, true);
     renderGoals(); updateMuteBtn();
     document.getElementById('loading').classList.add('hidden');
-    window.__game = { napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies };
+    window.__game = { THREE, walls, npcs, ANIMALS, loadPlayer, spawnSisters, boopNpc, get activeId() { return activeId; }, ACTIVITIES, startTask, finishTask, updateNpcs, nearestNpc, sim(sec, step = 0.05) { for (let t = 0; t < sec; t += step) { updateNpcs(step); updateExtras(step); } }, npcDo(id, kind) { const n = npcs.find(x => x.id === id); if (!n) return null; const t = ACTIVITIES[kind](n); if (!t) return null; finishTask(n); startTask(n, t); return t.kind; }, napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies };
     window.__ready = true;
   } catch (e) {
     console.error(e);
@@ -1675,13 +1891,17 @@ function startNap(spot) {
     // hop up onto the spot first
     cat.vy = Math.max(4.2, Math.sqrt(2 * 12 * (Math.max(0, spot.h - cat.pos.y) + 0.35)));
     cat.grounded = false;
-    cat.assist = { x: spot.x, z: spot.z, t: 0.9 };
+    // aim for the part of the spot she can reach (front of the couch seat), and land on it, not on the backrest
+    const ax = spot.box ? THREE.MathUtils.clamp(cat.pos.x, spot.box.x0 + 0.25, spot.box.x1 - 0.25) : spot.x;
+    const az = spot.box ? THREE.MathUtils.clamp(cat.pos.z, spot.box.z0 + 0.25, spot.box.z1 - 0.2) : spot.z;
+    cat.assist = { x: ax, z: az, t: 0.9 };
+    cat.landOn = spot.h;
     sfx.boing();
     nap.settle = 0.9;
   } else nap.settle = 0.1;
   cat.napYaw = spot.id === 'couch' ? Math.PI / 2 : cat.yaw;
   startPurr();
-  say(LINES.nap[Math.floor(Math.random() * LINES.nap.length)]);
+  say(L('nap'));
   addProgress('nap');
 }
 function stopNap() {
@@ -1755,6 +1975,24 @@ function makeKnockable(m, x, z, y, kind) {
   addExtra('knock', x, z, 1.3, k, y);
   return k;
 }
+// window sills: cats can hop up and look outside (the kid's cat too)
+function buildSills() {
+  interact.sills = [];
+  const mat = new THREE.MeshStandardMaterial({ color: '#e9dcc6', roughness: 0.7 });
+  if (TEX.wood) { mat.map = TEX.wood.clone(); mat.map.repeat.set(0.6, 0.15); mat.map.needsUpdate = true; mat.color.set('#ffffff'); }
+  const H = 0.8;
+  const defs = [
+    { x0: -2.55, x1: -1.45, z0: ZB + 0.02, z1: ZB + 0.34, face: Math.PI },     // back window (by the hanging plant)
+    { x0: -HX + 0.02, x1: -HX + 0.34, z0: -0.55, z1: 0.55, face: -Math.PI / 2 }, // left window
+    { x0: 3.45, x1: 4.55, z0: ZF - 0.34, z1: ZF - 0.02, face: 0 },               // front window
+  ];
+  for (const d of defs) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(d.x1 - d.x0, 0.05, d.z1 - d.z0), mat);
+    m.position.set((d.x0 + d.x1) / 2, H - 0.025, (d.z0 + d.z1) / 2); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    colliders.push({ x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, h: H, top: true, kind: 'sill' });
+    interact.sills.push({ x: (d.x0 + d.x1) / 2, z: (d.z0 + d.z1) / 2, h: H, face: d.face });
+  }
+}
 async function buildExtras() {
   setupNapSpots();
   // books on the coffee table and a small plant on the TV stand
@@ -1791,7 +2029,8 @@ async function buildExtras() {
   for (const c of interact.counters || []) { const b = c.userData.box; addExtra('cabinet', (b.min.x + b.max.x) / 2 - 0.6, (b.min.z + b.max.z) / 2, 1.3, c); }
   // windows: look outside
   addExtra('window', -2.0, ZB + 0.6, 1.4);
-  addExtra('window', HX - 0.6, 0.0, 1.4);
+  addExtra('window', -HX + 0.6, 0.0, 1.4);
+  buildSills();
   // food and water bowls
   if (interact.bowlsBox) { const b = interact.bowlsBox; addExtra('bowl', (b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, 1.3); } else addExtra('bowl', -0.6, ZB + 0.6, 1.2);
   // scratch spots: couch side, chairs, cat tree post
@@ -1818,7 +2057,7 @@ function knockThing(k) {
   k.vx = dx / l * 1.2; k.vz = dz / l * 1.2; k.vy = 0.6; k.rv = 4;
   cat.state = 'scratch'; cat.stateT = 0.4;
   sfx.boing();
-  say(LINES.knock[Math.floor(Math.random() * LINES.knock.length)]);
+  say(L('knock'));
 }
 function sniff() { if (cat.actions.sniff && cat.grounded) { cat.state = 'sniff'; cat.stateT = Math.min(2.0, cat.actions.sniff.getClip().duration); } }
 function doExtra(e) {
@@ -1828,37 +2067,37 @@ function doExtra(e) {
     yarn.vx = dx / l * 3.2; yarn.vz = dz / l * 3.2;
     cat.state = 'scratch'; cat.stateT = 0.4; sfx.pop();
     spawnHeart(yarn.obj.position.x, 0.5, yarn.obj.position.z, '🧶');
-    say(LINES.yarn[0]); addProgress('play');
+    say(L('yarn')); addProgress('play');
   } else if (e.kind === 'box') {
     const b = e.obj.userData.box;
     cat.pos.x = e.x; cat.pos.z = e.z; cat.pos.y = b.max.y * 0.15;
     cat.state = 'nap'; cat.stateT = 2.2;
     spawnHeart(e.x, 1.0, e.z, '📦');
-    say(LINES.box[0]); addProgress('play');
+    say(L('box')); addProgress('play');
   } else if (e.kind === 'hang') {
     e.obj.userData.swing = 2.2;
     cat.state = 'scratch'; cat.stateT = 0.6; sfx.boing();
-    say(LINES.hang[0]); addProgress('play');
+    say(L('hang')); addProgress('play');
   } else if (e.kind === 'cabinet') {
     sniff();
     for (const d of cabinetDoors) d.target = d.target > 0 ? 0 : 1;
     sfx.door();
     spawnHeart(e.x, 1.0, e.z, '✨');
-    say(LINES.cabinet[0]); addProgress('play');
+    say(L('cabinet')); addProgress('play');
   } else if (e.kind === 'window') {
     sniff();
     cat.yaw = e.z < 0 ? Math.PI : -Math.PI / 2;
     cat.state = 'meow'; cat.stateT = 1.2;
     spawnHeart(cat.pos.x, 1.1, cat.pos.z, '🐦');
-    say(LINES.window[0]); addProgress('play');
+    say(L('window')); addProgress('play');
   } else if (e.kind === 'bowl') {
     cat.state = 'eat'; cat.stateT = 1.6; sfx.nibble();
     spawnHeart(e.x, 0.6, e.z, '💧');
-    say(LINES.bowl[0]); addProgress('play');
+    say(L('bowl')); addProgress('play');
   } else if (e.kind === 'scratchPost' || e.kind === 'scratchChair') {
     cat.state = 'scratch'; cat.stateT = 1.0; sfx.scratch();
     spawnHeart(cat.pos.x, 0.9, cat.pos.z, '🐾');
-    say(LINES.scratch[0]); addProgress('couch');
+    say(L('scratch')); addProgress('couch');
   }
 }
 function updateExtras(dt) {
@@ -1888,4 +2127,376 @@ function updateExtras(dt) {
   }
   const hp = interact.hangingPlant;
   if (hp && hp.userData.swing > 0) { hp.userData.swing -= dt; hp.rotation.z = Math.sin(hp.userData.swing * 9) * 0.25 * Math.max(0, hp.userData.swing / 2.2); }
+}
+
+// ---------------------------------------------------------------------------
+// Roaming animals (the ones the kid did not pick). Generic activities; each
+// animal's personality only sets the weights in ANIMALS[id].weights.
+// ---------------------------------------------------------------------------
+const npcs = [];
+let npcTalkT = 6;          // shared throttle so the house never gets noisy
+const _nv = new THREE.Vector3();
+function npcBlocked(n, x, z) {
+  const r = 0.26;
+  for (const c of colliders) {
+    if (c.door) continue;                      // AI cats slip through the doorway when it is open (they only go out when it is)
+    if (c.top && n.pos.y >= c.h - 0.12) continue;
+    if (!c.top && n.pos.y >= c.h) continue;
+    if (c.hollow && n.pos.y > 0.3) continue;
+    if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
+  }
+  if (z > ZF && (x < -YX + 0.4 || x > YX - 0.4 || z > YF - 0.4)) return true;
+  return false;
+}
+function npcInside(n) { return n.pos.z < ZF + 0.3; }
+function freeFloorPoint(inside = true, tries = 30) {
+  const tmp = { pos: new THREE.Vector3() };
+  for (let i = 0; i < tries; i++) {
+    const x = inside ? -HX + 0.8 + Math.random() * (HX * 2 - 1.6) : -YX + 1 + Math.random() * (YX * 2 - 2);
+    const z = inside ? ZB + 0.8 + Math.random() * (ZF - ZB - 1.6) : ZF + 1.2 + Math.random() * (YF - ZF - 2.4);
+    tmp.pos.set(x, 0, z);
+    if (!npcBlocked(tmp, x, z)) return { x, z, h: 0 };
+  }
+  return { x: 0, z: inside ? 0 : 9, h: 0 };
+}
+function spotTaken(spot, me) {
+  if (nap.on && nap.spot === spot) return true;
+  if (dist2(cat.pos.x, cat.pos.z, spot.x, spot.z) < 0.7 && Math.abs(cat.pos.y - spot.h) < 0.3) return true;
+  return npcs.some(o => o !== me && o.task && o.task.spot === spot);
+}
+// generic activities: each returns a task or null when it can't happen right now
+const ACTIVITIES = {
+  wander(n) { const p = freeFloorPoint(npcInside(n)); return { kind: 'wander', x: p.x, z: p.z, h: 0, dur: 1.5 + Math.random() * 2.5, pose: Math.random() < 0.4 ? 'sniff' : 'idle' }; },
+  nap(n) {
+    const w = n.cfg.weights.climb;
+    const spots = napSpots.filter(s => !spotTaken(s, n) && !(s.h > 0.3 && s.tree && w < 0.5 && Math.random() < 0.7));
+    if (!spots.length) return null;
+    // climbers prefer high spots, the others the soft low ones
+    spots.sort((a, b) => (b.h * (w - 1) + Math.random() * 1.2) - (a.h * (w - 1) + Math.random() * 1.2));
+    const s = spots[0];
+    return { kind: 'nap', spot: s, x: s.inside ? s.x : s.x, z: s.z, h: s.inside ? 0 : s.h, dur: 14 + Math.random() * 14, pose: 'sleep', say: 'npcNap' };
+  },
+  climb(n) {
+    const tops = (interact.catTreePlatforms || []).filter(p => p.h > 1.0);
+    if (!tops.length) return null;
+    const p = tops[Math.floor(Math.random() * tops.length)];
+    return { kind: 'climb', x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2, h: p.h, dur: 4 + Math.random() * 4, pose: Math.random() < 0.5 ? 'idle1' : 'idle', say: 'npcTop' };
+  },
+  drink(n) { const b = interact.bowlsBox; if (!b) return null; return { kind: 'drink', x: b.min.x - 0.32, z: (b.min.z + b.max.z) / 2 + (Math.random() - 0.5) * 0.3, h: 0, face: Math.PI / 2, dur: 3 + Math.random() * 2, pose: 'eat', fx: '💧', say: 'npcDrink' }; },
+  scratch(n) {
+    const opts = [];
+    if (interact.couch) { const b = interact.couch.userData.box; opts.push({ x: b.min.x + 0.4 + Math.random() * (b.max.x - b.min.x - 0.8), z: b.max.z + 0.32, face: Math.PI }); }
+    for (const e of extras) if (e.kind === 'scratchPost' || e.kind === 'scratchChair') opts.push({ x: e.x, z: e.z + 0.1, face: Math.PI });
+    if (!opts.length) return null;
+    const o = opts[Math.floor(Math.random() * opts.length)];
+    return { kind: 'scratch', x: o.x, z: o.z, h: 0, face: o.face, dur: 2.2, pose: 'scratch', fx: '🐾' };
+  },
+  door(n) {
+    if (!npcInside(n)) return null;
+    if (interact.door && interact.door.open > 0.6) return ACTIVITIES.outside(n);
+    return { kind: 'door', x: (Math.random() - 0.5) * 0.8, z: ZF - 0.75, h: 0, face: 0, dur: 4.5, pose: 'meow', fx: '💬', say: 'npcDoor' };
+  },
+  outside(n) {
+    if (!interact.door || interact.door.open < 0.6) return null;
+    const g = interact.grass && interact.grass[Math.floor(Math.random() * interact.grass.length)];
+    if (!g) return null;
+    // door-dash: run out through the doorway, then nibble grass
+    return { kind: 'outside', via: [{ x: 0, z: ZF - 0.6 }, { x: 0, z: ZF + 1.2 }], x: g.x + 0.5, z: g.z - 0.6, h: 0, run: true, dur: 4 + Math.random() * 3, pose: 'eat', fx: '🌿', say: 'npcGrass' };
+  },
+  window(n) {
+    const ws = interact.sills || [];
+    if (!ws.length) return null;
+    const s = ws[Math.floor(Math.random() * ws.length)];
+    return { kind: 'window', x: s.x, z: s.z, h: s.h, face: s.face, dur: 5 + Math.random() * 3, pose: 'idle1', fx: '🐦', say: 'npcWindow' };
+  },
+  plant(n) {
+    const hp = interact.hangingPlant; if (!hp) return null;
+    return { kind: 'plant', x: hp.position.x + 0.1, z: hp.position.z + 0.45, h: 0, face: Math.PI, dur: 3.2, pose: 'bat', fx: '🪴', say: 'npcPlant' };
+  },
+  zoomies(n) {
+    const inside = npcInside(n);
+    const via = []; for (let i = 0; i < 3; i++) { const p = freeFloorPoint(inside); via.push({ x: p.x, z: p.z }); }
+    const p = freeFloorPoint(inside);
+    return { kind: 'zoomies', via, x: p.x, z: p.z, h: 0, run: true, fast: true, dur: 0.8, pose: 'idle', fx: '💨', say: 'npcZoom', sayAtStart: true };
+  },
+  social(n) {
+    if (cat.pos.y > 0.2 || nap.on) return null;
+    return { kind: 'social', follow: true, x: cat.pos.x, z: cat.pos.z, h: 0, dur: 3, pose: 'cute', fx: '💞', say: 'npcRub' };
+  },
+  sniff(n) {
+    const t = treats.filter(t => !t.taken); const k = knockables.filter(k => k.state === 'up' && k.y < 0.1);
+    const list = [...t, ...k, ...extras.filter(e => e.kind === 'yarn' || e.kind === 'box')];
+    if (!list.length) return null;
+    const o = list[Math.floor(Math.random() * list.length)];
+    return { kind: 'sniff', x: o.x + 0.35, z: o.z + 0.35, h: 0, dur: 2, pose: 'sniff' };
+  },
+  stretch(n) { return { kind: 'stretch', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 3.5, pose: 'idle2' }; },
+  meowAt(n) { return { kind: 'meowAt', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.4, pose: 'meow', fx: '💬', say: 'npcMeow' }; },
+};
+function chooseTask(n) {
+  const w = n.cfg.weights;
+  const outside = !npcInside(n);
+  const entries = [];
+  for (const [k, f] of Object.entries(ACTIVITIES)) {
+    let wt = w[k] || 0;
+    if (wt <= 0) continue;
+    if (outside && !['wander', 'outside', 'sniff', 'stretch', 'meowAt', 'zoomies'].includes(k)) wt *= 0.15;   // mostly stay out a while, then come back in
+    if (k === 'outside' && outside) wt *= 0.6;
+    if (n.lastKind === k) wt *= 0.35;   // variety
+    entries.push([k, wt]);
+  }
+  if (outside) entries.push(['comeIn', 0.8]);
+  for (let tries = 0; tries < 6; tries++) {
+    const tot = entries.reduce((s, e) => s + e[1], 0);
+    let r = Math.random() * tot, pick = entries[0][0];
+    for (const [k, wt] of entries) { r -= wt; if (r <= 0) { pick = k; break; } }
+    let t = null;
+    if (pick === 'comeIn') { const p = freeFloorPoint(true); t = { kind: 'wander', via: [{ x: 0, z: ZF + 1.0 }, { x: 0, z: ZF - 0.8 }], x: p.x, z: p.z, h: 0, dur: 2, pose: 'idle' }; }
+    else t = ACTIVITIES[pick](n);
+    if (t) { n.lastKind = t.kind; return t; }
+  }
+  return ACTIVITIES.wander(n);
+}
+async function spawnNpc(id, x, z) {
+  const body = await buildBody(id);
+  const n = makeAgent(new THREE.Vector3(x, 0, z));
+  attachBody(n, body);
+  n.yaw = Math.random() * Math.PI * 2;
+  n.task = null; n.phase = 'think'; n.t = 0.5 + Math.random() * 1.5; n.hop = null; n.stuck = 0;
+  n.meowT = n.cfg.traits.meowEvery * (0.4 + Math.random() * 0.6);
+  n.root.position.copy(n.pos);
+  scene.add(n.root);
+  npcs.push(n);
+  spawnHeart(x, 1.0, z, '✨');
+  return n;
+}
+function npcSay(n, key) {
+  const text = L(key, n.id);
+  if (!text || npcTalkT > 0 || captionT > 0) return;
+  if (dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z) > 6.5) return;
+  npcTalkT = Math.max(7, n.cfg.traits.talkEvery * (0.7 + Math.random() * 0.6));
+  say(text, n.id);
+}
+function npcMeow(n) { sfx.meow(n.id, 0.7); spawnHeart(n.pos.x, 1.0, n.pos.z, '💬'); }
+// hop with an arc to a point at height h (furniture, cat tree level, window sill, the floor)
+function npcHop(n, x, z, h) {
+  const from = n.pos.clone(), d = dist2(from.x, from.z, x, z);
+  n.hop = { from, to: new THREE.Vector3(x, h, z), t: 0, dur: 0.42 + Math.min(0.35, d * 0.18 + Math.abs(h - from.y) * 0.15), arc: 0.25 + Math.max(0, h - from.y) * 0.35 };
+  n.yaw = Math.atan2(x - from.x, z - from.z) || n.yaw;
+}
+// where to hop next on the way up to a high spot (one cat tree level at a time)
+function nextStep(n, t) {
+  const reach = n.cfg.jumpReach;
+  if (t.h - n.pos.y <= reach) return { x: t.x, z: t.z, h: t.h };
+  let best = null;
+  for (const c of colliders) {
+    if (!c.top || c.h <= n.pos.y + 0.1 || c.h > n.pos.y + reach || c.h >= t.h) continue;
+    const cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2;
+    if (dist2(cx, cz, t.x, t.z) > 1.2) continue;
+    if (!best || c.h > best.h) best = { x: THREE.MathUtils.clamp(t.x, c.x0 + 0.08, c.x1 - 0.08), z: THREE.MathUtils.clamp(t.z, c.z0 + 0.08, c.z1 - 0.08), h: c.h };
+  }
+  return best;
+}
+function startTask(n, t) {
+  n.task = t; n.phase = 'go'; n.via = (t.via || []).slice(); n.stuck = 0; n.t = 0; n.pathT = 0;
+  if (t.sayAtStart && t.say) npcSay(n, t.say);
+  // crawl out of the cubby first
+  if (n.exitCubby) { npcHop(n, n.exitCubby.x, n.exitCubby.z, 0); n.exitCubby = null; return; }
+  // get down first if she is up on something and the new place is elsewhere
+  if (n.pos.y > 0.05 && !t.here) {
+    const near = t.h > 0 && dist2(n.pos.x, n.pos.z, t.x, t.z) < 1.3;
+    if (!near) {
+      for (const [dx, dz] of [[0, 0.9], [0.8, 0.5], [-0.8, 0.5], [0.9, 0], [-0.9, 0], [0, -0.9]]) {
+        const fx = n.pos.x + dx, fz = n.pos.z + dz;
+        if (!npcBlocked({ pos: new THREE.Vector3(fx, 0, fz) }, fx, fz)) { npcHop(n, fx, fz, 0); break; }
+      }
+    }
+  }
+}
+function finishTask(n) {
+  const t = n.task;
+  if (t) { (n.log || (n.log = [])).push(t.kind + ':' + n.phase); if (n.log.length > 12) n.log.shift(); }
+  if (t && t.spot && t.spot.inside && n.phase === 'do') { const e = t.spot; n.exitCubby = { x: e.x, z: e.z }; }
+  if (t && t.pose === 'sleep') { n.getUpT = 1.0; n.state = 'idle'; }
+  n.task = null; n.phase = 'think'; n.t = 0.4 + Math.random() * 1.2; n.state = 'idle';
+}
+// generic "personal space" trait: walk away when someone gets too close
+function keepSpace(n, dt) {
+  n.awayT = Math.max(0, (n.awayT || 0) - dt);
+  const ps = n.cfg.traits.personalSpace || 0;
+  if (!ps || n.hop || n.awayT > 0 || n.pos.y > 0.05) return;
+  if (n.task && (n.task.pose === 'sleep' || n.task.kind === 'away' || n.task.kind === 'boop')) return;
+  let near = null, nd = ps;
+  for (const o of [cat, ...npcs]) {
+    if (o === n || !o.model) continue;
+    const d = dist2(n.pos.x, n.pos.z, o.pos.x, o.pos.z);
+    if (d < nd) { nd = d; near = o; }
+  }
+  if (!near) return;
+  const inside = npcInside(n);
+  const a0 = Math.atan2(n.pos.x - near.pos.x, n.pos.z - near.pos.z);
+  for (const da of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]) {
+    const x = n.pos.x + Math.sin(a0 + da) * 2.4, z = n.pos.z + Math.cos(a0 + da) * 2.4;
+    const ok = inside ? (Math.abs(x) < HX - 0.6 && z > ZB + 0.6 && z < ZF - 0.6) : (Math.abs(x) < YX - 0.8 && z > ZF + 0.9 && z < YF - 0.8);
+    if (!ok || npcBlocked(n, x, z)) continue;
+    finishTask(n);
+    startTask(n, { kind: 'away', x, z, h: 0, dur: 1.2, pose: 'idle', say: 'npcAvoid', sayAtStart: true });
+    n.awayT = 7;
+    return;
+  }
+}
+function updateNpc(n, dt) {
+  n.mixer.update(dt);
+  n.meowT -= dt;
+  keepSpace(n, dt);
+  let speed = 0, anim = 'idle';
+  const fast = n.task && n.task.fast;
+  if (n.hop) {
+    const h = n.hop; h.t += dt / h.dur;
+    const k = Math.min(1, h.t);
+    n.pos.lerpVectors(h.from, h.to, k);
+    n.pos.y = h.from.y + (h.to.y - h.from.y) * k + Math.sin(k * Math.PI) * h.arc;
+    anim = 'jump';
+    if (k >= 1) { n.pos.copy(h.to); n.hop = null; n.landT = 0.15; }
+  } else if (n.phase === 'think') {
+    n.t -= dt;
+    if (n.t <= 0) startTask(n, chooseTask(n));
+  } else if (n.phase === 'go') {
+    const t = n.task;
+    if (t.follow) {
+      // stand beside the player (left or right side, whichever is closer), not inside her
+      const sx = Math.cos(cat.yaw), sz = -Math.sin(cat.yaw);
+      const side = ((n.pos.x - cat.pos.x) * sx + (n.pos.z - cat.pos.z) * sz) >= 0 ? 1 : -1;
+      t.x = cat.pos.x + sx * side * 0.62; t.z = cat.pos.z + sz * side * 0.62;
+    }
+    const goal = n.via.length ? n.via[0] : t;
+    const dx = goal.x - n.pos.x, dz = goal.z - n.pos.z, d = Math.hypot(dx, dz);
+    const high = !n.via.length && t.h > n.pos.y + 0.1;
+    const arriveR = high ? 0.85 : (t.follow ? 0.3 : 0.18);
+    if (t.here || d < arriveR) {
+      if (n.via.length) n.via.shift();
+      else if (high) {
+        // jump up (one level at a time for the cat tree)
+        const s = nextStep(n, t);
+        if (s) npcHop(n, s.x, s.z, s.h); else finishTask(n);
+      } else if (t.spot && t.spot.inside && n.pos.y < 0.05 && dist2(n.pos.x, n.pos.z, t.spot.inside.x, t.spot.inside.z) > 0.1) {
+        const c = t.spot.inside; npcHop(n, c.x, c.z, c.h); t.here = true;
+      } else {
+        n.phase = 'do'; n.t = t.dur; n.didSay = false;
+        if (t.face != null) n.yaw = t.face;
+        if (t.follow) n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);
+        if (t.kind === 'nap' && t.spot && t.spot.id === 'couch') n.yaw = Math.PI / 2;
+        if (t.pose === 'meow' || t.pose === 'cute') npcMeow(n);
+      }
+    } else {
+      // walk / run there, sliding along furniture; give up when stuck
+      const sp = (fast ? 5.0 : t.run ? 3.6 : 1.7) * n.cfg.speed;
+      speed = Math.min(sp, d / Math.max(dt, 0.016));
+      const mx = dx / d * speed * dt, mz = dz / d * speed * dt;
+      const ox = n.pos.x, oz = n.pos.z;
+      if (!npcBlocked(n, n.pos.x + mx, n.pos.z)) n.pos.x += mx;
+      if (!npcBlocked(n, n.pos.x, n.pos.z + mz)) n.pos.z += mz;
+      const moved = Math.hypot(n.pos.x - ox, n.pos.z - oz);
+      if (moved < speed * dt * 0.3) {
+        n.stuck += dt;
+        // try a side-step around the obstacle
+        const sx = -dz / d, sz = dx / d, side = (Math.floor(n.stuck * 2) % 2) ? 1 : -1;
+        const px = n.pos.x + sx * side * sp * dt, pz = n.pos.z + sz * side * sp * dt;
+        if (!npcBlocked(n, px, pz)) { n.pos.x = px; n.pos.z = pz; }
+      } else n.stuck = Math.max(0, n.stuck - dt);
+      n.pathT += dt;
+      if (n.stuck > 1.6 || n.pathT > 25) finishTask(n);
+      let dyaw = Math.atan2(dx, dz) - n.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      n.yaw += dyaw * Math.min(1, dt * 10);
+      anim = speed > 3.0 ? 'run' : 'walk';
+    }
+  } else if (n.phase === 'do') {
+    const t = n.task;
+    n.t -= dt;
+    if (!n.didSay && t.say && n.t < t.dur - 0.8) { n.didSay = true; if (Math.random() < 0.6) npcSay(n, t.say); }
+    if (t.fx && Math.random() < dt * 0.9) spawnHeart(n.pos.x, n.pos.y + 0.9, n.pos.z, t.fx);
+    if (t.pose === 'sleep') { n.state = 'nap'; if (Math.random() < dt * 0.8) spawnHeart(n.pos.x + 0.2, n.pos.y + 0.8, n.pos.z, '💤'); }
+    else if (t.pose === 'bat') {
+      // jump at the swinging plant
+      if (!n.batT || n.batT <= 0) { n.batT = 1.0; npcHop(n, n.pos.x, n.pos.z, 0); n.hop.arc = 0.75; n.hop.dur = 0.6; if (interact.hangingPlant) interact.hangingPlant.userData.swing = 2.2; sfx.boing(0.5); }
+      n.batT -= dt;
+    } else n.state = t.pose;
+    if (t.kind === 'social' && dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z) > 1.2) n.t = 0;
+    if (t.kind === 'door' && interact.door && interact.door.open > 0.6) { finishTask(n); startTask(n, ACTIVITIES.outside(n) || ACTIVITIES.wander(n)); }
+    if (t.kind === 'climb' && n.pos.y > 1.0 && !n.didTop) { n.didTop = true; spawnHeart(n.pos.x, n.pos.y + 1.0, n.pos.z, '🏆'); }
+    if (n.t <= 0) { n.didTop = false; finishTask(n); }
+  }
+  // personality: Luna keeps her distance from her sisters (and grumbles)
+  const ps = n.cfg.traits.personalSpace;
+  if (ps > 0 && !n.hop && n.phase !== 'go' && !(n.task && n.task.pose === 'sleep')) {
+    const others = [cat, ...npcs.filter(o => o !== n)];
+    for (const o of others) if (o !== n && dist2(o.pos.x, o.pos.z, n.pos.x, n.pos.z) < ps && Math.abs(o.pos.y - n.pos.y) < 0.4) {
+      npcSay(n, 'npcAvoid');
+      finishTask(n); startTask(n, ACTIVITIES.wander(n)); break;
+    }
+  }
+  // idle meows (Luna a lot, Lexie almost never)
+  if (n.meowT <= 0) { n.meowT = n.cfg.traits.meowEvery * (0.7 + Math.random() * 0.6); if (n.phase !== 'go' && n.state !== 'nap') { npcMeow(n); if (Math.random() < 0.35) npcSay(n, 'npcMeow'); } }
+  // pick the clip
+  if (!n.hop && n.phase === 'do') {
+    const p = n.task.pose;
+    anim = p === 'sleep' ? 'sleep' : p === 'meow' || p === 'cute' ? 'cute' : p === 'sniff' ? 'sniff' : p === 'idle1' ? 'idle1' : p === 'idle2' ? 'idle2' : 'idle';
+    if (!n.actions[anim]) anim = 'idle';
+  }
+  if (!n.hop && n.phase !== 'go' && n.getUpT > 0) { anim = 'getup'; }
+  if (n.getUpT > 0) n.getUpT -= dt;
+  if (anim === 'getup' && !n.actions.getup) anim = 'idle';
+  const wasGet = n.current === n.actions.getup;
+  playAnimOn(n, anim, anim === 'sleep' ? 0.35 : 0.2);
+  if (anim === 'getup' && !wasGet) { const gu = n.actions.getup; gu.timeScale = -1.6; gu.time = gu.getClip().duration; n.getUpT = gu.getClip().duration / 1.6; }
+  if (n.actions.walk) n.actions.walk.timeScale = 1.4;
+  // squash / tilt like the player cat
+  const tt = performance.now() / 1000;
+  let rx = 0, sy = 1;
+  if (n.phase === 'do' && n.task && !n.hop) {
+    if (n.task.pose === 'scratch') rx = Math.sin(tt * 18) * 0.06;
+    if (n.task.pose === 'eat') rx = 0.25 + Math.sin(tt * 10) * 0.05;
+  }
+  if (n.landT > 0) { n.landT -= dt; sy = 1 - 0.2 * (n.landT / 0.15); }
+  n.model.rotation.x = rx;
+  n.model.scale.set(n.baseScale, n.baseScale * sy, n.baseScale);
+  n.root.position.copy(n.pos);
+  n.root.rotation.y = n.yaw;
+}
+function updateNpcs(dt) {
+  npcTalkT -= dt;
+  for (const n of npcs) updateNpc(n, dt);
+}
+// the kid's cat can boop a sister; she reacts in character
+function nearestNpc(maxD = 1.1) {
+  let best = null, bd = maxD;
+  for (const n of npcs) { const d = dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z); if (d < bd && Math.abs(n.pos.y - cat.pos.y) < 0.5) { bd = d; best = n; } }
+  return best;
+}
+function boopNpc(n) {
+  cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.0 : 0.6;
+  cat.yaw = Math.atan2(n.pos.x - cat.pos.x, n.pos.z - cat.pos.z);
+  sfx.meow(activeId);
+  spawnHeart((n.pos.x + cat.pos.x) / 2, 1.1, (n.pos.z + cat.pos.z) / 2, '💞');
+  addProgress('play');
+  const shy = n.cfg.traits.personalSpace > 0;
+  if (n.task && n.task.pose === 'sleep') { spawnHeart(n.pos.x, n.pos.y + 0.8, n.pos.z, '💤'); return; }
+  n.task = { kind: 'boop', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.2, pose: shy ? 'idle' : 'cute' };
+  n.phase = 'do'; n.t = 2.2; n.didSay = true;
+  n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);
+  npcTalkT = 0; captionT = 0;
+  say(L('npcBoop', n.id), n.id);
+  if (shy) setTimeout(() => { if (n.task && n.task.kind === 'boop') { finishTask(n); startTask(n, ACTIVITIES.wander(n)); } }, 1200);
+  else sfx.meow(n.id, 0.6);
+}
+// load the other animals after the game starts (keeps the first load small)
+async function spawnSisters() {
+  const spots = [[2.6, 1.8], [-4.5, 1.2], [3.5, -2.4], [-1.0, 3.0], [5.0, -3.5], [-5.5, -3.0]];
+  let i = 0;
+  for (const id of ANIMAL_ORDER) {
+    if (id === activeId || npcs.some(n => n.id === id)) continue;
+    if (npcs.length >= MAX_ROAMERS) break;           // keeps phones fast when the zoo grows
+    const [x, z] = spots[i++ % spots.length];
+    try { await spawnNpc(id, x, z); } catch (e) { console.warn('could not load', id, e); }
+  }
 }
