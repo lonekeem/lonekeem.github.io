@@ -29,7 +29,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#bfe3f5');
-scene.fog = new THREE.Fog('#cfe6f2', 30, 80);
+scene.fog = new THREE.Fog('#d4e9f2', 38, 105);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
 
 scene.add(new THREE.HemisphereLight('#d6ecff', '#7a9a4a', 1.1));
@@ -144,7 +144,7 @@ function addColBox(b, shrink = 0, top = false) { colliders.push({ x0: b.min.x + 
 const walls = { back: [], front: [], left: [], right: [] };
 const interact = {};                // named points of interest
 // the open world (street, park, town, woods, Cat Town); see js/world.js
-const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, inHouse: () => cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5 });
+const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, get camera() { return camera; }, inHouse: () => cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5 });
 
 function canvasTexture(draw, w = 256, h = 256) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -252,6 +252,7 @@ function buildGrassBlades() {
 }
 
 // gradient sky with soft clouds, drawn once onto a big dome
+let skyDome = null;
 function buildSky() {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
   const g = cv.getContext('2d');
@@ -270,7 +271,7 @@ function buildSky() {
   }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   const dome = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
-  dome.position.set(0, 0, 5); dome.renderOrder = -1;
+  dome.position.set(0, 0, 5); dome.renderOrder = -1; skyDome = dome;
   scene.add(dome);
   scene.background = null;
 }
@@ -1752,6 +1753,7 @@ let camYaw = 0;
 const raycaster = new THREE.Raycaster();
 function updateCamera(dt, snap = false) {
   if (STUDIO.on) { studioCamera(); return; }
+  if (window.__camOverride) { const o = window.__camOverride; camera.position.set(o.pos[0], o.pos[1], o.pos[2]); camera.lookAt(o.look[0], o.look[1], o.look[2]); if (skyDome) skyDome.position.copy(camera.position); return; }
   const portrait = window.innerWidth < window.innerHeight;
   const inside = cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5;
   const inYard = cat.pos.z >= ZF - 0.2 && Math.abs(cat.pos.x) < YX && cat.pos.z < YF;
@@ -1763,7 +1765,8 @@ function updateCamera(dt, snap = false) {
       let room = 6; for (let d = 0; d <= dist; d += 0.5) room = Math.min(room, W.headroom(cat.pos.x, cat.pos.z + d, cat.pos.y));
       if (room < height + 0.4) { height = Math.max(0.9, room - 0.35); dist = Math.max(3.4, dist - 1.4); }
     }
-  } else if (W.isAway()) { dist += 0.7; height += 0.5; }
+  } else if (W.inBuilding && W.inBuilding(cat.pos.x, cat.pos.z)) { dist += 0.4; height += 1.0; }
+  else if (W.isAway()) { dist += portrait ? 1.8 : 0.9; height += portrait ? 1.1 : 0.6; }
   // calm, fixed-angle camera (no spinning), sitting on the door side of Luna
   if (camCtl.id === null && Math.abs(camOrbit) > 0.001 && performance.now() - camOrbitRelease > 1500) camOrbit *= Math.pow(0.25, dt);
   const ox = Math.sin(camOrbit) * dist, oz = Math.cos(camOrbit) * dist;
@@ -1999,6 +2002,7 @@ buildPicker();
 // ---------------------------------------------------------------------------
 let started = false;
 document.getElementById('btnPlay').onclick = async () => {
+  if (needHousePick()) return;
   ac();
   if (pickLoading) await pickLoading;
   document.getElementById('start').classList.add('hidden');
@@ -2123,7 +2127,7 @@ function setupNapSpots() {
 }
 function nearestNapSpot() {
   let best = null, bd = 1e9;
-  for (const s of napSpots) {
+  for (const s of (W.napSpots && W.napSpots.length ? napSpots.concat(W.napSpots) : napSpots)) {
     let d;
     if (s.box) { const b = s.box; const cx = THREE.MathUtils.clamp(cat.pos.x, b.x0, b.x1), cz = THREE.MathUtils.clamp(cat.pos.z, b.z0, b.z1); d = dist2(cat.pos.x, cat.pos.z, cx, cz); }
     else d = dist2(cat.pos.x, cat.pos.z, s.x, s.z);
@@ -3847,6 +3851,7 @@ function tagalongCheck(n) {
   if (d > 6.5 && (!n.task || n.task.kind !== 'tagalong' || n.phase !== 'go')) { if (n.task) finishTask(n); startTask(n, tagalongTask(n)); }
 }
 function doWorldThing(o) {
+  if (o.kind === 'prop') { cat.yaw = Math.atan2(o.x - cat.pos.x, o.z - cat.pos.z); if (o.prop.kind !== 'hide') { cat.state = 'pounce'; cat.stateT = 0.3; } W.propAct(o.prop, cat, PROP_HOOKS); return; }
   if (o.kind === 'slide') { W.startRide(cat, o.slide); sfx.swoosh(); return; }
   if (o.kind === 'fish') {
     // bat at a jumping fish (catch and let go: a splash, a coin and a happy fish)
@@ -3865,7 +3870,20 @@ function updateWorldHud() {
   $('coinCount').textContent = '🪙 ' + (save.coins || 0);
   const yc = $('yarnCount'); yc.textContent = '🧶 ' + yarnFound + '/' + W.yarns.length; yc.classList.toggle('hidden', yarnFound === 0);
 }
+// things in the world you can bat, knock, roll, rustle, ring or hide in (nothing ever breaks)
+let doorSndT = 0;
+const PROP_HOOKS = {
+  fx(kind, p) {
+    const x = p ? p.x : cat.pos.x, z = p ? p.z : cat.pos.z, y = p ? (p.y || 0.5) : 0.8;
+    if (kind === 'door') { const now = performance.now(); if (now - doorSndT > 900) { doorSndT = now; try { sfx.pop(); } catch (e) {} } return; }
+    const e = { knock: '💫', roll: '💨', rustle: '🍃', bell: '🔔', claw: '✨' }[kind] || '✨';
+    if (kind !== 'claw') spawnHeart(x, y + 0.5, z, e);
+    try { if (kind === 'bell') sfx.coin(); else if (kind === 'rustle') sfx.swoosh(); else sfx.boing(); } catch (err) {}
+  },
+  hide(p) { cat.pos.set(p.x, 0.02, p.z); cat.vy = 0; cat.grounded = true; cat.assist = null; cat.yaw = Math.PI; spawnHeart(p.x, 0.9, p.z, '👀'); try { sfx.pop(); } catch (e) {} },
+};
 const WORLD_HOOKS = {
+  fx(kind, p) { PROP_HOOKS.fx(kind, p); },
   coin(n, k) { worldCoin(n, k.x, k.y || 0.5, k.z); },
   yarn(y) { yarnFound++; worldCoin(3, y.x, y.y + 0.4, y.z); spawnHeart(y.x, y.y + 1, y.z, '🧶'); addProgress('yarn'); if (yarnFound === W.yarns.length) sfx.fanfare(); },
   pad(p) { cat.vy = p.vy; cat.grounded = false; cat.airT = 0; cat.crouchT = 0; sfx.boing(); spawnHeart(p.x, 0.6, p.z, '✨'); if (p.to) { cat.assist = { x: p.to.x, z: p.to.z, t: 1.2 }; cat.landOn = p.to.h; } },
@@ -3879,34 +3897,42 @@ const WORLD_HOOKS = {
     renderGoals();
     save.visited = save.visited || {};
     if (a !== 'home' && !save.visited[a]) { save.visited[a] = true; persist(); }
-    if (['street', 'park', 'town', 'woods', 'cattown'].includes(a) && !(progress.__seen || (progress.__seen = {}))[a]) { progress.__seen[a] = 1; addProgress('explore'); }
+    if (['street', 'park', 'town', 'woods', 'cattown', 'houses', 'meadow', 'lake'].includes(a) && !(progress.__seen || (progress.__seen = {}))[a]) { progress.__seen[a] = 1; addProgress('explore'); }
   },
   sparkle(x, y, z, e) { spawnHeart(x, y, z, e); },
 };
 let mmT = 0;
 function updateWorld(dt) {
   W.update(dt, WORLD_HOOKS);
+  if (skyDome) skyDome.position.copy(camera.position);
   sun.position.set(cat.pos.x + 6, 14 + cat.pos.y, cat.pos.z + 8); sun.target.position.set(cat.pos.x, cat.pos.y, cat.pos.z); sun.target.updateMatrixWorld();
   mmT -= dt;
   if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs); }
   if (W.course.on) $('courseTime').textContent = W.course.t.toFixed(1);
 }
-// map screen: a picture map, tap a place to go there
-const MAP_POS = { home: [50, 86], park: [58, 24], pond: [47, 46], course: [65, 50], town: [86, 38], cattown: [19, 30], treehouse: [9, 56], mansion: [29, 58] };
+// map screen: a big illustrated map of the whole world; tap a place to go there (scrolls when it's bigger than the screen)
 function buildMap() {
-  const b = $('mapBoard'); b.innerHTML = '<div class="mz woods"></div><div class="mz parkz"></div><div class="mz townz"></div><div class="mz street"></div><div class="mz homez"></div><div class="mz pondz"></div>';
-  const here = W.areaOf(cat.pos.x, cat.pos.z);
+  const b = $('mapBoard'); b.innerHTML = '';
+  const mp = W.mapCanvas(); if (!W._mapURL) W._mapURL = mp.cv.toDataURL('image/jpeg', 0.86);
+  const inner = document.createElement('div'); inner.id = 'mapInner';
+  const bw = b.clientWidth || innerWidth * 0.9, bh = b.clientHeight || innerHeight * 0.7, A = W.mapAspect;
+  const iw = Math.max(bw, bh * A, 520), ih = iw / A; inner.style.width = iw + 'px'; inner.style.height = ih + 'px';
+  inner.innerHTML = '<img class="mapImg" alt="" src="' + W._mapURL + '">';
   let best = null, bd = 1e9; for (const p of W.places) { const d = dist2(cat.pos.x, cat.pos.z, p.x, p.z); if (d < bd) { bd = d; best = p; } }
   for (const p of W.places) {
-    const [l, t] = MAP_POS[p.id];
-    const btn = document.createElement('button'); btn.className = 'mapPin'; btn.style.left = l + '%'; btn.style.top = t + '%';
+    const { u, v } = W.mapUV(p.x, p.z);
+    const btn = document.createElement('button'); btn.className = 'mapPin' + (p.house ? ' house' : '') + (p.id === 'course' ? ' small' : ''); btn.style.left = (u * 100) + '%'; btn.style.top = (v * 100) + '%';
     btn.setAttribute('aria-label', p.label); btn.dataset.place = p.id; btn.dataset.narrate = p.label;
-    btn.innerHTML = '<span class="mpIco">' + p.icon + '</span><span class="mpLbl">' + p.label + '</span>' + (best === p ? '<span class="mpHere">🐾</span>' : '');
+    btn.innerHTML = '<span class="mpIco">' + p.icon + '</span><span class="mpLbl">' + p.label + '</span>';
     btn.onclick = () => travelTo(p.id);
-    b.appendChild(btn);
+    inner.appendChild(btn);
   }
+  const me = W.mapUV(cat.pos.x, cat.pos.z), you = document.createElement('div'); you.className = 'mapYou'; you.style.left = (me.u * 100) + '%'; you.style.top = (me.v * 100) + '%';
+  you.innerHTML = '<span class="myDot"><img alt="" src="' + (ANIMALS[activeId] ? ANIMALS[activeId].pic : '') + '"></span><span class="myLbl">You</span>'; you.setAttribute('aria-label', 'you are here'); you.dataset.narrate = 'You are here';
+  inner.appendChild(you); b.appendChild(inner);
+  b.scrollLeft = me.u * iw - bw / 2; b.scrollTop = me.v * ih - bh / 2;
 }
-function openMap() { playing = false; closeWheel(); $('pauseMenu').classList.add('hidden'); buildMap(); $('mapScreen').classList.remove('hidden'); narrate && narrate('Map'); }
+function openMap() { playing = false; closeWheel(); $('pauseMenu').classList.add('hidden'); $('mapScreen').classList.remove('hidden'); buildMap(); narrate && narrate('Map'); }
 function closeMap(toPause = true) { $('mapScreen').classList.add('hidden'); if (toPause) $('pauseMenu').classList.remove('hidden'); }
 async function travelTo(id) {
   const p = W.placeById(id); if (!p) return;
@@ -4062,7 +4088,7 @@ $('btnPickBack').onclick = () => { $('start').classList.add('hidden'); $('title'
 const _choose0 = choosePlayer;
 choosePlayer = function (id) { _choose0(id); if (!$('psPanelMe').classList.contains('hidden')) buildMePanel(); if (pickLoading) pickLoading.then(() => { if (STUDIO.on) try { playAnim('idle'); } catch (e) {} }); };
 document.querySelectorAll('#picker .pick:not(.locked)').forEach(b => { b.onclick = () => choosePlayer(b.dataset.cat); });
-$('btnPlay').addEventListener('click', () => { exitStudio(); updateStatus(); renderQuest(); setTimeout(() => { if (!save.tutDone) startTutorial(); }, 900); }, true);
+$('btnPlay').addEventListener('click', () => { if (needHousePick()) return; exitStudio(); updateStatus(); renderQuest(); setTimeout(() => { if (!save.tutDone) startTutorial(); }, 900); }, true);
 
 // ---------- loading: picture of a cat with each tip; in-game loading blurs the world ----------
 const _showTip0 = showTip;
@@ -4107,6 +4133,7 @@ function clawSwipe() {
   spawnHeart(fx, cat.pos.y + 0.6, fz, '✨');
   save.energy = Math.max(0, save.energy - 2);
   const nb = nearestNpc(1.4); if (nb) try { boopNpc(nb); } catch (e) {}
+  try { W.propClaw(cat, PROP_HOOKS); } catch (e) {}
 }
 const _doAction0 = doAction;
 doAction = function (a) { if (a === 'claw') return clawSwipe(); return _doAction0(a); };
@@ -4182,7 +4209,32 @@ buildPicker();
 // sisters follow only when you play a sister; any other animal starts at its own spawn place, alone
 const _spawnSisters0 = spawnSisters;
 spawnSisters = async function () { if (!groupOf()) return; return _spawnSisters0(); };
-$('btnPlay').addEventListener('click', () => { const sp = ANIMALS[activeId].spawn; if (sp && sp !== 'home') setTimeout(() => travelTo(sp), 300); });
+// Start house (Keem's rule): the sisters always start at their own home. Any other animal picks one of the
+// walk-in houses on a picture card; many players can pick the same house (each gets its own spot inside).
+let housePicked = null;
+function needHousePick() {
+  if (groupOf() || housePicked) return false;
+  openHousePick(); return true;
+}
+function openHousePick() {
+  const L = $('hpList'); L.innerHTML = '';
+  for (const h of W.startHouses) {
+    const b = document.createElement('button'); b.className = 'hpCard' + (save.startHouse === h.id ? ' sel' : ''); b.dataset.narrate = h.label; b.setAttribute('aria-label', h.label);
+    b.innerHTML = '<img class="hpPic" alt="" src="' + W.houseThumb(h.id) + '"><span class="hpName"><span class="hpIco">' + h.icon + '</span>' + h.label + '</span>';
+    b.onclick = () => { try { narrate(h.label); } catch (e) {} housePicked = h.id; save.startHouse = h.id; persist(); $('housePick').classList.add('hidden'); $('btnPlay').click(); };
+    L.appendChild(b);
+  }
+  $('housePick').classList.remove('hidden'); try { narrate('Pick Your House'); } catch (e) {}
+}
+$('hpBack').onclick = () => $('housePick').classList.add('hidden');
+async function spawnInHouse(id, n = 0) {
+  await travelTo('house_' + id);
+  const sp = W.houseSpawn(id, n); if (!sp) return;
+  cat.pos.set(sp.x, 0.02, sp.z); cat.yaw = sp.yaw; cat.vy = 0; cat.grounded = true; if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  updateCamera(0, true);
+}
+window.__spawnInHouse = spawnInHouse; window.__openHousePick = openHousePick;
+$('btnPlay').addEventListener('click', () => { if (groupOf() || !housePicked) return; const id = housePicked; housePicked = null; setTimeout(() => spawnInHouse(id, 0), 300); });
 
 // switch sisters in the game: tap your portrait, pick a sister
 async function switchSister(id) {
