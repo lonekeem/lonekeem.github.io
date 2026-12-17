@@ -49,8 +49,14 @@ h2 { margin: 4px 0 10px; color: #d97706; }
 .big:active { transform: translateY(3px); }
 .big.on { outline: 4px solid #f2c14e; }
 #picker { display: flex; gap: 12px; justify-content: center; margin: 8px 0 4px; }
-.pick { position: relative; width: 96px; height: 104px; border-radius: 22px; border: 4px solid #ddd; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 16px; font-family: inherit; color: #555; }
-.pick .pic { font-size: 44px; }
+.pick { position: relative; width: 120px; height: 138px; padding: 0; overflow: hidden; border-radius: 22px; border: 4px solid #ddd; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 16px; font-family: inherit; color: #555; }
+.pick .pic { width: 112px; height: 112px; object-fit: contain; pointer-events: none; }
+.pick .pname { font-size: 15px; margin-top: -6px; }
+.pick.sel { transform: scale(1.06); box-shadow: 0 0 0 4px #ffe38a, 0 6px 14px #0002; }
+.pick { transition: transform .15s; }
+#caption .capPic { width: 34px; height: 34px; border-radius: 50%; background: #fff3d6; vertical-align: middle; margin: -6px 8px -6px -6px; object-fit: cover; }
+@media (max-height: 430px) { .pick { width: 104px; height: 118px; } .pick .pic { width: 96px; height: 96px; } }
+@media (max-width: 420px) { #picker { gap: 8px; } .pick { width: 100px; height: 120px; } .pick .pic { width: 92px; height: 92px; } }
 .pick.sel { border-color: #f2c14e; background: #fff6d6; }
 .pick.soon { opacity: .55; }
 .soonTag { position: absolute; top: -8px; right: -8px; font-size: 20px; background: #fff; border-radius: 50%; }
