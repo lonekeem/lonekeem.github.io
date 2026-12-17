@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261217b';
+import { createWorld } from './world.js?v=20261217c';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -5251,9 +5251,11 @@ Object.assign(UI_VOICE, ACT_VOICE.ui); for (const id of ['luna', 'lexie', 'laven
 // (compressed with _tools/compress_glb.sh) and the humanoid clips are found by name (idle, walk, run, sneak, grab, carry, stumble).
 const HUMAN_CLIPS = { idle: /^idle|idle_\d+$/i, walk: /^walking$|casual_walk|walk/i, run: /^running$|run_0?\d|run/i, sneak: /cautious|crouch_walk|sneak/i, grab: /collect|grab|pick/i, carry: /carry/i, stumble: /stumble|dizzy|hit/i, wave: /wave/i, throw: /throw|toss/i };
 const ACT_MODELS = {
-  catcher: { glb: 'models/catcher.glb', height: 1.78, clips: HUMAN_CLIPS, color: '#c9b38a', tints: ['#ffffff', '#e8f0ff'] },
-  catcher_guard: { glb: 'models/catcher.glb', height: 1.72, clips: HUMAN_CLIPS, color: '#c9b38a', tints: ['#f4e6ff'] },   // swappable slot: female officer stationed at the Animal Control building
-  catcher_patrol2: { glb: 'models/catcher.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#c9b38a', tints: ['#e4f5dc'] }, // swappable slot: 2nd male officer patrolling town
+  catcher: { glb: 'models/catcher.glb', height: 1.78, clips: HUMAN_CLIPS, color: '#c9b38a' },
+  catcher_guard: { glb: 'models/catcher_female.glb', height: 1.72, clips: HUMAN_CLIPS, color: '#c9b38a' },   // female pet catcher stationed at the Animal Control Center office & cages
+  catcher_patrol2: { glb: 'models/catcher2.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#c9b38a' },      // 2nd male pet catcher patrolling town & driving the van
+  police_female: { glb: 'models/police_female.glb', height: 1.72, clips: HUMAN_CLIPS, color: '#1f3557' },   // friendly Town Police Officer (plaza / park patrol)
+  police_male: { glb: 'models/police_male.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#1f3557' },       // friendly Town Police Officer (Main Street / shops patrol)
   baker: { glb: null, height: 1.7, clips: HUMAN_CLIPS, color: '#fffaf0', hat: '#ffffff' },
   kid: { glb: null, height: 1.15, clips: HUMAN_CLIPS, color: '#7ec8e3', hat: null },
   carrier: { glb: 'models/carrier.glb', size: [0.95, 0.62, 0.62], color: '#8fb6d8' },
@@ -5543,11 +5545,22 @@ function updateCourseRace(dt) {
 }
 
 // ---------- townsfolk: the baker tosses treats, kids pet cats (people only mumble) ----------
-const FOLK = { made: false, baker: null, kids: [], treats: [], bakerT: 0 };
+const FOLK = { made: false, baker: null, kids: [], police: [], treats: [], bakerT: 0 };
 function makeFolk() {
   if (FOLK.made) return; FOLK.made = true;
   const b = makePerson('baker'); b.root.position.set(102.6, 0, -58.6); b.root.rotation.y = 0; b.x = 102.6; b.z = -58.6; FOLK.baker = b;
   for (const [x, z, c] of [[-6, -31, '#7ec8e3'], [7, -33, '#ffb3c7']]) { ACT_MODELS.kid.color = c; const k = makePerson('kid'); k.hx = x; k.hz = z; k.x = x; k.z = z; k.tx = x; k.tz = z; k.petT = 0; k.root.position.set(x, 0, z); FOLK.kids.push(k); }
+  // friendly Town Police Officers patrolling town (never cage pets; gentle mumble only)
+  const policeDefs = [
+    { slot: 'police_female', route: [[84, -42], [84, -50], [93, -53], [102, -50], [102, -42], [93, -38]] },
+    { slot: 'police_male', route: [[74, -17.2], [93, -17.2], [110, -17.2], [93, -17.2], [93, -30], [93, -17.2], [50, -17.2]] },
+  ];
+  for (const pd of policeDefs) {
+    const P = makePerson(pd.slot);
+    const [sx, sz] = pd.route[0];
+    P.root.position.set(sx, 0, sz);
+    FOLK.police.push({ P, slot: pd.slot, route: pd.route, wp: 1, x: sx, z: sz, yaw: 0, wait: 0, greetT: 0 });
+  }
 }
 function updateFolk(dt) {
   if (!FOLK.made) return;
@@ -5581,6 +5594,34 @@ function updateFolk(dt) {
       if (dd > 0.05) { const nx = k.x + dx / dd * 0.9 * dt, nz = k.z + dz / dd * 0.9 * dt; if (freeAt(nx, nz, 0.3) && Math.hypot(nx - cat.pos.x, nz - cat.pos.z) > 0.6) { k.x = nx; k.z = nz; moving = true; } else { k.tx = k.hx; k.tz = k.hz; } k.root.rotation.y = Math.atan2(dx, dz); }
     }
     k.root.position.set(k.x, 0, k.z); personAnim(k, moving ? 'walk' : 'idle'); personUpdate(k, dt, moving);
+  }
+  for (const o of FOLK.police) {
+    o.P.root.visible = away; if (!away) continue;
+    if (o.greetT > 0) o.greetT -= dt;
+    const dc = Math.hypot(cat.pos.x - o.x, cat.pos.z - o.z);
+    let moving = false;
+    if (dc < 2.4 && o.greetT <= 0 && !cat.caught) {
+      o.greetT = 14; o.wait = Math.max(o.wait, 1.8);
+      mumble(0.05); spawnHeart(o.x, 2.0, o.z, '✨');
+    }
+    if (o.wait > 0) {
+      o.wait -= dt;
+      if (dc < 4.5) o.yaw = Math.atan2(cat.pos.x - o.x, cat.pos.z - o.z);
+    } else {
+      const [tx, tz] = o.route[o.wp];
+      const dx = tx - o.x, dz = tz - o.z, dd = Math.hypot(dx, dz);
+      if (dd < 0.45) { o.wp = (o.wp + 1) % o.route.length; o.wait = 1.4 + Math.random() * 1.2; }
+      else {
+        const sp = 1.25;
+        const nx = o.x + dx / dd * sp * dt, nz = o.z + dz / dd * sp * dt;
+        o.yaw = Math.atan2(dx, dz);
+        if (freeAt(nx, nz, 0.35) && Math.hypot(nx - cat.pos.x, nz - cat.pos.z) > 0.75) { o.x = nx; o.z = nz; moving = true; }
+        else if (dc < 1.2) { o.wait = 0.6; }
+        else { o.wp = (o.wp + 1) % o.route.length; }
+      }
+    }
+    o.P.root.position.set(o.x, 0, o.z); o.P.root.rotation.y = o.yaw;
+    personAnim(o.P, moving ? 'walk' : 'idle'); personUpdate(o.P, dt, moving);
   }
 }
 
@@ -5693,7 +5734,7 @@ function shopSpot() { const b = W.buildings.find(b => /toy/i.test(b.label || '')
 
 // ---------- cat catchers + Catcher Hideout (kid-safe: swats make them stumble; caught cats wiggle out or get rescued) ----------
 const HIDE = { x: 112, z: -94, w: 11, d: 7.5, made: false, cages: [], van: null };
-const CATCH = { list: [], t: 45, held: null, inCage: null, wig: 0, warned: false, rescueT: 0, friend: null, carryT: 0 };
+const CATCH = { list: [], t: 45, held: null, inCage: null, wig: 0, warned: false, rescueT: 0, friend: null, carryT: 0, patrolSeq: 0 };
 function makeHideout() {
   if (HIDE.made) return; HIDE.made = true;
   // choose a free spot at the edge of town
@@ -5769,7 +5810,7 @@ function spawnCatcher() {
   for (let i = 0; i < 20; i++) {
     const a = back + (Math.random() - 0.5) * 1.6, d = 13 + Math.random() * 5, x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
     if (!freeAt(x, z, 0.5) || W.inBuilding(x, z) || W.inHome(x, z) || W.areaOf(x, z) === 'lake') continue;
-    const patrolN = CATCH.list.filter(x => x.role !== 'guard').length; const slot = patrolN % 2 === 0 ? 'catcher' : 'catcher_patrol2'; const P = makePerson(slot, patrolN);
+    const patrolN = CATCH.patrolSeq++; const slot = patrolN % 2 === 0 ? 'catcher' : 'catcher_patrol2'; const P = makePerson(slot, patrolN);
     const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
     const c = { P, x, z, yaw: 0, hp: 100, state: 'sneak', t: 0, bar, carrier: null, role: 'patrol' };
     P.root.position.set(x, groundY(x, z), z); CATCH.list.push(c);
@@ -5851,8 +5892,8 @@ async function switchToRescuer() {
   try { updateCamera(0, true); updateStatus(); } catch (e) {}
   // place a guard catcher by the hideout entrance if none is nearby
   if (!CATCH.list.some(c => Math.hypot(c.x - HIDE.x, c.z - HIDE.z) < 12)) {
-    const P = makePerson('catcher', 1); const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
-    const gc = { P, x: HIDE.x + 1.2, z: HIDE.z + HIDE.d / 2 + 1.4, yaw: 0, hp: 100, state: 'sneak', t: 0, bar, carrier: null };
+    const P = makePerson('catcher_guard', 0); const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
+    const gc = { P, x: HIDE.x + 1.2, z: HIDE.z + HIDE.d / 2 + 1.4, hx: HIDE.x + 1.2, hz: HIDE.z + HIDE.d / 2 + 0.9, yaw: 0, hp: 100, state: 'guard', t: 0, bar, carrier: null, role: 'guard' };
     P.root.position.set(gc.x, 0, gc.z); CATCH.list.push(gc);
   }
   chip('🔓 ' + ANIMALS[captiveId].name); actNarr('Rescue');
@@ -6161,7 +6202,7 @@ function updatePatrolVan(dt) {
     if (V.speed <= 0.1 || V.t > 1.0) {
       V.state = 'stopped'; V.speed = 0;
       const ox = V.x - Math.cos(V.yaw) * 1.6, oz = V.z + Math.sin(V.yaw) * 1.6;
-      const slot = CATCH.list.filter(x => x.role !== 'guard').length % 2 === 0 ? 'catcher' : 'catcher_patrol2';
+      const slot = (CATCH.patrolSeq++ % 2 === 0) ? 'catcher' : 'catcher_patrol2';
       const P = makePerson(slot, 1), bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
       const oc = { P, x: ox, z: oz, yaw: Math.atan2(cat.pos.x - ox, cat.pos.z - oz), hp: 100, state: 'sneak', t: 0, bar, carrier: null, role: 'patrol', fromVan: true };
       P.root.position.set(ox, 0, oz); CATCH.list.push(oc); V.officer = oc;
