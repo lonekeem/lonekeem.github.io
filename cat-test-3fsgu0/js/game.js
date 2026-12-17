@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js';
+import { createWorld } from './world.js?v=20261217b';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -430,9 +430,11 @@ async function buildWorld() {
   for (let i = 0; i < 5; i++) { const z = -4 + i * 2; wallSeg(walls.left, i === 2 ? F('wallWindow') : F('wall'), -HX, z, Math.PI / 2); wallSeg(walls.right, F('wall'), HX, z, -Math.PI / 2); }
   await Promise.all(jobs);
   // wall colliders + doorway gap
+  const wallFrom = colliders.length;
   addCol(0, ZB - 0.1, HX + 0.3, 0.15, 3);
   addCol(-4, ZF + 0.1, 3.05, 0.15, 3); addCol(4, ZF + 0.1, 3.05, 0.15, 3);
   addCol(-HX - 0.1, 0, 0.15, 5.3, 3); addCol(HX + 0.1, 0, 0.15, 5.3, 3);
+  for (let i = wallFrom; i < colliders.length; i++) colliders[i].wall = true;   // outer walls: solid at ANY height (never jump over / through)
 
   // door (pivot on left side of opening)
   const doorG = await load(F('doorway'));
@@ -1294,12 +1296,20 @@ function zoneUp(e) {
   } else if (e.pointerId === camCtl.id) {
     camCtl.id = null;
     const quick = performance.now() - camCtl.t0 < 300 && camCtl.moved < 12;
-    if (quick && playing) tapMove(e.clientX, e.clientY);
+    // (tap-to-move removed: tapping the world never moves the pet; only the joystick and keys do)
     // ease camera back behind Luna after a manual look
     camOrbitRelease = performance.now();
   }
 }
 touchzone.addEventListener('pointerup', zoneUp);
+// stuck-joystick guards: release anywhere on the page, when the finger is gone, or when the app goes away
+window.addEventListener('pointerup', e => { if (e.pointerId === joyId) zoneUp(e); else if (e.pointerId === camCtl.id) camCtl.id = null; }, true);
+window.addEventListener('pointercancel', e => { if (e.pointerId === joyId) joyRelease(); if (e.pointerId === camCtl.id) camCtl.id = null; }, true);
+touchzone.addEventListener('lostpointercapture', e => { if (e.pointerId === joyId) joyRelease(); if (e.pointerId === camCtl.id) camCtl.id = null; });
+window.addEventListener('touchend', e => { if (joyId !== null && e.touches.length === 0) joyRelease(); }, { passive: true });
+window.addEventListener('touchcancel', () => { if (joyId !== null) joyRelease(); }, { passive: true });
+window.addEventListener('blur', () => { if (joyId !== null) joyRelease(); input.keys = {}; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (joyId !== null) joyRelease(); input.keys = {}; } });
 touchzone.addEventListener('pointercancel', e => { if (e.pointerId === joyId) joyRelease(); if (e.pointerId === camCtl.id) camCtl.id = null; });
 
 window.addEventListener('keydown', e => {
@@ -1310,7 +1320,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space' && !e.repeat) doAction('jump');
   else if (e.code === 'KeyM') doAction('meow');
   else if (e.code === 'KeyE') doAction('action');
-  else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ') startZoomiesBurst();
+  
   if (e.code.startsWith('Arrow') || e.code.startsWith('Key')) clearTarget();
 });
 window.addEventListener('keyup', e => { input.keys[e.code] = false; });
@@ -1331,7 +1341,6 @@ function tapMove(cx, cy) {
   tapRay.setFromCamera(ndc, camera);
   const hit = new THREE.Vector3();
   if (!tapRay.ray.intersectPlane(groundPlane, hit)) return;
-  moveTarget.on = true; moveTarget.x = hit.x; moveTarget.z = hit.z;
   tapmark.style.left = cx + 'px'; tapmark.style.top = cy + 'px';
   tapmark.classList.remove('hidden');
   setTimeout(() => tapmark.classList.add('hidden'), 600);
@@ -1420,9 +1429,8 @@ function launchJump() {
   if (f) {
   cat.landOn = f ? f.h : null;   // land on the platform the assist picked, even if a higher platform overlaps it
     const d = f.d;
-    cat.assist = { x: f.x, z: f.z, t: 0.9 };
   }
-}
+}   // no jump magnet: a jump goes straight up plus whatever the stick is pushing
 function scratchMarks() {
   const b = interact.couch.userData.box;
   for (let i = 0; i < 3; i++) {
@@ -1477,8 +1485,20 @@ const CTX_ICON = { friend: ['💞', '🐾'], door: ['🚪', '😺'], couch: ['�
 const glowRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32), new THREE.MeshBasicMaterial({ color: '#fff27a', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
 glowRing.rotation.x = -Math.PI / 2; glowRing.visible = false; scene.add(glowRing);
 const HINT_LINES = { friend: "Boop your sister!", door: "Meow at the door and it will open!", couch: "Scratch, scratch! Try the couch!", grass: "Yummy grass! Want a nibble?", cup: "Can you knock the cup down?", treat: "Ooh, a treat!", mouse: "Look, a toy mouse!", nap: "Nap time? Curl up and sleep!", x_knock: "Knock it down!", x_yarn: "Bat the yarn ball!", x_box: "Hide in the box!", x_hang: "Bat the swinging plant!", x_cabinet: "Open it and peek!", x_window: "Look out the window!", x_bowl: "Slurp some water!", x_scratchPost: "Scratch, scratch!", x_scratchChair: "Scratch, scratch!" };
-function updateContext(dt = 0.016) {
+// stable context: a new icon must be the candidate for a short moment before it replaces the old one,
+// and while airborne the button keeps showing what it showed on the ground (no flicker while jumping / falling)
+const CTX_STABLE = { kind: 'pounce', obj: null, cand: null, t: 0 };
+function stableContext(dt) {
   const [kind, obj] = findContext();
+  if (!cat.grounded) return [CTX_STABLE.kind, CTX_STABLE.obj];
+  if (kind === CTX_STABLE.kind) { CTX_STABLE.obj = obj; CTX_STABLE.cand = null; CTX_STABLE.t = 0; return [kind, obj]; }
+  if (CTX_STABLE.cand !== kind) { CTX_STABLE.cand = kind; CTX_STABLE.t = 0; }
+  CTX_STABLE.t += dt;
+  if (CTX_STABLE.t >= 0.18 || kind === 'pounce' && CTX_STABLE.t >= 0.3) { CTX_STABLE.kind = kind; CTX_STABLE.obj = obj; CTX_STABLE.cand = null; CTX_STABLE.t = 0; }
+  return [CTX_STABLE.kind, CTX_STABLE.obj];
+}
+function updateContext(dt = 0.016) {
+  const [kind, obj] = stableContext(dt);
   ctxKind = kind; ctxObj = obj;
   const [ico, fx] = kind === 'world' ? [obj.ico, obj.fx] : CTX_ICON[kind];
   const btn = document.getElementById('actBtn');
@@ -1509,7 +1529,7 @@ function updateContext(dt = 0.016) {
   }
 }
 function doContext() {
-  const [kind, obj] = findContext();
+  const kind = CTX_STABLE.kind, obj = CTX_STABLE.obj;
   if (kind === 'door') { doAction('meow'); return; }
   if (kind === 'world') { doWorldThing(obj); return; }
   if (kind === 'friend') { boopNpc(obj); return; }
@@ -1526,7 +1546,6 @@ function doContext() {
   }
   if (kind === 'mouse') {
     cat.state = 'pounce'; cat.stateT = 0.5; cat.vy = 2.6; cat.grounded = false; sfx.boing();
-    cat.assist = { x: mouse.x, z: mouse.z, t: 0.5 };
     return;
   }
   // nothing nearby: playful pounce forward
@@ -1575,7 +1594,7 @@ function blocked(x, z, y) {
     if (c.top && y >= c.h - (cat.grounded ? 0.05 : 0.12)) continue;       // standing on it (walking only smooths bumps under 5 cm)
     if (c.top && !cat.grounded && cat.landOn != null && c.h <= cat.landOn + 0.08) continue;   // climbing onto the chosen platform
     if (c.top && !cat.grounded && c.h <= y + 0.1) continue;  // already above it: can come down onto it
-    if (!c.top && y >= c.h) continue;
+    if (!c.top && y >= c.h && !c.wall && !c.door) continue;
     if (c.hollow && y > 0.3) continue;             // inside open shelves, standing on a shelf level
     if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
   }
@@ -1593,7 +1612,7 @@ function solidAt(x, z, y, r, who) {
   for (const c of colliders) {
     if (c.door && (interact.door.open > 0.6 || who !== cat)) continue;
     if (c.top && y >= c.h - 0.12) continue;
-    if (!c.top && y >= c.h) continue;
+    if (!c.top && y >= c.h && !c.wall && !c.door) continue;
     if (c.hollow && y > 0.3) continue;
     if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
   }
@@ -1603,7 +1622,8 @@ function solidAt(x, z, y, r, who) {
 function inCubby(a) { const c = interact.catTreeCubby; return !!c && a.pos.y < 0.05 && dist2(a.pos.x, a.pos.z, c.x, c.z) < 0.45; }
 // nearest free floor/platform spot around (x,z): search outward in rings
 function nearestFree(x, z, y, r, who) {
-  for (let rad = 0.15; rad <= 2.4; rad += 0.15) {
+  const maxRad = who === cat ? 0.5 : 2.4;   // player: only a gentle small nudge, never a long teleport
+  for (let rad = 0.15; rad <= maxRad; rad += 0.15) {
     for (let k = 0; k < 16; k++) {
       const a = k / 16 * Math.PI * 2, nx = x + Math.cos(a) * rad, nz = z + Math.sin(a) * rad;
       if (Math.abs(nx) > HX + 2 && false) continue;
@@ -1626,6 +1646,7 @@ function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
   else if (trying && moved < 0.004 && a.grounded !== false && a.phase !== 'do') a.stuckT = (a.stuckT || 0) + dt;
   else a.stuckT = 0;
   if ((a.stuckT || 0) < (inside ? COLLIDE.unstuckAfter : wedgeAfter)) return;
+  if (isPlayer && !inside) return;   // player: only rescue when literally inside a solid, never when pushing a wall
   a.stuckT = 0;
   // inside a solid: if we are standing on top of something, stay on top; otherwise step out to the nearest free spot
   const top = groundHeightFor(a, a.pos.x, a.pos.z);
@@ -1659,12 +1680,78 @@ function separateCats() {
     const bSleep = (b === cat && nap.on) || (b.task && b.task.pose === 'sleep' && b.phase === 'do');
     const buddy = a.buddy === b || b.buddy === a;       // nap buddies may lie close together
     if (buddy && d > gap * 0.75) continue;
-    const wa = aSleep ? 0 : (bSleep ? 1 : 0.5), wb = bSleep ? 0 : (aSleep ? 1 : 0.5);
+    let wa = aSleep ? 0 : (bSleep ? 1 : 0.5), wb = bSleep ? 0 : (aSleep ? 1 : 0.5);
+    if (a === cat) { wa = 0; wb = bSleep ? 0 : 1; } else if (b === cat) { wb = 0; wa = aSleep ? 0 : 1; }   // other cats step aside; the player is never pushed
     const r = 0.24;
     const tryMove = (o, nx, nz) => { if (!solidAt(nx, nz, o.pos.y, r, o)) { o.pos.x = nx; o.pos.z = nz; return true; } return false; };
     if (wa) tryMove(a, a.pos.x - ux * push * wa * 2, a.pos.z - uz * push * wa * 2);
     if (wb) tryMove(b, b.pos.x + ux * push * wb * 2, b.pos.z + uz * push * wb * 2);
   }
+}
+
+// ---- hard house boundary: a cat inside a house can only leave through an OPEN doorway ----
+const _houseSide = new WeakMap(), _bldgSide = new WeakMap();
+function houseClampOne(a, r) {
+  if (!a || !a.pos || a.ride) return;
+  const x = a.pos.x, z = a.pos.z, m = r + 0.02;
+  // main home room: x -HX..HX, z ZB..ZF, front door at x 0
+  if (z > ZB - 1.2 && z < ZF + 1.2 && x > -HX - 1.2 && x < HX + 1.2) {
+    let side = _houseSide.get(a);
+    const insideNow = x > -HX && x < HX && z > ZB && z < ZF;
+    if (side === undefined) side = insideNow ? 'in' : 'out';
+    if (side === 'in') {
+      const doorOpen = interact.door && interact.door.open > 0.35;
+      const inDoor = Math.abs(x) < 0.95 - r * 0.5;
+      let nx = Math.max(-HX + m, Math.min(HX - m, x)), nz = Math.max(ZB + m, z);
+      if (!(doorOpen && inDoor)) nz = Math.min(ZF - m, nz);
+      else if (z > ZF + 0.6) side = 'out';
+      if (nx !== x || nz !== z) { a.pos.x = nx; a.pos.z = nz; }
+      if (side === 'in' && !(a.pos.x > -HX && a.pos.x < HX && a.pos.z > ZB && a.pos.z < ZF)) side = 'out';
+    } else {
+      // outside: may enter only through the open front door; never through back / side walls
+      const doorOpen = interact.door && interact.door.open > 0.35;
+      if (insideNow) {
+        const viaDoor = doorOpen && Math.abs(x) < 0.95 && z > 0;
+        if (viaDoor) side = 'in';
+        else {
+          // pushed/landed inside through a wall: put back on the outside of the nearest outer wall
+          const dBack = z - ZB, dLeft = x + HX, dRight = HX - x, dFront = ZF - z;
+          const mn = Math.min(dBack, dLeft, dRight, dFront);
+          if (mn === dBack) a.pos.z = ZB - m; else if (mn === dLeft) a.pos.x = -HX - m; else if (mn === dRight) a.pos.x = HX + m; else a.pos.z = ZF + m;
+        }
+      }
+    }
+    _houseSide.set(a, side);
+  } else _houseSide.delete(a);
+}
+function houseClampBuildings(a, r) {
+  if (!W.buildings || a.ride) return;
+  const x = a.pos.x, z = a.pos.z, m = r + 0.02;
+  let st = _bldgSide.get(a);
+  const b = W.buildings.find(b => x > b.x0 - 1.0 && x < b.x1 + 1.0 && z > b.z0 - 1.0 && z < b.z1 + 1.0);
+  if (!b) { if (st && st.b) _bldgSide.delete(a); return; }
+  const inside = x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
+  if (!st || st.b !== b) st = { b, in: inside };
+  const doorOpen = b.open > 0.35, inDoor = Math.abs(x - b.door.x) < 1.15 - r * 0.5;
+  if (st.in) {
+    const nx = Math.max(b.x0 + m, Math.min(b.x1 - m, x)), nz = Math.max(b.z0 + m, z);
+    let nz2 = nz;
+    if (!(doorOpen && inDoor)) nz2 = Math.min(b.z1 - m, nz);
+    if (nx !== x || nz2 !== z) { a.pos.x = nx; a.pos.z = nz2; }
+    if (a.pos.z > b.z1) st.in = false;
+  } else if (inside) {
+    if (doorOpen && Math.abs(x - b.door.x) < 1.15 && z > (b.z0 + b.z1) / 2) st.in = true;
+    else {
+      const dB = z - b.z0, dL = x - b.x0, dR = b.x1 - x, dF = b.z1 - z, mn = Math.min(dB, dL, dR, dF);
+      if (mn === dB) a.pos.z = b.z0 - m; else if (mn === dL) a.pos.x = b.x0 - m; else if (mn === dR) a.pos.x = b.x1 + m; else a.pos.z = b.z1 + m;
+    }
+  }
+  _bldgSide.set(a, st);
+}
+function houseClamp() {
+  if (cat.caught) return;
+  houseClampOne(cat, cat.radius); houseClampBuildings(cat, cat.radius);
+  for (const n of npcs) { if (!n.pos || n.hop) continue; houseClampOne(n, 0.26); houseClampBuildings(n, 0.26); }
 }
 
 const camOffset = new THREE.Vector3();
@@ -1681,7 +1768,7 @@ function updateCat(dt) {
     if (r === 'done') { cat.grounded = false; cat.vy = 1.5; addProgress('slide'); sfx.boing(); }
     return;
   }
-  if (cat.grounded && !cat.ride) { const sl = W.slideNear(cat); if (sl && Math.hypot(cat.pos.x - sl.start.x, cat.pos.z - sl.start.z) < 0.5) { W.startRide(cat, sl); sfx.swoosh(); moveTarget.on = false; return; } }
+  if (false) { const sl = W.slideNear(cat); if (sl && Math.hypot(cat.pos.x - sl.start.x, cat.pos.z - sl.start.z) < 0.5) { W.startRide(cat, sl); sfx.swoosh(); moveTarget.on = false; return; } }
   if (nap.on && nap.settle <= 0) { input.x = 0; input.y = 0; }
   const k = keyAxis();
   let ix = input.x + k.x, iy = input.y + k.y;
@@ -1694,7 +1781,8 @@ function updateCat(dt) {
   if (window.__drive) { move.set(window.__drive.x, 0, window.__drive.z).normalize(); mag = 1; }   // test hook: world-space stick
 
   // tap-to-move: walk to the tapped spot, stop when close or blocked for a while
-  if (moveTarget.on && mag < 0.05) {
+  moveTarget.on = false;   // no auto-walking of any kind
+  if (false) {
     const dx = moveTarget.x - cat.pos.x, dz = moveTarget.z - cat.pos.z, d = Math.hypot(dx, dz);
     if (d < 0.3) moveTarget.on = false;
     else { move.set(dx / d, 0, dz / d); mag = d < 1.2 ? 0.6 : 0.8; }
@@ -1708,24 +1796,11 @@ function updateCat(dt) {
   else runHeldT = Math.max(0, runHeldT - dt * 2);
   if (runHeldT < 0) runHeldT += dt;
   if (cat.zoomT > 0 && mag > 0.05) speed = 5.4 * spd;
-  if (cat.state === 'pounce') { move.set(Math.sin(cat.yaw), 0, Math.cos(cat.yaw)); speed = 5.0; }
   if (cat.state === 'scratch' || cat.state === 'eat' || cat.state === 'meow') speed *= 0.2;
 
   // jump assist: glide toward the furniture top while in the air
-  if (cat.assist) {
-    cat.assist.t -= dt;
-    const dx = cat.assist.x - cat.pos.x, dz = cat.assist.z - cat.pos.z, d = Math.hypot(dx, dz);
-    if (cat.assist.t <= 0 || (d < 0.15 && cat.grounded)) cat.assist = null;
-    else if (d > 0.05) { move.set(dx / d, 0, dz / d); speed = Math.min(3.2, d / Math.max(dt, 0.016)); }
-  }
+  cat.assist = null; cat.glide = null;
 
-  // auto-unstuck glide (sideways, never a hop)
-  if (cat.glide) {
-    cat.glide.t -= dt;
-    const gx = cat.glide.x - cat.pos.x, gz = cat.glide.z - cat.pos.z, gd = Math.hypot(gx, gz);
-    if (cat.glide.t <= 0 || gd < 0.05) cat.glide = null;
-    else { move.set(gx / gd, 0, gz / gd); speed = Math.min(2.6, gd / Math.max(dt, 0.016)); }
-  }
   const ox = cat.pos.x, oz = cat.pos.z;
   const nx = cat.pos.x + move.x * speed * dt, nz = cat.pos.z + move.z * speed * dt;
   const bx = blocked(nx, cat.pos.z, cat.pos.y), bz = blocked(cat.pos.x, nz, cat.pos.y);
@@ -1739,28 +1814,8 @@ function updateCat(dt) {
       if (!blocked(cat.pos.x, sz, cat.pos.y)) { cat.pos.z = sz; break; }
     }
   }
-  // rounded body: when a corner or edge catches, try turning the step a little so the cat glides past
-  if ((bx || bz) && speed > 0.1) {
-    const want = speed * dt, got = Math.hypot(cat.pos.x - ox, cat.pos.z - oz);
-    if (got < want * 0.5) {
-      const base = Math.atan2(move.x, move.z);
-      for (const da of [0.45, -0.45, 0.9, -0.9, 1.3, -1.3]) {
-        const an = base + da, sx = ox + Math.sin(an) * want * 0.85, sz = oz + Math.cos(an) * want * 0.85;
-        if (!blocked(sx, sz, cat.pos.y)) { cat.pos.x = sx; cat.pos.z = sz; break; }
-      }
-    }
-  }
   const actual = Math.hypot(cat.pos.x - ox, cat.pos.z - oz) / Math.max(dt, 1e-3);
   cat.actSpeed = (cat.actSpeed || 0) + (actual - (cat.actSpeed || 0)) * Math.min(1, dt * 12);
-  // wedged: the stick is held but the cat has hardly moved for 0.7 s -> glide sideways to open floor
-  if (mag > 0.3 && cat.grounded && !cat.ride && !cat.glide) {
-    if (!cat.wedge) cat.wedge = { t: 0, x: cat.pos.x, z: cat.pos.z };
-    cat.wedge.t += dt;
-    if (cat.wedge.t >= 0.7) {
-      if (Math.hypot(cat.pos.x - cat.wedge.x, cat.pos.z - cat.wedge.z) < 0.18) freeGlide(move);
-      cat.wedge = { t: 0, x: cat.pos.x, z: cat.pos.z };
-    }
-  } else if (mag <= 0.3) cat.wedge = null;
   if (move.lengthSq() > 0 && speed > 0.1) {
     const target = Math.atan2(move.x, move.z);
     let d = target - cat.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
@@ -2142,13 +2197,14 @@ function loop() {
     safe('cat', () => updateCat(dt));
     safe('toys', () => updateToys(dt));
     safe('zoom', () => updateZoomies(dt));
-    safe('ctx', () => updateContext());
+    safe('ctx', () => updateContext(dt));
     safe('nap', () => updateNap(dt));
     safe('extras', () => updateExtras(dt));
     safe('npcs', () => updateNpcs(dt));
     safe('sep', () => separateCats());
     safe('doorway', () => doorwayClear(dt));
     safe('unstuck', () => { unstuck(cat, dt, cat.radius, true, dtRaw); for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw); });
+    safe('houseClamp', () => houseClamp());
     safe('buddies', () => updateBuddies(dt));
     safe('social', () => updateSocial(dt));
     safe('world', () => updateWorld(dt));
@@ -2267,7 +2323,6 @@ function startNap(spot) {
     // aim for the part of the spot she can reach (front of the couch seat), and land on it, not on the backrest
     const ax = spot.box ? THREE.MathUtils.clamp(cat.pos.x, spot.box.x0 + 0.25, spot.box.x1 - 0.25) : spot.x;
     const az = spot.box ? THREE.MathUtils.clamp(cat.pos.z, spot.box.z0 + 0.25, spot.box.z1 - 0.2) : spot.z;
-    cat.assist = { x: ax, z: az, t: 0.9 };
     cat.landOn = spot.h;
     sfx.boing();
     nap.settle = 0.9;
@@ -4035,13 +4090,13 @@ const PROP_HOOKS = {
     if (kind !== 'claw') spawnHeart(x, y + 0.5, z, e);
     try { if (kind === 'bell') sfx.coin(); else if (kind === 'rustle') sfx.swoosh(); else sfx.boing(); } catch (err) {}
   },
-  hide(p) { cat.pos.set(p.x, 0.02, p.z); cat.vy = 0; cat.grounded = true; cat.assist = null; cat.yaw = Math.PI; spawnHeart(p.x, 0.9, p.z, '👀'); try { sfx.pop(); } catch (e) {} },
+  hide(p) { /* solid box: never teleport the cat inside it (it used to get trapped between the box walls) */ cat.yaw = Math.PI; spawnHeart(p.x, 0.9, p.z, '👀'); try { sfx.pop(); } catch (e) {} },
 };
 const WORLD_HOOKS = {
   fx(kind, p) { PROP_HOOKS.fx(kind, p); },
   coin(n, k) { worldCoin(n, k.x, k.y || 0.5, k.z); },
   yarn(y) { yarnFound++; worldCoin(3, y.x, y.y + 0.4, y.z); spawnHeart(y.x, y.y + 1, y.z, '🧶'); addProgress('yarn'); if (yarnFound === W.yarns.length) sfx.fanfare(); },
-  pad(p) { cat.vy = p.vy; cat.grounded = false; cat.airT = 0; cat.crouchT = 0; sfx.boing(); spawnHeart(p.x, 0.6, p.z, '✨'); if (p.to) { cat.assist = { x: p.to.x, z: p.to.z, t: 1.2 }; cat.landOn = p.to.h; } },
+  pad(p) { cat.vy = p.vy; cat.grounded = false; cat.airT = 0; cat.crouchT = 0; sfx.boing(); spawnHeart(p.x, 0.6, p.z, '✨'); if (p.to) { cat.landOn = p.to.h; } },
   course(kind, t) {
     const hud = $('courseHud');
     if (kind === 'start') { hud.classList.remove('hidden'); showRaceCount('GO!'); setTimeout(() => $('raceCount').classList.add('hidden'), 900); sfx.zoom(); }
@@ -5029,30 +5084,43 @@ function musGain(id, a) {
   return MUS.gain[id];
 }
 function musSet(id, a, v) { const g = musGain(id, a); if (g) g.gain.value = v; else a.volume = Math.max(0, Math.min(1, v)); }
-function musPause(id) { const a = MUSIC.el[id]; if (a && !a.paused) a.pause(); MUS.lvl[id] = 0; if (a) musSet(id, a, 0); }
+function musPause(id) { musStopAll(); }
+MUS.one = null; MUS.oneId = null; MUS.oneGain = undefined; MUS.oneLvl = 0;
+function musOneGain() {
+  if (MUS.oneGain !== undefined) return MUS.oneGain;
+  MUS.oneGain = null;
+  try { const c = ac(); if (c && MUS.one) { const src = c.createMediaElementSource(MUS.one), g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(c.destination); MUS.oneGain = g; } } catch (e) { MUS.oneGain = null; }
+  return MUS.oneGain;
+}
+function musOneSet(v) { const a = MUS.one; if (!a) return; const g = musOneGain(); v = Math.max(0, Math.min(1, v)); if (g) { g.gain.value = v; a.volume = 1; } else a.volume = v; }
+function musStopAll() {
+  for (const id of ['home', 'outdoor', 'play']) { const o = MUSIC.el[id]; if (o && o !== MUS.one && !o.paused) o.pause(); }
+  if (MUS.one && !MUS.one.paused) MUS.one.pause();
+  MUS.oneLvl = 0; musOneSet(0);
+}
+
 updateMusic = function (dt) {
   dt = Math.min(dt || 0.016, 0.1);
   const want = save.music === false || onBreak || document.hidden ? null : musicFor();
-  MUS.duck += ((VQ.busy() ? 0.5 : 1) - MUS.duck) * Math.min(1, dt * 8);
-  // fade out anything that is not wanted; only when nothing else is audible may the wanted one start
-  let others = false;
-  for (const id of ['home', 'outdoor', 'play']) {
-    if (id === want) continue;
-    const a = MUSIC.el[id]; if (!a || a.paused) continue;
-    MUS.lvl[id] = Math.max(0, (MUS.lvl[id] || 0) - dt * 2 * Math.max(0.2, (MUSIC.base[id] || 1) * musicVol()));
-    MUS.offT[id] = (MUS.offT[id] || 0) + dt;
-    if (MUS.lvl[id] <= 0.002 || MUS.offT[id] > 0.6) musPause(id); else { musSet(id, a, MUS.lvl[id]); others = true; }
+  // never let any stray older music element keep playing
+  for (const id of ['home', 'outdoor', 'play']) { const o = MUSIC.el[id]; if (o && o !== MUS.one && !o.paused) o.pause(); }
+  if (!MUS.one) { MUS.one = new Audio(); MUS.one.loop = true; MUS.one.preload = 'auto'; MUS.one.setAttribute('playsinline', ''); MUSIC.el.home = MUSIC.el.home || MUS.one; }
+  const a = MUS.one;
+  MUS.duck += ((VQ.busy() ? 0.35 : 1) - MUS.duck) * Math.min(1, dt * 8);
+  if (!want) { if (!a.paused) a.pause(); MUS.oneId = null; MUS.oneLvl = 0; musOneSet(0); MUS.cur = null; return; }
+  if (MUS.oneId !== want) {
+    // stop the old track completely BEFORE the new one starts: only one track can ever be heard
+    if (!a.paused) a.pause();
+    musOneSet(0); MUS.oneLvl = 0;
+    a.src = 'assets/music/' + want + '.mp3';
+    MUS.oneId = want;
+    try { a.currentTime = 0; } catch (e) {}
   }
   MUS.cur = want;
-  if (!want) return;
-  MUS.offT[want] = 0;
-  if (others) return;
-  let a = MUSIC.el[want];
-  if (!a) { a = MUSIC.el[want] = new Audio('assets/music/' + want + '.mp3'); a.loop = true; a.preload = 'auto'; MUS.lvl[want] = 0; musSet(want, a, 0); }
-  const target = musicVol() * (MUSIC.base[want] || 1);
-  const l = MUS.lvl[want] || 0;
-  MUS.lvl[want] = l + Math.sign(target - l) * Math.min(Math.abs(target - l), dt * 2 * Math.max(0.2, target));
-  musSet(want, a, MUS.lvl[want] * MUS.duck);
+  // gentle background level so voices and sound effects stay clear
+  const target = musicVol() * (MUSIC.base[want] || 1) * 0.7;
+  MUS.oneLvl += (target - MUS.oneLvl) * Math.min(1, dt * 3);
+  musOneSet(MUS.oneLvl * MUS.duck);
   if (a.paused) a.play().catch(() => {});
 };
 document.addEventListener('visibilitychange', () => {
