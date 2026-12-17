@@ -130,3 +130,10 @@ h2 { margin: 4px 0 10px; color: #d97706; }
 }
 
 @media (max-height: 430px) { #parents .card { font-size: 15px; } #parents .big { height: 46px; font-size: 21px; } }
+
+/* distinct meow / jump buttons */
+.act .icoSvg { width: 70%; height: 70%; display: block; margin: auto; pointer-events: none; }
+.act { display: flex; align-items: center; justify-content: center; }
+.act .fxSvg { position: absolute; right: -8px; top: -8px; width: 28px; height: 28px; background: #fff; border-radius: 50%; padding: 3px; box-sizing: border-box; pointer-events: none; }
+.act[data-act=meow] { background: #ff8fbd; box-shadow: 0 5px 0 #d4568c; border-radius: 50%; }
+.act[data-act=jump] { background: #4fb3f0; box-shadow: 0 5px 0 #2b7fb5; border-radius: 26%; }

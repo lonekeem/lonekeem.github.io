@@ -21,17 +21,19 @@ const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.NoToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#bfe3f5');
-scene.fog = new THREE.Fog('#bfe3f5', 45, 90);
+scene.fog = new THREE.Fog('#cfe6f2', 30, 80);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
 
-scene.add(new THREE.HemisphereLight('#ffffff', '#d8c8a8', 1.35));
-const sun = new THREE.DirectionalLight('#fff4dc', 1.6);
+scene.add(new THREE.HemisphereLight('#d6ecff', '#7a9a4a', 1.1));
+const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
+sun.shadow.radius = 3;
 sun.position.set(6, 14, 8);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -49,6 +51,38 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+
+// ---------------------------------------------------------------------------
+// Quality auto-setting: start high on strong devices, drop if frames are slow
+// ---------------------------------------------------------------------------
+const quality = { level: 'high', samples: [], locked: false };
+{
+  const mem = navigator.deviceMemory || 4;
+  const cores = navigator.hardwareConcurrency || 4;
+  const small = Math.min(screen.width, screen.height) < 420;
+  if (mem <= 2 || cores <= 2 || (small && window.devicePixelRatio > 2.5)) quality.level = 'low';
+}
+function applyQuality() {
+  const low = quality.level === 'low';
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.0 : 1.75));
+  renderer.shadowMap.enabled = !low;
+  sun.castShadow = !low;
+  if (scene.getObjectByName('blades')) scene.getObjectByName('blades').visible = !low;
+  scene.traverse(n => { if (n.isMesh && n.material && !low) {} });
+  resize();
+}
+function watchFps(dt) {
+  if (quality.locked || quality.level === 'low') return;
+  quality.samples.push(dt);
+  if (quality.samples.length >= 120) {
+    const avg = quality.samples.reduce((a, b) => a + b, 0) / quality.samples.length;
+    quality.samples.length = 0;
+    if (avg > 1 / 27) { quality.level = 'low'; applyQuality(); }
+    else quality.locked = true;
+  }
+}
+
+applyQuality();
 
 // ---------------------------------------------------------------------------
 // Asset loading
@@ -122,11 +156,232 @@ const grassTex = canvasTexture((g, w, h) => {
 });
 grassTex.repeat.set(10, 10);
 
+// ---------------------------------------------------------------------------
+// Realistic CC0 textures (ambientCG) + Poly Haven plants
+// ---------------------------------------------------------------------------
+const TEX = {};
+const texLoader = new THREE.TextureLoader();
+async function loadTextures() {
+  const defs = { grass: [14, true], grass_n: [14, false], wood: [3.2, true], plaster: [2, true], stone: [1.2, true], planks: [1, true], planks_n: [1, false] };
+  await Promise.all(Object.entries(defs).map(async ([k, [rep, srgb]]) => {
+    const t = await texLoader.loadAsync('assets/tex/' + k + '.webp');
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rep, rep);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    TEX[k] = t;
+  }));
+}
+const PLANTS = {};
+async function loadPlant(name) {
+  if (!PLANTS[name]) PLANTS[name] = load('assets/plants/' + name + '.glb');
+  return PLANTS[name];
+}
+// Poly Haven plant files hold several variants side by side; pull one out, recentre it on the ground.
+async function plantVariant(name, idx) {
+  const g = await loadPlant(name);
+  const src = g.scene.children.filter(c => c.name.startsWith(name));
+  const node = (src.length ? src : g.scene.children)[idx % Math.max(1, (src.length || g.scene.children.length))];
+  const m = node.clone(true);
+  m.position.set(0, 0, 0);
+  const wrap = new THREE.Group();
+  wrap.add(m);
+  wrap.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(wrap);
+  const c = b.getCenter(new THREE.Vector3());
+  m.position.x -= c.x; m.position.z -= c.z; m.position.y -= b.min.y;
+  wrap.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; if (n.material) { n.material = n.material.clone(); n.material.side = THREE.DoubleSide; if ('alphaTest' in n.material) { n.material.alphaTest = Math.max(n.material.alphaTest, 0.4); } } } });
+  return wrap;
+}
+async function putPlant(name, idx, x, z, scale, ry = 0) {
+  const w = await plantVariant(name, idx);
+  w.scale.setScalar(scale);
+  w.rotation.y = ry;
+  w.position.set(x, 0, z);
+  scene.add(w);
+  return w;
+}
+
+// instanced swaying grass blades in the yard, denser near the house, fewer on low quality
+const bladesRef = { mesh: null };
+let blades = null, bladeUni = { value: 0 };
+function buildGrassBlades() {
+  const count = quality.level === 'low' ? 3000 : 9000;
+  const geo = new THREE.PlaneGeometry(0.03, 0.11, 1, 3);
+  geo.translate(0, 0.055, 0);
+  const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = bladeUni;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n      #ifdef USE_INSTANCING\n      float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;\n      float bend = uv.y * uv.y;\n      transformed.x += (sin(uTime * 1.7 + ph) * 0.07 + sin(uTime * 3.1 + ph * 2.0) * 0.025) * bend;\n      transformed.z += cos(uTime * 1.3 + ph) * 0.04 * bend;\n      #endif`);
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>\n      vColor.rgb *= mix(0.55, 1.15, uv.y);`);
+  };
+  blades = new THREE.InstancedMesh(geo, mat, count);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color();
+  let seed = 12345; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const palette = ['#5d8a36', '#688f3a', '#729a40', '#7aa344', '#557f30'];
+  let i = 0, guard = 0;
+  while (i < count && guard++ < count * 20) {
+    const x = -YX + 0.4 + rnd() * (YX * 2 - 0.8);
+    const z = ZF + 0.3 + rnd() * (YF - ZF - 0.6);
+    // keep the porch and stepping-stone path clear
+    if (Math.abs(x) < 1.4 && z < ZF + 1.8) continue;
+    if (Math.abs(x) < 0.75 && z > ZF + 1.5 && z < ZF + 6.5) continue;
+    pos.set(x, 0, z);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI);
+    const h = 0.6 + rnd() * 0.7;
+    sc.set(0.8 + rnd() * 0.6, h, 1);
+    m.compose(pos, q, sc);
+    blades.setMatrixAt(i, m);
+    blades.setColorAt(i, col.set(palette[Math.floor(rnd() * palette.length)]));
+    i++;
+  }
+  blades.count = i;
+  blades.receiveShadow = true;
+  blades.frustumCulled = false;
+  blades.name = 'blades'; blades.visible = quality.level !== 'low'; scene.add(blades);
+}
+
+// gradient sky with soft clouds, drawn once onto a big dome
+function buildSky() {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+  const g = cv.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0, '#4f9fe0'); grd.addColorStop(0.45, '#8fc6ee'); grd.addColorStop(0.62, '#d6ecf7'); grd.addColorStop(1, '#e8f3e0');
+  g.fillStyle = grd; g.fillRect(0, 0, 1024, 512);
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let c = 0; c < 16; c++) {
+    const cx = rnd() * 1024, cy = 90 + rnd() * 170, sc = 0.6 + rnd() * 0.9;
+    for (let k = 0; k < 9; k++) {
+      const x = cx + (rnd() - 0.5) * 150 * sc, y = cy + (rnd() - 0.5) * 30 * sc, r = (22 + rnd() * 30) * sc;
+      const cg = g.createRadialGradient(x, y, 0, x, y, r);
+      cg.addColorStop(0, 'rgba(255,255,255,0.85)'); cg.addColorStop(0.7, 'rgba(255,255,255,0.35)'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = cg; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
+  dome.position.set(0, 0, 5); dome.renderOrder = -1;
+  scene.add(dome);
+  scene.background = null;
+}
+
+// contact shadow blobs give furniture a soft ambient-occlusion feel without the cost of SSAO
+let blobTex = null;
+function blobShadow(x, z, w, d, opacity = 0.32) {
+  if (!blobTex) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const g = cv.getContext('2d'); const rg = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+    rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(0.6, 'rgba(0,0,0,0.55)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64); blobTex = new THREE.CanvasTexture(cv);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.012, z); m.renderOrder = 1;
+  scene.add(m);
+}
+
+function retile(mat, tex, rx, ry, normal) {
+  const t = tex.clone(); t.needsUpdate = true; t.repeat.set(rx, ry);
+  mat.map = t;
+  if (normal) { const n = normal.clone(); n.needsUpdate = true; n.repeat.set(rx, ry); mat.normalMap = n; }
+}
+
+function dressSurfaces() {
+  // painted plaster walls
+  for (const side of Object.values(walls)) for (const w of side) w.traverse(n => {
+    if (!n.isMesh) return;
+    const mats = Array.isArray(n.material) ? n.material : [n.material];
+    const out = mats.map(mt => {
+      const c = new THREE.MeshStandardMaterial({ color: '#f3ead9', roughness: 0.92, metalness: 0 });
+      retile(c, TEX.plaster, 1.2, 1.2);
+      return c;
+    });
+    n.material = Array.isArray(n.material) ? out : out[0];
+  });
+  // wood plank fence
+  scene.traverse(n => {
+    if (!n.isMesh) return;
+    let o = n; let isFence = false;
+    while (o) { if (o.name && o.name.startsWith('fence_planks')) isFence = true; o = o.parent; }
+    if (!isFence) return;
+    const c = new THREE.MeshStandardMaterial({ color: '#d8a878', roughness: 0.8, metalness: 0 });
+    retile(c, TEX.planks, 1.5, 0.6, TEX.planks_n);
+    n.material = c;
+  });
+  // stone stepping path + porch slab outside the front door
+  scene.traverse(n => {
+    if (!n.isMesh) return;
+    let o = n; let isPath = false;
+    while (o) { if (o.name && o.name.startsWith('path_stone')) isPath = true; o = o.parent; }
+    if (!isPath) return;
+    const c = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0 });
+    retile(c, TEX.stone, 1, 1, TEX.stone_n);
+    n.material = c;
+  });
+  // soft contact shadows
+  const blobs = [[-3.6, ZB + 0.75, 3.2, 1.6], [-2.8, -0.3, 2.2, 1.6], [1.4, ZB + 0.5, 2.2, 1.0], [-6.3, ZB + 0.7, 0.8, 0.8], [6.3, ZB + 0.7, 1.0, 1.0], [-6.6, 0.8, 1.0, 1.8], [5.6, 2.6, 1.8, 1.8], [HX - 0.55, -2.7, 1.2, 3.0], [HX - 0.6, 0.2, 1.3, 1.2], [4.3, -1.8, 2.2, 1.6], [-5.6, 3.6, 1.0, 1.0]];
+  for (const [x, z, w, d] of blobs) blobShadow(x, z, w, d, 0.3);
+  for (const [x, z] of [[-10.6, 12.5], [10.6, 12.5], [10.6, 7.5]]) blobShadow(x, z, 3, 3, 0.35);
+}
+
+// Couch slot: loads the Meshy couch at real-world size (about 2.1 m wide), back against the wall.
+const COUCH_SLOT = { url: 'assets/meshy/couch.glb', width: 2.1, ry: 0 };
+async function placeCouchSlot(x, z) {
+  const g = await load(COUCH_SLOT.url);
+  const m = g.scene.clone(true);
+  m.updateMatrixWorld(true);
+  const b0 = new THREE.Box3().setFromObject(m);
+  const size = b0.getSize(new THREE.Vector3());
+  const s = COUCH_SLOT.width / size.x;
+  m.scale.setScalar(s);
+  m.rotation.y = COUCH_SLOT.ry;
+  m.updateMatrixWorld(true);
+  const b1 = new THREE.Box3().setFromObject(m);
+  const c = b1.getCenter(new THREE.Vector3());
+  m.position.x += x - c.x; m.position.z += z - c.z; m.position.y += -b1.min.y;
+  m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+  scene.add(m);
+  m.updateMatrixWorld(true);
+  m.userData.box = new THREE.Box3().setFromObject(m);
+  interact.couch = m;
+  const b = m.userData.box;
+  // climbable: seat cushions and the back/arm tops
+  const seatH = b.min.y + (b.max.y - b.min.y) * 0.47;
+  const seat = { x0: b.min.x + 0.22, x1: b.max.x - 0.22, z0: b.min.z + 0.25, z1: b.max.z - 0.05, h: seatH, top: true, kind: 'couchSeat' };
+  colliders.push(seat);
+  colliders.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.min.z + 0.3, h: b.max.y, top: true, kind: 'couchBack' });
+  colliders.push({ x0: b.min.x, x1: b.min.x + 0.24, z0: b.min.z, z1: b.max.z, h: b.min.y + (b.max.y - b.min.y) * 0.72, top: true, kind: 'couchArm' });
+  colliders.push({ x0: b.max.x - 0.24, x1: b.max.x, z0: b.min.z, z1: b.max.z, h: b.min.y + (b.max.y - b.min.y) * 0.72, top: true, kind: 'couchArm' });
+  // solid body so Luna can't walk through the couch from the floor
+  colliders.push({ x0: b.min.x + 0.02, x1: b.max.x - 0.02, z0: b.min.z + 0.02, z1: b.max.z - 0.02, h: seatH, top: false, kind: 'couchBody' });
+  interact.couchSeat = seat;
+  return m;
+}
+
+// shelf levels inside the open bookcase so Luna can climb shelf by shelf
+function addShelves(m) {
+  const b = m.userData.box;
+  const h = b.max.y - b.min.y;
+  interact.shelves = [];
+  for (const f of [0.3, 0.58, 0.97]) {
+    const c = { x0: b.min.x + 0.04, x1: b.max.x - 0.04, z0: b.min.z + 0.04, z1: b.max.z - 0.04, h: b.min.y + h * f, top: true, kind: 'shelf' };
+    colliders.push(c); interact.shelves.push(c);
+  }
+}
+// fence tops are climbable perches
+function addFenceTops() {
+  const fh = 0.76;
+  colliders.push({ x0: -YX - 0.1, x1: YX + 0.1, z0: YF - 0.12, z1: YF + 0.12, h: fh, top: true, kind: 'fence' });
+  colliders.push({ x0: -YX - 0.12, x1: -YX + 0.12, z0: ZF, z1: YF, h: fh, top: true, kind: 'fence' });
+  colliders.push({ x0: YX - 0.12, x1: YX + 0.12, z0: ZF, z1: YF, h: fh, top: true, kind: 'fence' });
+}
+
 async function buildWorld() {
+  await loadTextures();
+  buildSky();
   // ground
-  const yard = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshLambertMaterial({ map: grassTex }));
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grass_n, roughness: 0.95, metalness: 0 }));
   yard.rotation.x = -Math.PI / 2; yard.position.set(0, -0.02, 5); yard.receiveShadow = true; scene.add(yard);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, ZF - ZB), new THREE.MeshLambertMaterial({ map: woodTex }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, ZF - ZB), new THREE.MeshStandardMaterial({ map: TEX.wood, roughness: 0.55, metalness: 0 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.0, 0); floor.receiveShadow = true; scene.add(floor);
 
   const jobs = [];
@@ -161,57 +416,57 @@ async function buildWorld() {
   const P = [];
   // ---- living room (left / middle) ----
   // couch against back wall, left side
-  P.push(place(F('loungeSofaLong'), -3.6, ZB + 0.75, { s: 3.2, tint: '#3b4a6b', tintMat: 'carpet' }).then(m => { interact.couch = m; addColBox(m.userData.box, 0.05); }));
+  // COUCH SLOT: Meshy couch. Swap the file/scale here when a new couch arrives.
+  P.push(placeCouchSlot(-3.6, ZB + 0.95));
   P.push(place(F('rugRounded'), -2.6, -0.6, { s: 2.6, shadow: false }));
   P.push(place(F('tableCoffeeGlass'), -2.8, -0.3, { s: 3.0 }).then(m => { interact.coffee = m; addColBox(m.userData.box, 0.0, true); }));
-  P.push(place(F('cabinetTelevision'), 1.4, ZB + 0.5, { s: 2.6 }).then(m => { interact.tvStand = m; addColBox(m.userData.box, 0); }));
+  P.push(place(F('cabinetTelevision'), 1.4, ZB + 0.5, { s: 2.6 }).then(m => { interact.tvStand = m; addColBox(m.userData.box, 0, true); }));
   P.push(place(F('televisionModern'), 1.4, ZB + 0.45, { s: 2.6 }).then(m => { m.position.y = interact.tvStand ? interact.tvStand.userData.box.max.y : 0.8; }));
   P.push(place(F('lampRoundFloor'), -6.3, ZB + 0.7, { s: 2.4 }).then(m => addColBox(m.userData.box)));
-  P.push(place(F('pottedPlant'), 6.3, ZB + 0.7, { s: 2.6 }).then(m => addColBox(m.userData.box)));
-  P.push(place(F('bookcaseOpen'), -6.6, 0.8, { s: 2.6, ry: Math.PI / 2 }).then(m => addColBox(m.userData.box)));
-  P.push(place(F('cardboardBoxOpen'), -5.6, 3.6, { s: 2.4, ry: 0.4 }).then(m => { interact.box = m; }));
+  P.push(place(F('pottedPlant'), 6.3, ZB + 0.7, { s: 2.6 }).then(m => { interact.plant = m; addColBox(m.userData.box); }));
+  P.push(place(F('bookcaseOpen'), -6.6, 0.8, { s: 2.6, ry: Math.PI / 2 }).then(m => { interact.bookcase = m; addColBox(m.userData.box); colliders[colliders.length - 1].hollow = true; addShelves(m); }));
+  P.push(place(F('cardboardBoxOpen'), -5.6, 3.6, { s: 2.4, ry: 0.4 }).then(m => { interact.box = m; addColBox(m.userData.box, 0.05, true); }));
   P.push(place(F('bear'), -5.6, 3.6, { s: 1.6, ry: 0.3 }).then(m => { m.position.y = 0.12; }));
   // cat tree (simple, pastel) near window
-  P.push(buildCatTree(5.6, 2.6));
+  P.push(buildCatTree(CATTREE_SLOT.x, CATTREE_SLOT.z));
   // ---- kitchen (right side) ----
-  for (let i = 0; i < 3; i++) P.push(place(F(['kitchenCabinet', 'kitchenSink', 'kitchenStove'][i]), HX - 0.55, -3.6 + i * 0.9, { s: 2.0, ry: -Math.PI / 2 }).then(m => { if (i === 0) addCol(HX - 0.55, -2.7, 0.5, 1.45, 1); }));
-  P.push(place(F('kitchenFridge'), HX - 0.6, 0.2, { s: 2.0, ry: -Math.PI / 2 }).then(m => addColBox(m.userData.box)));
+  for (let i = 0; i < 3; i++) P.push(place(F(['kitchenCabinet', 'kitchenSink', 'kitchenStove'][i]), HX - 0.55, -3.6 + i * 0.9, { s: 2.0, ry: -Math.PI / 2 }).then(m => { interact.counters = interact.counters || []; interact.counters.push(m); addColBox(m.userData.box, 0, true); }));
+  P.push(place(F('kitchenFridge'), HX - 0.6, 0.2, { s: 2.0, ry: -Math.PI / 2 }).then(m => { interact.fridge = m; addColBox(m.userData.box, 0, true); }));
   P.push(place(F('table'), 4.3, -1.8, { s: 2.6 }).then(m => { interact.kitchenTable = m; addColBox(m.userData.box, 0, true); }));
   P.push(place(F('chairCushion'), 3.2, -0.6, { s: 2.4, ry: Math.PI }).then(m => addColBox(m.userData.box, 0, true)));
   P.push(place(F('chairCushion'), 5.4, -0.6, { s: 2.4, ry: Math.PI }).then(m => addColBox(m.userData.box, 0, true)));
   P.push(place(F('rugRound'), 4.3, -1.4, { s: 2.2, shadow: false }));
-  // food and water bowls
-  P.push(place(D('bowl'), -0.9, ZB + 0.6, { s: 0.8 }));
-  P.push(place(D('bowl'), -0.3, ZB + 0.6, { s: 0.8 }));
   await Promise.all(P);
-
-  // hanging plant (Lavender's favorite) near the back-left window, hung from ceiling height
-  const hp = new THREE.Group();
-  const pot = await place(F('plantSmall2'), 0, 0, { s: 2.2, parent: hp });
-  const potMesh = await place(N('pot_large'), 0, 0, { s: 0.9, parent: hp });
-  pot.position.y = 0.12;
-  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.0), new THREE.MeshLambertMaterial({ color: '#b08a5a' }));
-  rope.position.y = 0.75; hp.add(rope);
-  hp.position.set(-1.6, 1.55, ZB + 0.9);
-  scene.add(hp);
-  interact.hangingPlant = hp;
+  // BOWLS SLOT: Meshy food & water bowls on the kitchen floor
+  await placeMeshySlot(BOWLS_SLOT);
+  // HANGING PLANT SLOT: Meshy hanging plant, hung from the ceiling near the back window (Lavender's favorite)
+  await placeHangingPlantSlot();
 
   // ---- yard ----
   const Y = [];
   const fence = (x, z, ry) => Y.push(place(N('fence_planks'), x, z, { s: 2.2, ry }));
-  for (let x = -YX + 1; x < YX; x += 2) { fence(x, YF, 0); fence(x, ZF, 0); }
+  for (let x = -YX + 1; x < YX; x += 2) { fence(x, YF, 0); }
+  // side fences run from the house front corners to the back fence, with side gates of yard only
+  for (let x = -YX + 1; x < -HX + 0.5; x += 2) fence(x, ZF, 0);
+  for (let x = HX + 1; x < YX; x += 2) fence(x, ZF, 0);
   for (let z = ZF + 1; z < YF; z += 2) { fence(-YX, z, Math.PI / 2); fence(YX, z, Math.PI / 2); }
   // fence gap in the front-of-house fence is the door; block the front fence parts except doorway
-  addCol(-5, ZF + 0.1, 4.05, 0.15, 1); addCol(5, ZF + 0.1, 4.05, 0.15, 1);
+  addCol((-YX - HX) / 2, ZF + 0.1, (YX - HX) / 2 + 0.1, 0.15, 1); addCol((YX + HX) / 2, ZF + 0.1, (YX - HX) / 2 + 0.1, 0.15, 1);
   addCol(0, YF, YX + 0.3, 0.15, 1); addCol(-YX, (ZF + YF) / 2, 0.15, 5.3, 1); addCol(YX, (ZF + YF) / 2, 0.15, 5.3, 1);
   // the front fence pieces overlap the house front wall; fine visually (fence sits just outside)
   Y.push(place(N('tree_default'), -10.6, 12.5, { s: 3.0 }));
   Y.push(place(N('tree_oak'), 10.6, 12.5, { s: 3.0 }));
   Y.push(place(N('tree_pineRoundA'), 10.6, 7.5, { s: 2.4 }));
-  Y.push(place(N('plant_bush'), -8.2, 6.0, { s: 2.6 }));
-  Y.push(place(N('plant_bush'), 3.8, 14.2, { s: 2.6 }));
-  for (const [x, z, f] of [[-4, 7, 'flower_redA'], [-4.6, 7.6, 'flower_yellowA'], [4.5, 6.6, 'flower_purpleA'], [5.2, 7.2, 'flower_redA'], [-7.5, 10, 'flower_yellowA'], [2, 13.8, 'flower_purpleA']])
-    Y.push(place(N(f), x, z, { s: 2.2 }));
+  await Promise.all(Y); Y.length = 0;
+  const PL = [];
+  PL.push(putPlant('shrub_02', 1, -8.0, 6.4, 1.1, 0.4));
+  PL.push(putPlant('shrub_03', 0, 3.8, 14.2, 2.2, 1.2));
+  PL.push(putPlant('shrub_03', 2, -8.1, 13.6, 2.0, 2.0));
+  PL.push(putPlant('shrub_02', 3, 8.0, 6.3, 1.0, 3.0));
+  const fl = [[-4, 7, 0], [-4.6, 7.6, 1], [-3.6, 7.9, 2], [4.5, 6.6, 3], [5.2, 7.2, 4], [4.8, 7.8, 5], [-7.5, 10, 6], [-7.9, 10.6, 7], [2, 13.8, 1], [2.6, 13.4, 3], [6.8, 11.5, 2], [-2.6, 13.9, 5]];
+  fl.forEach(([x, z, i], k) => PL.push(putPlant(k % 3 === 2 ? 'periwinkle_plant' : 'flower_gazania', i, x, z, k % 3 === 2 ? 1.6 : 0.9, k * 0.9)));
+  await Promise.all(PL);
+  dressSurfaces();
   Y.push(place(N('rock_smallA'), -2, 13.5, { s: 2 }));
   for (let i = 0; i < 4; i++) Y.push(place(N('path_stone'), 0, 6.2 + i * 1.4, { s: 1.8, shadow: false }));
   await Promise.all(Y);
@@ -230,11 +485,112 @@ async function buildWorld() {
   }
 
   // outside of the house: a simple roof-less look is fine since camera is high; add a little porch mat
-  await place(F('rugDoormat').catch ? F('rugRectangle') : F('rugRectangle'), 0, ZF + 1.0, { s: 1.0, shadow: false });
+  // porch: a stone slab right outside the front door, leading onto the stepping-stone path
+  const porch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 1.6), new THREE.MeshStandardMaterial({ map: TEX.stone, roughness: 0.85 }));
+  porch.position.set(0, 0.03, ZF + 0.85); porch.receiveShadow = true; scene.add(porch);
+  await place(F('rugRectangle'), 0, ZF + 0.8, { s: 1.0, y: 0.062, shadow: false });
+  addFenceTops();
+  buildGrassBlades();
 }
 
+
+// Meshy slots for the hanging plant and the bowls. Swap url/size here when new models arrive.
+const BOWLS_SLOT = { url: 'assets/meshy/bowls.glb', width: 0.95, x: 6.15, z: 1.5, ry: -Math.PI / 2 };
+const HANG_SLOT = { url: 'assets/meshy/hanging_plant.glb', height: 1.15, x: -1.9, z: ZB + 0.85, top: 2.75 };
+async function placeMeshySlot(S) {
+  try {
+    const g = await load(S.url);
+    const m = g.scene.clone(true);
+    m.updateMatrixWorld(true);
+    const b0 = new THREE.Box3().setFromObject(m);
+    const size = b0.getSize(new THREE.Vector3());
+    m.scale.setScalar(S.width / Math.max(size.x, size.z));
+    m.rotation.y = S.ry || 0;
+    m.updateMatrixWorld(true);
+    const b1 = new THREE.Box3().setFromObject(m);
+    const c = b1.getCenter(new THREE.Vector3());
+    m.position.set(S.x - c.x, -b1.min.y, S.z - c.z);
+    m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.material.side = THREE.DoubleSide; } });
+    scene.add(m);
+    m.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(m);
+    colliders.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, h: b.max.y, top: false, kind: 'bowls' });
+    interact.bowls = m;
+    interact.bowlsBox = b;
+    return m;
+  } catch (e) { console.warn('bowls model failed', e); return null; }
+}
+async function placeHangingPlantSlot() {
+  const hp = new THREE.Group();
+  try {
+    const g = await load(HANG_SLOT.url);
+    const m = g.scene.clone(true);
+    m.updateMatrixWorld(true);
+    const b0 = new THREE.Box3().setFromObject(m);
+    const size = b0.getSize(new THREE.Vector3());
+    const sc = HANG_SLOT.height / size.y;
+    m.scale.setScalar(sc);
+    m.updateMatrixWorld(true);
+    const b1 = new THREE.Box3().setFromObject(m);
+    const c = b1.getCenter(new THREE.Vector3());
+    // top of the hanger reaches the ceiling point
+    m.position.set(-c.x, HANG_SLOT.top - b1.max.y, -c.z);
+    m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.material.side = THREE.DoubleSide; } });
+    hp.add(m);
+  } catch (e) {
+    console.warn('hanging plant model failed', e);
+    const pot = await place(F('plantSmall2'), 0, 0, { s: 2.2, parent: hp });
+    pot.position.y = 0.12;
+  }
+  hp.position.set(HANG_SLOT.x, 0, HANG_SLOT.z);
+  scene.add(hp);
+  interact.hangingPlant = hp;
+}
+// CAT TREE SLOT: Meshy cat tree, in the living room by the back window. Swap url/height here for a new model.
+const CATTREE_SLOT = { url: 'assets/meshy/cattree.glb', height: 1.65, x: -0.3, z: ZB + 0.62, ry: 0 };
 async function buildCatTree(x, z) {
-  const grp = new THREE.Group();
+  let grp;
+  try {
+    const g = await load(CATTREE_SLOT.url);
+    grp = g.scene.clone(true);
+    grp.updateMatrixWorld(true);
+    const b0 = new THREE.Box3().setFromObject(grp);
+    const sc = CATTREE_SLOT.height / (b0.max.y - b0.min.y);
+    grp.scale.setScalar(sc);
+    grp.rotation.y = CATTREE_SLOT.ry;
+    grp.updateMatrixWorld(true);
+    const b1 = new THREE.Box3().setFromObject(grp);
+    const c = b1.getCenter(new THREE.Vector3());
+    grp.position.set(x - c.x, -b1.min.y, z - c.z);
+    grp.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+    scene.add(grp);
+    interact.catTree = grp;
+    // measured platform levels (fraction of height) and footprints (model units, centred)
+    const Hh = CATTREE_SLOT.height;
+    const L = (lx0, lx1, lz0, lz1, f, kind) => {
+      // model is centred; local coords -> world (ry 0 or PI only)
+      const flip = Math.abs(Math.sin(CATTREE_SLOT.ry)) < 0.5 && Math.cos(CATTREE_SLOT.ry) < 0;
+      const sx = flip ? -1 : 1;
+      const ax0 = x + sx * lx0 * sc, ax1 = x + sx * lx1 * sc, az0 = z + sx * lz0 * sc, az1 = z + sx * lz1 * sc;
+      const col = { x0: Math.min(ax0, ax1), x1: Math.max(ax0, ax1), z0: Math.min(az0, az1), z1: Math.max(az0, az1), h: f * Hh, top: true, kind };
+      colliders.push(col); return col;
+    };
+    L(-0.37, 0.33, -0.25, 0.27, 0.035, 'treeBase');          // bottom base
+    const low = L(-0.36, 0.32, -0.28, 0.27, 0.335, 'treeLow'); // lower platform / cubby roof step
+    L(-0.32, 0.32, -0.24, 0.23, 0.54, 'treeCubbyTop');        // top of the cubby
+    L(-0.36, 0.05, -0.10, 0.22, 0.70, 'treeSide');            // side perch
+    const top = L(-0.18, 0.30, -0.21, 0.26, 0.945, 'treeTop'); // top basket floor
+    // solid core (posts + cubby) so Luna walks around it on the floor; platforms stay standable from above
+    // (no solid core: the platform tops already stop Luna walking through on the floor, and a core would block assisted jumps onto them)
+    interact.catTreeTop = { x: (top.x0 + top.x1) / 2, z: (top.z0 + top.z1) / 2, h: top.h };
+    interact.catTreeLow = low;
+    interact.catTreePlatforms = colliders.filter(c => (c.kind || '').startsWith('tree') && c.top);
+    interact.catTreeCubby = { x, z: z + 0.02, h: 0.335 * Hh, exit: [x, z + 0.75] };
+    return grp;
+  } catch (e) {
+    console.warn('cat tree model failed, using simple tree', e);
+  }
+  grp = new THREE.Group();
   const pink = new THREE.MeshLambertMaterial({ color: '#f6a6c8' });
   const post = new THREE.MeshLambertMaterial({ color: '#e8d2a8' });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.75, 0.12, 20), pink); base.position.y = 0.06; grp.add(base);
@@ -243,8 +599,12 @@ async function buildCatTree(x, z) {
   const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.1, 20), pink); top.position.y = 1.62; grp.add(top);
   grp.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
   grp.position.set(x, 0, z); scene.add(grp);
-  addCol(x, z, 0.7, 0.7, 1.7);
+  addCol(x, z, 0.16, 0.16, 1.6);
+  colliders.push({ x0: x - 0.66, x1: x + 0.66, z0: z - 0.66, z1: z + 0.66, h: 0.12, top: true, kind: 'treeBase' });
+  colliders.push({ x0: x - 0.55, x1: x + 0.55, z0: z - 0.55, z1: z + 0.55, h: 0.9, top: true, kind: 'treeMid' });
+  colliders.push({ x0: x - 0.6, x1: x + 0.6, z0: z - 0.6, z1: z + 0.6, h: 1.67, top: true, kind: 'treeTop' });
   interact.catTree = grp;
+  interact.catTreeTop = { x, z, h: 1.67 };
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +621,7 @@ const collarGroup = new THREE.Group();
 const accessories = { collar: null, crown: null, hat: null };
 
 async function loadLuna() {
-  const g = await load('models/luna.glb');
+  const g = await load('models/luna-sleep.glb');   // Luna with extra animations (Sleep, Act Cute, ...)
   const m = SkeletonUtils.clone(g.scene);
   m.scale.setScalar(CAT_SCALE);
   m.traverse(n => {
@@ -276,9 +636,18 @@ async function loadLuna() {
   cat.root.add(m);
   cat.mixer = new THREE.AnimationMixer(m);
   for (const clip of g.animations) {
-    const key = { cat_idle: 'idle', cat_walk: 'walk', cat_run: 'run', leopard_jump_loop: 'jump' }[clip.name] || clip.name;
+    const key = { cat_idle: 'idle', cat_walk: 'walk', cat_run: 'run', leopard_jump_loop: 'jump', cat_shuijiao: 'sleep', cat_sajiao: 'cute', cat_idle1: 'idle1', cat_idle2: 'idle2', rabbit_ANIM_Rabbit_1Hop: 'rabbitHop' }[clip.name] || clip.name;
     cat.actions[key] = cat.mixer.clipAction(clip);
   }
+  // Sniff: the new file has no clip named Sniff; the sit-and-sniff part of cat_idle1 (about 3.9-5.6 s) is used.
+  // Get Up: no clip named Get Up either; waking plays the Sleep clip backwards (lying -> standing) when it has a rise, else a slow fade to idle.
+  if (cat.actions.idle1) {
+    const src = cat.actions.idle1.getClip();
+    const fps = 30;
+    const sniff = THREE.AnimationUtils.subclip(src, 'sniff', Math.round(3.9 * fps), Math.round(5.7 * fps), fps);
+    cat.actions.sniff = cat.mixer.clipAction(sniff);
+  }
+  for (const k of ['sleep', 'cute', 'sniff']) if (cat.actions[k]) { cat.actions[k].setLoop(k === 'sleep' ? THREE.LoopRepeat : THREE.LoopOnce); cat.actions[k].clampWhenFinished = true; }
   cat.bones = {};
   m.traverse(n => { if (n.isBone) cat.bones[n.name] = n; });
   playAnim('idle');
@@ -361,7 +730,7 @@ const markers = []; // zoomies paw markers
 let hearts = [];
 
 async function buildToys() {
-  const spots = [[-4.5, 1.8], [-0.5, -2.8], [2.8, 2.8], [5.8, -3.6], [4.6, 1.2], [-3.0, 9.5], [2.5, 8.0], [0, 13.5]];
+  const spots = [[-4.5, 1.8], [-0.5, -2.8], [2.8, 2.8], [5.8, -3.6], [3.4, 3.2], [-3.0, 9.5], [2.5, 8.0], [0, 13.5]];
   for (const [x, z] of spots) {
     const m = await place(D('fish'), x, z, { s: 0.7, y: 0.12 });
     const glow = new THREE.Mesh(new THREE.CircleGeometry(0.32, 24), new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: 0.55 }));
@@ -415,6 +784,7 @@ const GOALS = [
   { id: 'cups', ico: '🥤', need: 3 },
   { id: 'mouse', ico: '🐭', need: 3 },
   { id: 'couch', ico: '🛋️', need: 1 },
+  { id: 'nap', ico: '😴', need: 1 },
   { id: 'grass', ico: '🌿', need: 1 },
   { id: 'door', ico: '🚪', need: 1 },
   { id: 'zoomies', ico: '💨', need: 6 },
@@ -463,11 +833,20 @@ const LINES = {
   cup: ["Oops! Down it goes!", "Hehe! Whoops!"],
   mouse: ["Got you, little mouse!", "Pounce! Caught it!"],
   couch: ["Scratch, scratch! I'm decorating the couch!"],
+  nap: ["Time for a cozy nap.", "Purr... so sleepy."],
+  scratch: ["Scratchy scratch!"],
   grass: ["Mmm, grass! Grass is a lifestyle!"],
   zoomStart: ["Zoomies! Follow the paw prints!"],
   jump: ["Boing!"],
   reward: ["Yay! You earned a star!", "Hooray! A shiny star!", "Great job!"],
   soon: ["Coming soon!"],
+  knock: ["Oops! Down it goes!", "Hehe! Whoops!"],
+  yarn: ["Yarn ball! Roll, roll!"],
+  box: ["Shh! I'm hiding in the box!"],
+  hang: ["Boing! Swinging plant!"],
+  cabinet: ["What's inside? Let me peek!"],
+  window: ["Look outside! Birds!"],
+  bowl: ["Slurp, slurp! Yummy water!"],
   outside: ["The yard! I love it outside!"],
 };
 let captionT = 0;
@@ -535,6 +914,7 @@ window.addEventListener('resize', () => { if (joyId === null) restJoy(); });
 setTimeout(restJoy, 0);
 
 function joyMove(e) {
+  if (nap.on) wakeUp();
   let dx = e.clientX - joyCx, dy = e.clientY - joyCy;
   const len = Math.hypot(dx, dy);
   joyMoved = Math.max(joyMoved, len);
@@ -553,6 +933,7 @@ function joyRelease() {
 
 touchzone.addEventListener('pointerdown', e => {
   if (!playing) return;
+  if (nap.on) { wakeUp(); return; }
   ac();
   const leftSide = e.clientX < window.innerWidth * 0.5;
   if (leftSide && joyId === null) {
@@ -594,6 +975,7 @@ touchzone.addEventListener('pointercancel', e => { if (e.pointerId === joyId) jo
 
 window.addEventListener('keydown', e => {
   input.keys[e.code] = true;
+  if (nap.on) wakeUp();
   if (e.repeat) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space') doAction('jump');
@@ -605,7 +987,7 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => { input.keys[e.code] = false; });
 
 document.querySelectorAll('.act').forEach(b => {
-  b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.classList.add('pressed'); doAction(b.dataset.act); });
+  b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.classList.add('pressed'); if (nap.on) { wakeUp(); return; } doAction(b.dataset.act); });
   const up = () => b.classList.remove('pressed');
   b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
 });
@@ -641,7 +1023,7 @@ function doAction(a) {
   if (!playing) return;
   ac();
   if (a === 'meow') {
-    cat.state = 'meow'; cat.stateT = 0.6;
+    cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.4 : 0.6;   // Act Cute while meowing
     sfx.meow();
     spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬');
     if (nearDoor() && interact.door.target === 0) {
@@ -649,14 +1031,9 @@ function doAction(a) {
     } else if (nearDoor()) say(LINES.doorAsk[0]);
     else say(LINES.meow[Math.floor(Math.random() * LINES.meow.length)]);
   } else if (a === 'jump') {
-    if (cat.grounded) {
-      cat.vy = 5.0; cat.grounded = false; sfx.boing();
-      // generous auto-assist: hop toward nearby furniture you can land on
-      const f = nearestPlatform();
-      if (f && cat.pos.y < f.h - 0.05) {
-        cat.assist = { x: f.x, z: f.z, t: 0.7 };
-        if (f.h > 0.8) cat.vy = 5.6;
-      }
+    wakeUp();
+    if (cat.grounded && !(cat.crouchT > 0)) {
+      cat.crouchT = 0.13;   // short crouch before takeoff
     }
   } else if (a === 'action') {
     doContext();
@@ -664,6 +1041,8 @@ function doAction(a) {
     startZoomiesBurst();
   }
 }
+function wakeUp() { if (nap.on) stopNap(); }
+
 function startZoomiesBurst() {
   if (!playing) return;
   cat.zoomT = 3.0; sfx.zoom();
@@ -672,15 +1051,40 @@ function startZoomiesBurst() {
 }
 // nearest jumpable furniture top within reach
 function nearestPlatform() {
-  let best = null, bd = 1.6;
+  // generous auto-assist: nearest climbable top that is higher than Luna and within a hop,
+  // reachable with this jump (about 1.25 m up from where she stands). Lets kids chain jumps upward.
+  let best = null, score = 1e9;
+  const reachUp = 1.3;
   for (const c of colliders) {
-    if (!c.top || c.h < 0.2 || c.h > 1.3) continue;
-    const cx = THREE.MathUtils.clamp(cat.pos.x, c.x0, c.x1), cz = THREE.MathUtils.clamp(cat.pos.z, c.z0, c.z1);
+    if (!c.top || c.h < 0.1) continue;
+    if (c.h <= cat.pos.y + 0.1) continue;
+    if (c.h > cat.pos.y + reachUp) continue;
+    const cx = THREE.MathUtils.clamp(cat.pos.x, c.x0 + 0.05, c.x1 - 0.05), cz = THREE.MathUtils.clamp(cat.pos.z, c.z0 + 0.05, c.z1 - 0.05);
     const d = dist2(cat.pos.x, cat.pos.z, cx, cz);
-    if (d < bd) { bd = d; best = { x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, h: c.h, d }; }
+    if (d > 2.1) continue;
+    // prefer something in front of Luna
+    const fx = Math.sin(cat.yaw), fz = Math.cos(cat.yaw);
+    const vx = cx - cat.pos.x, vz = cz - cat.pos.z;
+    const ahead = d > 0.05 ? (vx * fx + vz * fz) / d : 1;
+    const sc = d * 0.5 - ahead * 0.4 + (c.h - cat.pos.y) * 1.6;   // step up one level at a time
+    if (sc < score) { score = sc; best = { x: cx, z: cz, h: c.h, d }; }
   }
-  if (best && best.d < 0.01) return null; // already on it
   return best;
+}
+function launchJump() {
+  const f = nearestPlatform();
+  const need = f ? (f.h - cat.pos.y) : 0;
+  // smooth arc: enough height to clear the target with a little room
+  cat.vy = Math.max(4.6, Math.sqrt(2 * 12 * (need + 0.35)));
+  cat.vy = Math.min(cat.vy, 7.0);
+  cat.grounded = false;
+  cat.airT = 0;
+  sfx.boing();
+  if (f) {
+  cat.landOn = f ? f.h : null;   // land on the platform the assist picked, even if a higher platform overlaps it
+    const d = f.d;
+    cat.assist = { x: f.x, z: f.z, t: 0.9 };
+  }
 }
 function scratchMarks() {
   const b = interact.couch.userData.box;
@@ -691,7 +1095,8 @@ function scratchMarks() {
   }
 }
 function eatGrass(g) {
-  cat.state = 'eat'; cat.stateT = 1.4;
+  sniff();
+  if (cat.state !== 'sniff') { cat.state = 'eat'; cat.stateT = 1.4; }
   sfx.nibble(); say(LINES.grass[0]);
   g.eaten++;
   spawnHeart(g.x, 0.6, g.z, '🌿');
@@ -708,7 +1113,9 @@ function nearestOf(list, maxD, filter = () => true) {
 function findContext() {
   const gr = nearGrass();
   if (nearDoor() && interact.door.target === 0) return ['door', null];
-  if (nearCouch()) return ['couch', null];
+  const exNear = nearestExtra();
+  if (exNear && (exNear[0].kind === 'bowl' || exNear[0].kind === 'hang') && exNear[1] < 1.0) return ['x_' + exNear[0].kind, exNear[0]];
+  if (nearCouch() && !(interact.couchSeat && cat.pos.y >= interact.couchSeat.h - 0.2)) return ['couch', null];
   if (gr) return ['grass', gr];
   const cup = cups.find(c => {
     if (c.state !== 'up') return false;
@@ -716,15 +1123,20 @@ function findContext() {
     return dist2(cat.pos.x, cat.pos.z, ex, ez) < 1.2 || (cat.pos.y > b.max.y - 0.2 && dist2(cat.pos.x, cat.pos.z, c.x, c.z) < 1.2);
   });
   if (cup) return ['cup', cup];
+  if (mouse.obj && mouse.respawn <= 0 && dist2(cat.pos.x, cat.pos.z, mouse.x, mouse.z) < 1.6) return ['mouse', mouse];
+  const ns = nearestNapSpot();
+  if (ns && ns.id === 'cubby' && cat.pos.y < 0.3) return ['nap', ns];   // cubby hide/nap beats nearby treats
   const tr = nearestOf(treats, 1.4, t => !t.taken);
   if (tr) return ['treat', tr];
-  if (mouse.obj && mouse.respawn <= 0 && dist2(cat.pos.x, cat.pos.z, mouse.x, mouse.z) < 1.6) return ['mouse', mouse];
+  if (ns) return ['nap', ns];
+  const ex = nearestExtra();
+  if (ex) return ['x_' + ex[0].kind, ex[0]];
   return ['pounce', null];
 }
-const CTX_ICON = { door: ['🚪', '😺'], couch: ['🛋️', '🐾'], grass: ['🌿', '😋'], cup: ['🥤', '🐾'], treat: ['🐟', '😋'], mouse: ['🐭', '🐆'], pounce: ['🐾', '✨'] };
+const CTX_ICON = { door: ['🚪', '😺'], couch: ['🛋️', '🐾'], grass: ['🌿', '😋'], cup: ['🥤', '🐾'], treat: ['🐟', '😋'], mouse: ['🐭', '🐆'], pounce: ['🐾', '✨'], nap: ['😴', '💤'], x_knock: ['📚', '🐾'], x_yarn: ['🧶', '🐾'], x_box: ['📦', '🙈'], x_hang: ['🪴', '🐾'], x_cabinet: ['🗄️', '👀'], x_window: ['🪟', '🐦'], x_bowl: ['🥣', '💧'], x_scratchPost: ['🪵', '🐾'], x_scratchChair: ['🪑', '🐾'] };
 const glowRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32), new THREE.MeshBasicMaterial({ color: '#fff27a', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
 glowRing.rotation.x = -Math.PI / 2; glowRing.visible = false; scene.add(glowRing);
-const HINT_LINES = { door: "Meow at the door and it will open!", couch: "Scratch, scratch! Try the couch!", grass: "Yummy grass! Want a nibble?", cup: "Can you knock the cup down?", treat: "Ooh, a treat!", mouse: "Look, a toy mouse!" };
+const HINT_LINES = { door: "Meow at the door and it will open!", couch: "Scratch, scratch! Try the couch!", grass: "Yummy grass! Want a nibble?", cup: "Can you knock the cup down?", treat: "Ooh, a treat!", mouse: "Look, a toy mouse!", nap: "Nap time? Curl up and sleep!", x_knock: "Knock it down!", x_yarn: "Bat the yarn ball!", x_box: "Hide in the box!", x_hang: "Bat the swinging plant!", x_cabinet: "Open it and peek!", x_window: "Look out the window!", x_bowl: "Slurp some water!", x_scratchPost: "Scratch, scratch!", x_scratchChair: "Scratch, scratch!" };
 function updateContext(dt = 0.016) {
   const [kind, obj] = findContext();
   ctxKind = kind; ctxObj = obj;
@@ -743,6 +1155,8 @@ function updateContext(dt = 0.016) {
   else if (kind === 'cup') { gx = obj.x; gz = obj.z; gy = obj.y + 0.02; }
   else if (kind === 'treat') { gx = obj.x; gz = obj.z; }
   else if (kind === 'mouse') { gx = mouse.x; gz = mouse.z; }
+  else if (kind === 'nap') { gx = obj.x; gz = obj.z; gy = obj.h + 0.03; }
+  else if (kind.startsWith('x_')) { gx = obj.kind === 'yarn' ? yarn.obj.position.x : obj.x; gz = obj.kind === 'yarn' ? yarn.obj.position.z : obj.z; gy = Math.max(0.03, (obj.y || 0) + 0.02); }
   glowRing.visible = gx !== null;
   if (gx !== null) { glowRing.position.set(gx, gy, gz); const s = 1 + Math.sin(performance.now() / 180) * 0.12; glowRing.scale.setScalar(s); }
   // short voice hint when a new thing comes near (not too often)
@@ -755,6 +1169,8 @@ function updateContext(dt = 0.016) {
 function doContext() {
   const [kind, obj] = findContext();
   if (kind === 'door') { doAction('meow'); return; }
+  if (kind === 'nap') { startNap(obj); return; }
+  if (kind.startsWith('x_')) { doExtra(obj); return; }
   if (kind === 'couch') { cat.state = 'scratch'; cat.stateT = 0.9; sfx.scratch(); addProgress('couch'); say(LINES.couch[0]); scratchMarks(); return; }
   if (kind === 'grass') { eatGrass(obj); return; }
   if (kind === 'cup') { knockCup(obj); cat.state = 'scratch'; cat.stateT = 0.5; return; }
@@ -801,10 +1217,10 @@ function keyAxis() {
   if (k.ArrowUp || k.KeyW) y -= 1; if (k.ArrowDown || k.KeyS) y += 1;
   return { x, y };
 }
-function groundHeight(x, z) {
-  // tables are jumpable platforms
+function groundHeight(x, z, y = cat.pos.y) {
+  // highest top surface at or just above the feet (so stacked shelves work)
   let h = 0;
-  for (const c of colliders) if (c.top && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
+  for (const c of colliders) if (c.top && c.h <= y + 0.2 && c.h <= ((!cat.grounded && cat.landOn != null) ? cat.landOn + 0.05 : 1e9) && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
   return h;
 }
 function blocked(x, z, y) {
@@ -812,7 +1228,9 @@ function blocked(x, z, y) {
   for (const c of colliders) {
     if (c.door && interact.door.open > 0.6) continue;
     if (c.top && y >= c.h - 0.12) continue;       // standing on / jumping onto it
+    if (c.top && !cat.grounded) continue;         // in the air Luna can glide over/onto stacked platforms (cat tree, shelves)
     if (!c.top && y >= c.h) continue;
+    if (c.hollow && y > 0.3) continue;             // inside open shelves, standing on a shelf level
     if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
   }
   // outer bounds of yard
@@ -826,6 +1244,7 @@ let lastPx = 0, lastPz = 0;
 let stuckT = 0;
 let wasOutside = false;
 function updateCat(dt) {
+  if (nap.on && nap.settle <= 0) { input.x = 0; input.y = 0; }
   const k = keyAxis();
   let ix = input.x + k.x, iy = input.y + k.y;
   let mag = Math.min(1, Math.hypot(ix, iy));
@@ -872,11 +1291,20 @@ function updateCat(dt) {
   if (moveTarget.on) { if (Math.hypot(cat.pos.x - lastPx, cat.pos.z - lastPz) < speed * dt * 0.25) stuckT += dt; else stuckT = 0; if (stuckT > 0.7) { moveTarget.on = false; stuckT = 0; } }
   lastPx = cat.pos.x; lastPz = cat.pos.z;
 
+  // crouch, then take off
+  if (cat.crouchT > 0) {
+    cat.crouchT -= dt;
+    if (cat.crouchT <= 0) { cat.crouchT = 0; if (cat.grounded) launchJump(); }
+  }
+  const wasGrounded = cat.grounded;
   // vertical
   const gh = groundHeight(cat.pos.x, cat.pos.z);
   cat.vy -= 12 * dt;
   cat.pos.y += cat.vy * dt;
   if (cat.pos.y <= gh) { cat.pos.y = gh; cat.vy = 0; cat.grounded = true; } else cat.grounded = false;
+  if (!wasGrounded && cat.grounded) { cat.landT = 0.16; if (cat.assist) cat.assist = null; cat.landOn = null; }
+  if (cat.landT > 0) cat.landT -= dt;
+  if (!cat.grounded) cat.airT = (cat.airT || 0) + dt;
 
   cat.zoomT = Math.max(0, cat.zoomT - dt);
   if (cat.stateT > 0) { cat.stateT -= dt; if (cat.stateT <= 0) cat.state = 'idle'; }
@@ -886,17 +1314,43 @@ function updateCat(dt) {
 
   // animation choice
   let anim = 'idle';
-  if (!cat.grounded || cat.state === 'pounce') anim = 'jump';
+  if (!cat.grounded || cat.state === 'pounce') anim = 'jump';   // leopard jump clip, played once per hop
   else if (speed > 3.3) anim = 'run';
   else if (speed > 0.15) anim = 'walk';
-  playAnim(anim);
+  if (cat.grounded && speed < 0.15) {
+    if (cat.state === 'nap' && cat.actions.sleep) anim = 'sleep';
+    else if (cat.state === 'meow' && cat.actions.cute) anim = 'cute';
+    else if (cat.state === 'sniff' && cat.actions.sniff) anim = 'sniff';
+    else if (cat.getUpT > 0 && cat.actions.sleep) anim = 'getup';
+  }
+  if (cat.getUpT > 0) cat.getUpT -= dt;
+  if (anim === 'getup' && !cat.actions.getup) anim = 'idle';
+  playAnim(anim, anim === 'sleep' ? 0.35 : 0.18);
+  if (cat.pendingGetUp) { cat.pendingGetUp = false; if (cat.current === cat.actions.getup) cat.actions.getup.time = cat.actions.getup.getClip().duration; }
   if (cat.actions.walk) cat.actions.walk.timeScale = 1.4;
   if (cat.actions.run) cat.actions.run.timeScale = 1.2;
   // cute squash for meow / scratch
   if (cat.model) {
     const t = performance.now() / 1000;
-    cat.model.rotation.x = cat.state === 'scratch' ? Math.sin(t * 18) * 0.06 : cat.state === 'eat' ? 0.25 + Math.sin(t * 10) * 0.05 : 0;
-    cat.model.position.y = cat.state === 'meow' ? Math.sin(t * 12) * 0.02 : 0;
+    let sx = 1, sy = 1, sz = 1, rx = 0, py = 0;
+    if (cat.state === 'scratch') rx = Math.sin(t * 18) * 0.06;
+    if (cat.state === 'eat') rx = 0.25 + Math.sin(t * 10) * 0.05;
+    if (cat.state === 'meow') py = Math.sin(t * 12) * 0.02;
+    // cat hop: crouch, stretch up, tuck in the air, squash on landing
+    if (cat.crouchT > 0) { sy = 0.8; sx = 1.08; sz = 1.06; }
+    else if (!cat.grounded) {
+      if (cat.vy > 1.0) { sy = 1.14; sx = 0.93; sz = 1.08; rx = -0.22; }
+      else if (cat.vy > -1.5) { sy = 0.95; sz = 0.9; rx = 0.05; }
+      else { sy = 1.06; sz = 1.05; rx = 0.28; }
+    } else if (cat.landT > 0) { const k = cat.landT / 0.16; sy = 1 - 0.22 * k; sx = 1 + 0.1 * k; sz = 1 + 0.08 * k; }
+    if (cat.state === 'nap' && !cat.actions.sleep) { sy = 0.62; sx = 1.12; sz = 0.95; rx = 0; py = 0.0 + Math.sin(t * 1.6) * 0.012; }
+    const k = Math.min(1, dt * 18);
+    cat.model.scale.x += (CAT_SCALE * sx - cat.model.scale.x) * k;
+    cat.model.scale.y += (CAT_SCALE * sy - cat.model.scale.y) * k;
+    cat.model.scale.z += (CAT_SCALE * sz - cat.model.scale.z) * k;
+    cat.model.rotation.x = rx;
+    cat.model.position.y = py;
+    if (cat.actions.idle) cat.actions.idle.timeScale = cat.state === 'nap' ? 0.25 : 1;
   }
 
   const outside = cat.pos.z > ZF + 0.5;
@@ -921,6 +1375,7 @@ function updateCamera(dt, snap = false) {
   if (inside) want.x = THREE.MathUtils.clamp(want.x, -HX + 0.6, HX - 0.6);
   else want.z = Math.min(want.z, YF - 0.6);
   camOutside = camera.position.z > ZF - 0.05;
+  if (nap.on) want.lerp(new THREE.Vector3(cat.pos.x, cat.pos.y + 1.6, cat.pos.z + 3.2), 0.45);
   if (snap) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.002, dt));
   camTarget.set(cat.pos.x, cat.pos.y + 0.5, cat.pos.z - 0.8);
   camera.lookAt(camTarget);
@@ -1006,7 +1461,7 @@ function updateToys(dt) {
     }
   }
   // hearts
-  for (const h of hearts) { h.t += dt; h.sp.position.y += dt * 0.8; h.sp.material.opacity = Math.max(0, 1 - h.t / 1.4); }
+  for (const h of hearts) { h.t += dt; h.sp.position.y += dt * (h.rise || 0.8); h.sp.material.opacity = Math.max(0, 1 - h.t / 1.4); }
   hearts = hearts.filter(h => { if (h.t > 1.4) { scene.remove(h.sp); return false; } return true; });
 }
 function knockCup(c) {
@@ -1139,12 +1594,16 @@ function loop() {
     updateToys(dt);
     updateZoomies(dt);
     updateContext();
+    updateNap(dt);
+    updateExtras(dt);
   }
   updateDoor(dt);
   updateCamera(dt);
   updateAccessories();
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
+  if (blades) bladeUni.value += dt;
+  watchFps(dt);
   renderer.render(scene, camera);
   frames++;
 }
@@ -1153,11 +1612,12 @@ async function boot() {
   try {
     await Promise.all([buildWorld(), loadLuna()]);
     await buildToys();
+    await buildExtras();
     pickMouseTarget(false); mouse.x = mouse.tx; mouse.z = mouse.tz;
     updateCamera(0, true);
     renderGoals(); updateMuteBtn();
     document.getElementById('loading').classList.add('hidden');
-    window.__game = { cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies };
+    window.__game = { napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies };
     window.__ready = true;
   } catch (e) {
     console.error(e);
@@ -1167,3 +1627,265 @@ async function boot() {
   loop();
 }
 boot();
+
+// ---------------------------------------------------------------------------
+// Nap: curl up and sleep on soft spots (couch, cat tree, sunny window spot, cushion)
+// ---------------------------------------------------------------------------
+const nap = { on: false, t: 0, spot: null, zzzT: 0, purr: null };
+const napSpots = [];
+function addNapSpot(id, x, z, h, r = 1.3) { napSpots.push({ id, x, z, h, r }); }
+function setupNapSpots() {
+  if (interact.couchSeat) { const c = interact.couchSeat; napSpots.push({ id: 'couch', x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, h: c.h, r: 1.6, box: c }); }
+  if (interact.catTreePlatforms) {
+    for (const c of interact.catTreePlatforms) napSpots.push({ id: 'tree_' + c.kind, x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, h: c.h, r: 1.25, box: c, tree: true });
+  } else if (interact.catTreeTop) addNapSpot('tree', interact.catTreeTop.x, interact.catTreeTop.z, interact.catTreeTop.h, 1.2);
+  if (interact.catTreeCubby) { const c = interact.catTreeCubby; napSpots.push({ id: 'cubby', x: c.x, z: c.z + 0.7, h: 0, r: 1.3, inside: c, exit: c.exit }); }
+  // sunny spot on the floor by the back window
+  const sun = new THREE.Mesh(new THREE.CircleGeometry(0.9, 28), new THREE.MeshBasicMaterial({ color: '#fff1a8', transparent: true, opacity: 0.45, depthWrite: false }));
+  sun.rotation.x = -Math.PI / 2; sun.position.set(-2.0, 0.015, ZB + 1.3); scene.add(sun);
+  interact.sunSpot = sun;
+  addNapSpot('sun', -2.0, ZB + 1.3, 0, 1.2);
+  // soft cushion bed (slot for a future Meshy cat bed)
+  const cush = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.16, 24), new THREE.MeshStandardMaterial({ color: '#f7b6cf', roughness: 0.95 }));
+  cush.position.set(5.3, 0.08, 3.9); cush.receiveShadow = true; scene.add(cush);
+  interact.cushion = cush;
+  colliders.push({ x0: 4.75, x1: 5.85, z0: 3.35, z1: 4.45, h: 0.16, top: true, kind: 'cushion' });
+  addNapSpot('cushion', 5.3, 3.9, 0.16, 1.2);
+}
+function nearestNapSpot() {
+  let best = null, bd = 1e9;
+  for (const s of napSpots) {
+    let d;
+    if (s.box) { const b = s.box; const cx = THREE.MathUtils.clamp(cat.pos.x, b.x0, b.x1), cz = THREE.MathUtils.clamp(cat.pos.z, b.z0, b.z1); d = dist2(cat.pos.x, cat.pos.z, cx, cz); }
+    else d = dist2(cat.pos.x, cat.pos.z, s.x, s.z);
+    d += Math.abs(cat.pos.y - s.h) * 3; // strongly prefer the spot Luna is standing on (stacked cat tree platforms)
+    if (d < s.r && d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+function startNap(spot) {
+  nap.on = true; nap.t = 0; nap.spot = spot; nap.zzzT = 0.3;
+  if (spot.inside) {
+    cat.pos.set(spot.inside.x, spot.inside.h, spot.inside.z);
+    cat.vy = 0; cat.grounded = true; cat.assist = null;
+    cat.yaw = 0;
+  }
+  const onIt = spot.inside ? true : Math.abs(cat.pos.y - spot.h) < 0.3 && (spot.box ? (cat.pos.x > spot.box.x0 - 0.1 && cat.pos.x < spot.box.x1 + 0.1 && cat.pos.z > spot.box.z0 - 0.1 && cat.pos.z < spot.box.z1 + 0.1) : dist2(cat.pos.x, cat.pos.z, spot.x, spot.z) < 0.7);
+  if (!onIt) {
+    // hop up onto the spot first
+    cat.vy = Math.max(4.2, Math.sqrt(2 * 12 * (Math.max(0, spot.h - cat.pos.y) + 0.35)));
+    cat.grounded = false;
+    cat.assist = { x: spot.x, z: spot.z, t: 0.9 };
+    sfx.boing();
+    nap.settle = 0.9;
+  } else nap.settle = 0.1;
+  cat.napYaw = spot.id === 'couch' ? Math.PI / 2 : cat.yaw;
+  startPurr();
+  say(LINES.nap[Math.floor(Math.random() * LINES.nap.length)]);
+  addProgress('nap');
+}
+function stopNap() {
+  if (!nap.on) return;
+  nap.on = false; cat.state = 'idle'; cat.stateT = 0;
+  if (cat.actions.sleep) {
+    // Get Up: play the lying clip in reverse so Luna rises from lying on her side
+    if (!cat.actions.getup) {
+      const g = cat.actions.sleep.getClip().clone(); g.name = 'getup';
+      cat.actions.getup = cat.mixer.clipAction(g);
+      cat.actions.getup.setLoop(THREE.LoopOnce); cat.actions.getup.clampWhenFinished = true;
+    }
+    const gu = cat.actions.getup; gu.timeScale = -1.6;
+    cat.getUpT = cat.actions.sleep.getClip().duration / 1.6;
+    cat.pendingGetUp = true;
+  }
+  if (nap.spot && nap.spot.id === 'cubby' && nap.spot.exit) { cat.pos.x = nap.spot.exit[0]; cat.pos.z = nap.spot.exit[1]; cat.pos.y = 0; cat.grounded = true; }
+  stopPurr();
+  spawnHeart(cat.pos.x, 1.0, cat.pos.z, '😺');
+}
+function startPurr() {
+  stopPurr();
+  const c = ac(); if (!c || !save.sound) return;
+  const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 27;
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
+  const g = c.createGain(); g.gain.value = 0.0;
+  const lfo = c.createOscillator(); lfo.frequency.value = 0.45;
+  const lfoG = c.createGain(); lfoG.gain.value = 0.035;
+  lfo.connect(lfoG).connect(g.gain);
+  osc.connect(lp).connect(g).connect(c.destination);
+  osc.start(); lfo.start();
+  g.gain.setTargetAtTime(0.05, c.currentTime, 0.4);
+  nap.purr = { osc, lfo, g };
+}
+function stopPurr() {
+  if (!nap.purr) return;
+  const { osc, lfo, g } = nap.purr; nap.purr = null;
+  try { const c = ac(); g.gain.setTargetAtTime(0, c.currentTime, 0.15); setTimeout(() => { try { osc.stop(); lfo.stop(); } catch (e) {} }, 600); } catch (e) {}
+}
+function updateNap(dt) {
+  if (!nap.on) return;
+  nap.t += dt;
+  if (nap.settle > 0) {
+    nap.settle -= dt;
+    if (nap.settle <= 0) { cat.state = 'nap'; cat.stateT = 9999; }
+  } else {
+    cat.state = 'nap'; cat.stateT = 9999;
+    // curl: slowly turn sideways on the couch
+    let d = cat.napYaw - cat.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    cat.yaw += d * Math.min(1, dt * 3);
+  }
+  nap.zzzT -= dt;
+  if (nap.zzzT <= 0 && nap.settle <= 0) { nap.zzzT = 1.3; spawnHeart(cat.pos.x + 0.25, 0.9, cat.pos.z, nap.t % 2.6 < 1.3 ? '💤' : 'Z');
+    // gentle drift upward
+    const h = hearts[hearts.length - 1]; if (h) h.rise = 0.35;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Extra interactions: knock small things, scratch, hide in the box, bat the
+// hanging plant, open cabinets, roll yarn, look out the window, drink.
+// ---------------------------------------------------------------------------
+const extras = [];   // { kind, x, z, y, r, obj }
+const knockables = [];
+const yarn = { obj: null, vx: 0, vz: 0, spin: 0 };
+const cabinetDoors = [];
+function addExtra(kind, x, z, r, obj = null, y = 0) { const e = { kind, x, z, y, r, obj }; extras.push(e); return e; }
+function makeKnockable(m, x, z, y, kind) {
+  const k = { m, x, z, y, kind, state: 'up', vx: 0, vy: 0, vz: 0, rv: 0, timer: 0 };
+  knockables.push(k);
+  addExtra('knock', x, z, 1.3, k, y);
+  return k;
+}
+async function buildExtras() {
+  setupNapSpots();
+  // books on the coffee table and a small plant on the TV stand
+  if (interact.coffee) {
+    const b = interact.coffee.userData.box;
+    const m = await place(F('books'), b.max.x - 0.35, (b.min.z + b.max.z) / 2 + 0.2, { s: 2.4, y: b.max.y, ry: 0.3 });
+    makeKnockable(m, m.position.x, m.position.z, b.max.y, 'books');
+  }
+  if (interact.kitchenTable) {
+    const b = interact.kitchenTable.userData.box;
+    const m = await place(F('plantSmall1'), (b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, { s: 2.0, y: b.max.y });
+    makeKnockable(m, m.position.x, m.position.z, b.max.y, 'plant');
+  }
+  // yarn ball
+  const yb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), new THREE.MeshStandardMaterial({ color: '#f25c8a', roughness: 0.9 }));
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 24), new THREE.MeshStandardMaterial({ color: '#ffd1e0' }));
+  band.rotation.x = Math.PI / 2.4; yb.add(band);
+  yb.position.set(0.8, 0.16, 2.2); yb.castShadow = true; scene.add(yb);
+  yarn.obj = yb;
+  addExtra('yarn', 0.8, 2.2, 1.3, yarn);
+  // cardboard box hide
+  if (interact.box) { const b = interact.box.userData.box; addExtra('box', (b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, 1.3, interact.box, b.max.y); }
+  // hanging plant bat
+  if (interact.hangingPlant) addExtra('hang', interact.hangingPlant.position.x, interact.hangingPlant.position.z, 1.5, interact.hangingPlant, 1.5);
+  // cabinets / fridge doors open a crack
+  for (const c of interact.counters || []) {
+    let door = null; c.traverse(n => { if (n.name === 'door') door = n; });
+    if (door) { cabinetDoors.push({ door, base: door.rotation.y, open: 0, target: 0 }); }
+  }
+  if (interact.fridge) {
+    let door = null; interact.fridge.traverse(n => { if (n.name === 'doorFridge') door = n; });
+    if (door) cabinetDoors.push({ door, base: door.rotation.y, open: 0, target: 0 });
+  }
+  for (const c of interact.counters || []) { const b = c.userData.box; addExtra('cabinet', (b.min.x + b.max.x) / 2 - 0.6, (b.min.z + b.max.z) / 2, 1.3, c); }
+  // windows: look outside
+  addExtra('window', -2.0, ZB + 0.6, 1.4);
+  addExtra('window', HX - 0.6, 0.0, 1.4);
+  // food and water bowls
+  if (interact.bowlsBox) { const b = interact.bowlsBox; addExtra('bowl', (b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, 1.3); } else addExtra('bowl', -0.6, ZB + 0.6, 1.2);
+  // scratch spots: couch side, chairs, cat tree post
+  if (interact.catTree) addExtra('scratchPost', interact.catTree.position.x, interact.catTree.position.z + 0.8, 1.2);
+  addExtra('scratchChair', 3.2, -0.6, 1.1);
+  // potted plant knock
+  if (interact.plant) { const b = interact.plant.userData.box; makeKnockable(interact.plant, (b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, 0, 'pot'); }
+}
+function nearestExtra() {
+  let best = null, bd = 1e9;
+  for (const e of extras) {
+    let x = e.x, z = e.z;
+    if (e.kind === 'yarn') { x = yarn.obj.position.x; z = yarn.obj.position.z; }
+    if (e.kind === 'knock' && e.obj.state !== 'up') continue;
+    const d = dist2(cat.pos.x, cat.pos.z, x, z);
+    if (d < e.r && d < bd) { bd = d; best = e; }
+  }
+  return best ? [best, bd] : null;
+}
+function knockThing(k) {
+  if (k.state !== 'up') return;
+  k.state = 'falling';
+  let dx = k.x - cat.pos.x, dz = k.z - cat.pos.z; const l = Math.hypot(dx, dz) || 1;
+  k.vx = dx / l * 1.2; k.vz = dz / l * 1.2; k.vy = 0.6; k.rv = 4;
+  cat.state = 'scratch'; cat.stateT = 0.4;
+  sfx.boing();
+  say(LINES.knock[Math.floor(Math.random() * LINES.knock.length)]);
+}
+function sniff() { if (cat.actions.sniff && cat.grounded) { cat.state = 'sniff'; cat.stateT = Math.min(2.0, cat.actions.sniff.getClip().duration); } }
+function doExtra(e) {
+  if (e.kind === 'knock') { knockThing(e.obj); addProgress('play'); }
+  else if (e.kind === 'yarn') {
+    const dx = yarn.obj.position.x - cat.pos.x, dz = yarn.obj.position.z - cat.pos.z; const l = Math.hypot(dx, dz) || 1;
+    yarn.vx = dx / l * 3.2; yarn.vz = dz / l * 3.2;
+    cat.state = 'scratch'; cat.stateT = 0.4; sfx.pop();
+    spawnHeart(yarn.obj.position.x, 0.5, yarn.obj.position.z, '🧶');
+    say(LINES.yarn[0]); addProgress('play');
+  } else if (e.kind === 'box') {
+    const b = e.obj.userData.box;
+    cat.pos.x = e.x; cat.pos.z = e.z; cat.pos.y = b.max.y * 0.15;
+    cat.state = 'nap'; cat.stateT = 2.2;
+    spawnHeart(e.x, 1.0, e.z, '📦');
+    say(LINES.box[0]); addProgress('play');
+  } else if (e.kind === 'hang') {
+    e.obj.userData.swing = 2.2;
+    cat.state = 'scratch'; cat.stateT = 0.6; sfx.boing();
+    say(LINES.hang[0]); addProgress('play');
+  } else if (e.kind === 'cabinet') {
+    sniff();
+    for (const d of cabinetDoors) d.target = d.target > 0 ? 0 : 1;
+    sfx.door();
+    spawnHeart(e.x, 1.0, e.z, '✨');
+    say(LINES.cabinet[0]); addProgress('play');
+  } else if (e.kind === 'window') {
+    sniff();
+    cat.yaw = e.z < 0 ? Math.PI : -Math.PI / 2;
+    cat.state = 'meow'; cat.stateT = 1.2;
+    spawnHeart(cat.pos.x, 1.1, cat.pos.z, '🐦');
+    say(LINES.window[0]); addProgress('play');
+  } else if (e.kind === 'bowl') {
+    cat.state = 'eat'; cat.stateT = 1.6; sfx.nibble();
+    spawnHeart(e.x, 0.6, e.z, '💧');
+    say(LINES.bowl[0]); addProgress('play');
+  } else if (e.kind === 'scratchPost' || e.kind === 'scratchChair') {
+    cat.state = 'scratch'; cat.stateT = 1.0; sfx.scratch();
+    spawnHeart(cat.pos.x, 0.9, cat.pos.z, '🐾');
+    say(LINES.scratch[0]); addProgress('couch');
+  }
+}
+function updateExtras(dt) {
+  for (const k of knockables) {
+    if (k.state === 'falling') {
+      k.vy -= 9.8 * dt;
+      k.m.position.x += k.vx * dt; k.m.position.y += k.vy * dt; k.m.position.z += k.vz * dt;
+      k.m.rotation.z += k.rv * dt;
+      if (k.m.position.y <= 0.05) { k.m.position.y = 0.05; k.state = 'down'; k.timer = 0; sfx.clink(); }
+    } else if (k.state === 'down') {
+      k.timer += dt;
+      if (k.timer > 8) { k.state = 'up'; k.m.position.set(k.x, k.y, k.z); k.m.rotation.z = 0; }
+    }
+  }
+  if (yarn.obj) {
+    yarn.obj.position.x += yarn.vx * dt; yarn.obj.position.z += yarn.vz * dt;
+    const sp = Math.hypot(yarn.vx, yarn.vz);
+    yarn.obj.rotation.x += sp * dt * 4;
+    yarn.vx *= Math.pow(0.25, dt); yarn.vz *= Math.pow(0.25, dt);
+    const p = yarn.obj.position;
+    if (p.x < -HX + 0.4) { p.x = -HX + 0.4; yarn.vx *= -0.6; } if (p.x > HX - 0.4) { p.x = HX - 0.4; yarn.vx *= -0.6; }
+    if (p.z < ZB + 0.4) { p.z = ZB + 0.4; yarn.vz *= -0.6; } if (p.z > ZF - 0.4) { p.z = ZF - 0.4; yarn.vz *= -0.6; }
+  }
+  for (const d of cabinetDoors) {
+    d.open += (d.target - d.open) * Math.min(1, dt * 4);
+    d.door.rotation.y = d.base + d.open * 0.45;
+  }
+  const hp = interact.hangingPlant;
+  if (hp && hp.userData.swing > 0) { hp.userData.swing -= dt; hp.rotation.z = Math.sin(hp.userData.swing * 9) * 0.25 * Math.max(0, hp.userData.swing / 2.2); }
+}
