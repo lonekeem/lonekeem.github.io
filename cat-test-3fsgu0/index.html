@@ -18,6 +18,7 @@
 <div id="hud" class="hidden">
   <div id="topbar">
     <div id="stars" aria-label="stars"><span id="starCount">⭐ 0</span></div>
+    <div id="coinPill" aria-label="coins"><span id="coinCount">🪙 0</span><span id="yarnCount" class="hidden">🧶 0/8</span></div>
     <div id="goals"></div>
     <div id="topbtns">
       <button id="btnMute" class="round hidden" aria-label="sound">🔊</button>
@@ -27,6 +28,8 @@
     </div>
   </div>
   <div id="caption" class="hidden"></div>
+  <canvas id="minimap" width="168" height="168" aria-label="map"></canvas>
+  <div id="courseHud" class="hidden">⏱️ <span id="courseTime">0.0</span></div>
 
   <div id="touchzone"></div>
   <div id="joy" aria-label="move"><div class="paw">🐾</div><div id="knob"></div></div>
@@ -149,13 +152,23 @@
   </div>
 </div>
 
+<!-- Map -->
+<div id="mapScreen" class="screen hidden">
+  <div class="card mapCard">
+    <h2>🗺️ Map</h2>
+    <div id="mapBoard"></div>
+    <div class="row"><button id="mapClose" class="picBtn small" aria-label="back"><span class="pbIco">↩️</span><span class="pbLbl">Back</span></button></div>
+  </div>
+</div>
+<div id="worldFade"></div>
+
 <!-- Pause menu -->
 <div id="pauseMenu" class="screen hidden">
   <div class="card menuCard">
     <h2>⏸️ Pause</h2>
     <div class="menuGrid">
       <button id="pmResume" class="picBtn" aria-label="resume"><span class="pbIco">▶️</span><span class="pbLbl">Resume</span></button>
-      <button id="pmMap" class="picBtn soon" aria-label="map coming soon" disabled><span class="pbIco">🗺️</span><span class="pbLbl">Map</span><span class="soonLbl">soon</span></button>
+      <button id="pmMap" class="picBtn" aria-label="map"><span class="pbIco">🗺️</span><span class="pbLbl">Map</span></button>
       <button id="pmSettings" class="picBtn" aria-label="settings"><span class="pbIco">⚙️</span><span class="pbLbl">Settings</span></button>
       <button id="pmParents" class="picBtn" aria-label="parents"><span class="pbIco">👪</span><span class="pbLbl">Parents</span></button>
       <button id="pmUnstuck" class="picBtn" aria-label="unstuck"><span class="pbIco">🪄</span><span class="pbLbl">Unstuck</span></button>
