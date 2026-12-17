@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
+import { createWorld } from './world.js';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -142,6 +143,8 @@ function addColBox(b, shrink = 0, top = false) { colliders.push({ x0: b.min.x + 
 
 const walls = { back: [], front: [], left: [], right: [] };
 const interact = {};                // named points of interest
+// the open world (street, park, town, woods, Cat Town); see js/world.js
+const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, inHouse: () => cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5 });
 
 function canvasTexture(draw, w = 256, h = 256) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -378,8 +381,7 @@ function addShelves(m) {
 function addFenceTops() {
   const fh = 0.76;
   colliders.push({ x0: -YX - 0.1, x1: YX + 0.1, z0: YF - 0.12, z1: YF + 0.12, h: fh, top: true, kind: 'fence' });
-  colliders.push({ x0: -YX - 0.12, x1: -YX + 0.12, z0: ZF, z1: YF, h: fh, top: true, kind: 'fence' });
-  colliders.push({ x0: YX - 0.12, x1: YX + 0.12, z0: ZF, z1: YF, h: fh, top: true, kind: 'fence' });
+  for (const sx of [-YX, YX]) for (const [z0, z1] of [[ZF, 9], [11, YF]]) colliders.push({ x0: sx - 0.12, x1: sx + 0.12, z0, z1, h: fh, top: true, kind: 'fence' });
 }
 
 // natural stepping stones: irregular flat flagstones with a real rock texture, set into the grass
@@ -482,10 +484,10 @@ async function buildWorld() {
   // side fences run from the house front corners to the back fence, with side gates of yard only
   for (let x = -YX + 1; x < -HX + 0.5; x += 2) fence(x, ZF, 0);
   for (let x = HX + 1; x < YX; x += 2) fence(x, ZF, 0);
-  for (let z = ZF + 1; z < YF; z += 2) { fence(-YX, z, Math.PI / 2); fence(YX, z, Math.PI / 2); }
+  for (let z = ZF + 1; z < YF; z += 2) { if (z === 10) continue; fence(-YX, z, Math.PI / 2); fence(YX, z, Math.PI / 2); }   // z 9..11: garden gates out to the world
   // fence gap in the front-of-house fence is the door; block the front fence parts except doorway
   addCol((-YX - HX) / 2, ZF + 0.1, (YX - HX) / 2 + 0.1, 0.15, 1); addCol((YX + HX) / 2, ZF + 0.1, (YX - HX) / 2 + 0.1, 0.15, 1);
-  addCol(0, YF, YX + 0.3, 0.15, 1); addCol(-YX, (ZF + YF) / 2, 0.15, 5.3, 1); addCol(YX, (ZF + YF) / 2, 0.15, 5.3, 1);
+  addCol(0, YF, YX + 0.3, 0.15, 1); for (const sx of [-YX, YX]) { addCol(sx, 6.85, 0.15, 2.15, 1); addCol(sx, 13.15, 0.15, 2.15, 1); }
   // the front fence pieces overlap the house front wall; fine visually (fence sits just outside)
   Y.push(place(N('tree_default'), -10.6, 12.5, { s: 3.0 }));
   Y.push(place(N('tree_oak'), 10.6, 12.5, { s: 3.0 }));
@@ -958,6 +960,12 @@ const GOALS = [
   { id: 'grass', ico: '🌿', need: 1 },
   { id: 'door', ico: '🚪', need: 1 },
   { id: 'zoomies', ico: '💨', need: 6 },
+  // out in the big world (shown in the goal row while you are away from home)
+  { id: 'explore', ico: '🗺️', need: 5, world: true },
+  { id: 'yarn', ico: '🧶', need: 8, world: true },
+  { id: 'fish', ico: '🎣', need: 3, world: true },
+  { id: 'course', ico: '🏁', need: 1, world: true },
+  { id: 'slide', ico: '🛝', need: 1, world: true },
 ];
 const progress = {};
 function goalDone(g) { return !!save.goals[g.id]; }
@@ -972,7 +980,9 @@ function renderGoals() {
   document.getElementById('starCount').textContent = '⭐ ' + stars();
   const el = document.getElementById('goals'); el.innerHTML = '';
   let nextSet = false;
+  let away = false; try { away = W.isAway(); } catch (e) {}
   for (const g of GOALS) {
+    if (!!g.world !== away) continue;
     const d = document.createElement('div'); d.className = 'goal' + (goalDone(g) ? ' done' : '');
     if (!goalDone(g) && !nextSet) { d.classList.add('next'); nextSet = true; }
     d.textContent = g.ico; d.title = g.id + ' ' + (progress[g.id] || 0) + '/' + g.need;
@@ -1142,6 +1152,9 @@ const sfx = {
   door() { tone(500, 0.3, 'sine', 0.1, 200); },
   fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.25, 'triangle', 0.14, 0, i * 0.13)); },
   zoom() { tone(400, 0.3, 'sawtooth', 0.05, 600); },
+  swoosh() { tone(900, 0.7, 'sine', 0.1, -700); tone(600, 0.8, 'triangle', 0.05, -400, 0.1); },
+  coin() { tone(988, 0.08, 'square', 0.05); tone(1319, 0.16, 'square', 0.05, 0, 0.07); },
+  splash() { for (let i = 0; i < 5; i++) tone(300 + Math.random() * 500, 0.1, 'sine', 0.06, -200, i * 0.04); },
 };
 function updateMuteBtn() { document.getElementById('btnMute').textContent = save.sound ? '🔊' : '🔇'; }
 
@@ -1376,6 +1389,7 @@ function nearestOf(list, maxD, filter = () => true) {
 function findContext() {
   const gr = nearGrass();
   if (nearDoor() && interact.door.target === 0) return ['door', null];
+  const wc = W.context(cat); if (wc) return ['world', wc];
   const exNear = nearestExtra();
   if (exNear && (exNear[0].kind === 'bowl' || exNear[0].kind === 'hang') && exNear[1] < 1.0) return ['x_' + exNear[0].kind, exNear[0]];
   if (nearCouch() && !(interact.couchSeat && cat.pos.y >= interact.couchSeat.h - 0.2)) return ['couch', null];
@@ -1405,7 +1419,7 @@ const HINT_LINES = { friend: "Boop your sister!", door: "Meow at the door and it
 function updateContext(dt = 0.016) {
   const [kind, obj] = findContext();
   ctxKind = kind; ctxObj = obj;
-  const [ico, fx] = CTX_ICON[kind];
+  const [ico, fx] = kind === 'world' ? [obj.ico, obj.fx] : CTX_ICON[kind];
   const btn = document.getElementById('actBtn');
   if (document.getElementById('actIco').textContent !== ico) {
     document.getElementById('actIco').textContent = ico;
@@ -1422,19 +1436,21 @@ function updateContext(dt = 0.016) {
   else if (kind === 'mouse') { gx = mouse.x; gz = mouse.z; }
   else if (kind === 'friend') { gx = obj.pos.x; gz = obj.pos.z; gy = obj.pos.y + 0.03; }
   else if (kind === 'nap') { gx = obj.x; gz = obj.z; gy = obj.h + 0.03; }
+  else if (kind === 'world') { gx = obj.x; gz = obj.z; gy = (obj.y || 0) + 0.03; }
   else if (kind.startsWith('x_')) { gx = obj.kind === 'yarn' ? yarn.obj.position.x : obj.x; gz = obj.kind === 'yarn' ? yarn.obj.position.z : obj.z; gy = Math.max(0.03, (obj.y || 0) + 0.02); }
   glowRing.visible = gx !== null;
   if (gx !== null) { glowRing.position.set(gx, gy, gz); const s = 1 + Math.sin(performance.now() / 180) * 0.12; glowRing.scale.setScalar(s); }
   // short voice hint when a new thing comes near (not too often)
   hintT -= dt;
   if (kind !== lastHintKind) {
-    if (kind !== 'pounce' && hintT <= 0 && captionT <= 0 && spokeAgo(activeId) >= TALK.importantGap) { noteSpoken(activeId, HINT_LINES[kind], 'hint'); say(HINT_LINES[kind]); hintT = 8; }
+    if (kind !== 'pounce' && kind !== 'world' && hintT <= 0 && captionT <= 0 && spokeAgo(activeId) >= TALK.importantGap) { noteSpoken(activeId, HINT_LINES[kind], 'hint'); say(HINT_LINES[kind]); hintT = 8; }
     lastHintKind = kind;
   }
 }
 function doContext() {
   const [kind, obj] = findContext();
   if (kind === 'door') { doAction('meow'); return; }
+  if (kind === 'world') { doWorldThing(obj); return; }
   if (kind === 'friend') { boopNpc(obj); return; }
   if (kind === 'nap') { startNap(obj); return; }
   if (kind.startsWith('x_')) { doExtra(obj); return; }
@@ -1488,6 +1504,7 @@ function groundHeight(x, z, y = cat.pos.y) {
   // highest top surface at or just above the feet (so stacked shelves work)
   let h = 0;
   for (const c of colliders) if (c.top && c.h <= y + 0.2 && c.h <= ((!cat.grounded && cat.landOn != null) ? cat.landOn + 0.05 : 1e9) && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
+  if (W.inStruct(x, z)) h = Math.max(h, W.groundAt(x, z, y, !cat.grounded && cat.vy < 0.5));
   return h;
 }
 function blocked(x, z, y) {
@@ -1501,8 +1518,7 @@ function blocked(x, z, y) {
     if (c.hollow && y > 0.3) continue;             // inside open shelves, standing on a shelf level
     if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
   }
-  // outer bounds of yard
-  if (z > ZF && (x < -YX + 0.3 || x > YX - 0.3 || z > YF - 0.3)) return true;
+  if (W.blockAt(x, z, y, r)) return true;   // world: houses, trees, big cat trees, edges
   return false;
 }
 
@@ -1520,7 +1536,7 @@ function solidAt(x, z, y, r, who) {
     if (c.hollow && y > 0.3) continue;
     if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
   }
-  if (z > ZF && (x < -YX + 0.3 || x > YX - 0.3 || z > YF - 0.3)) return { edge: true };
+  if (W.blockAt(x, z, y, r)) return { edge: true };
   return null;
 }
 function inCubby(a) { const c = interact.catTreeCubby; return !!c && a.pos.y < 0.05 && dist2(a.pos.x, a.pos.z, c.x, c.z) < 0.45; }
@@ -1561,6 +1577,7 @@ function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
 function groundHeightFor(a, x, z) {
   let h = 0;
   for (const c of colliders) if (c.top && c.h <= a.pos.y + 0.25 && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
+  if (W.inStruct(x, z)) h = Math.max(h, W.groundAt(x, z, a.pos.y));
   return h;
 }
 // cats push each other apart instead of walking through each other
@@ -1595,6 +1612,14 @@ let lastPx = 0, lastPz = 0;
 let stuckT = 0;
 let wasOutside = false;
 function updateCat(dt) {
+  if (cat.ride) {
+    const r = W.updateRide(cat, dt);
+    cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; playAnim('jump'); cat.grounded = false; cat.vy = 0;
+    if (Math.random() < dt * 6) spawnHeart(cat.pos.x, cat.pos.y + 0.6, cat.pos.z, '💨');
+    if (r === 'done') { cat.grounded = false; cat.vy = 1.5; addProgress('slide'); sfx.boing(); }
+    return;
+  }
+  if (cat.grounded && !cat.ride) { const sl = W.slideNear(cat); if (sl && Math.hypot(cat.pos.x - sl.start.x, cat.pos.z - sl.start.z) < 0.5) { W.startRide(cat, sl); sfx.swoosh(); moveTarget.on = false; return; } }
   if (nap.on && nap.settle <= 0) { input.x = 0; input.y = 0; }
   const k = keyAxis();
   let ix = input.x + k.x, iy = input.y + k.y;
@@ -1662,6 +1687,7 @@ function updateCat(dt) {
   const gh = groundHeight(cat.pos.x, cat.pos.z);
   cat.vy -= 12 * dt;
   cat.pos.y += cat.vy * dt;
+  if (cat.vy > 0 && W.ceilingAt(cat.pos.x, cat.pos.z, cat.pos.y)) cat.vy = 0;   // bonk: floors above stop a jump
   if (cat.pos.y <= gh) { cat.pos.y = gh; cat.vy = 0; cat.grounded = true; } else cat.grounded = false;
   if (!wasGrounded && cat.grounded) { cat.landT = 0.16; if (cat.assist) cat.assist = null; cat.landOn = null; }
   if (cat.landT > 0) cat.landT -= dt;
@@ -1726,17 +1752,31 @@ let camYaw = 0;
 const raycaster = new THREE.Raycaster();
 function updateCamera(dt, snap = false) {
   const portrait = window.innerWidth < window.innerHeight;
-  const inside = cat.pos.z < ZF - 0.2;
+  const inside = cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5;
+  const inYard = cat.pos.z >= ZF - 0.2 && Math.abs(cat.pos.x) < YX && cat.pos.z < YF;
   let dist = portrait ? 5.6 : 5.0, height = portrait ? 3.9 : 3.3;
+  if (W.inStruct(cat.pos.x, cat.pos.z)) {
+    dist += 1.2; height += 0.6;
+    if (cat.pos.y > 0.8) {
+      // inside an upper floor: stay under the floor above so the cat stays in view
+      let room = 6; for (let d = 0; d <= dist; d += 0.5) room = Math.min(room, W.headroom(cat.pos.x, cat.pos.z + d, cat.pos.y));
+      if (room < height + 0.4) { height = Math.max(0.9, room - 0.35); dist = Math.max(3.4, dist - 1.4); }
+    }
+  } else if (W.isAway()) { dist += 0.7; height += 0.5; }
   // calm, fixed-angle camera (no spinning), sitting on the door side of Luna
   if (camCtl.id === null && Math.abs(camOrbit) > 0.001 && performance.now() - camOrbitRelease > 1500) camOrbit *= Math.pow(0.25, dt);
   const ox = Math.sin(camOrbit) * dist, oz = Math.cos(camOrbit) * dist;
   let want = new THREE.Vector3(cat.pos.x + ox, cat.pos.y + height, cat.pos.z + oz);
   camOutside = inside && want.z > ZF - 0.3;
   if (inside) want.x = THREE.MathUtils.clamp(want.x, -HX + 0.6, HX - 0.6);
-  else want.z = Math.min(want.z, YF - 0.6);
+  else if (inYard) want.z = Math.min(want.z, YF - 0.6);
   camOutside = camera.position.z > ZF - 0.05;
   if (nap.on) want.lerp(new THREE.Vector3(cat.pos.x, cat.pos.y + 1.6, cat.pos.z + 3.2), 0.45);
+  if (W.inStruct(cat.pos.x, cat.pos.z) && cat.pos.y > 0.8) {
+    // don't let posts or floors of the big cat trees hide the cat: pull the camera in front of them
+    const hy = cat.pos.y + 0.5, f = W.rayFree(cat.pos.x, hy, cat.pos.z, want.x, want.y, want.z);
+    if (f < 1) want.set(cat.pos.x + (want.x - cat.pos.x) * f, hy + (want.y - hy) * f, cat.pos.z + (want.z - cat.pos.z) * f);
+  }
   if (snap) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.002, dt));
   camTarget.set(cat.pos.x, cat.pos.y + 0.5, cat.pos.z - 0.8);
   camera.lookAt(camTarget);
@@ -1991,6 +2031,7 @@ function loop() {
     for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw);
     updateBuddies(dt);
     updateSocial(dt);
+    updateWorld(dt);
   }
   updateDoor(dt);
   updateCamera(dt);
@@ -2038,10 +2079,11 @@ async function boot() {
     await buildToys();
     await buildExtras();
     fillNarrowGaps();
+    await W.build(); W.placeYarns();
     pickMouseTarget(false); mouse.x = mouse.tx; mouse.z = mouse.tz;
     updateCamera(0, true);
     renderGoals(); updateMuteBtn();
-    window.__game = { unstuckCount, separateCats, solidAt, TALK, talkLog, sayAction, THREE, walls, npcs, ANIMALS, loadPlayer, spawnSisters, boopNpc, get activeId() { return activeId; }, ACTIVITIES, startTask, finishTask, updateNpcs, nearestNpc, sim(sec, step = 0.05) { for (let t = 0; t < sec; t += step) { updateNpcs(step); updateExtras(step); } }, npcDo(id, kind) { const n = npcs.find(x => x.id === id); if (!n) return null; const t = ACTIVITIES[kind](n); if (!t) return null; finishTask(n); startTask(n, t); return t.kind; }, napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies, SOCIAL, TAG, FOLLOW, socialState: () => ({ tag: TAG.on, it: TAG.it && (TAG.it === cat ? 'player' : TAG.it.id), tagScore: TAG.score, followLine: FOLLOW.line, followSister: FOLLOW.sister && FOLLOW.sister.id, wheelOpen }), CHAT_WHEEL, sayWheel, startTag, stopTag, startFollowLine, stopFollowLine, followSister, interactWith, headBubbles };
+    window.__game = { W, travelTo, openParents, unstuckCount, separateCats, solidAt, TALK, talkLog, sayAction, THREE, walls, npcs, ANIMALS, loadPlayer, spawnSisters, boopNpc, get activeId() { return activeId; }, ACTIVITIES, startTask, finishTask, updateNpcs, nearestNpc, sim(sec, step = 0.05) { for (let t = 0; t < sec; t += step) { updateNpcs(step); updateExtras(step); } }, npcDo(id, kind) { const n = npcs.find(x => x.id === id); if (!n) return null; const t = ACTIVITIES[kind](n); if (!t) return null; finishTask(n); startTask(n, t); return t.kind; }, napSpots, nearestNapSpot, colliders, cat, treats, cups, mouse, interact, markers, save, GOALS, progress, scene, camera, renderer, doAction, startZoomies, SOCIAL, TAG, FOLLOW, socialState: () => ({ tag: TAG.on, it: TAG.it && (TAG.it === cat ? 'player' : TAG.it.id), tagScore: TAG.score, followLine: FOLLOW.line, followSister: FOLLOW.sister && FOLLOW.sister.id, wheelOpen }), CHAT_WHEEL, sayWheel, startTag, stopTag, startFollowLine, stopFollowLine, followSister, interactWith, headBubbles };
     window.__ready = true;
   } catch (e) {
     console.error(e);
@@ -2353,10 +2395,10 @@ function npcBlocked(n, x, z) {
     if (c.hollow && n.pos.y > 0.3) continue;
     if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
   }
-  if (z > ZF && (x < -YX + 0.4 || x > YX - 0.4 || z > YF - 0.4)) return true;
+  if (W.blockAt(x, z, n.pos.y, r)) return true;
   return false;
 }
-function npcInside(n) { return n.pos.z < ZF + 0.3; }
+function npcInside(n) { return Math.abs(n.pos.x) < HX + 0.3 && n.pos.z > ZB - 0.3 && n.pos.z < ZF + 0.3; }
 function freeFloorPoint(inside = true, tries = 30) {
   const tmp = { pos: new THREE.Vector3() };
   for (let i = 0; i < tries; i++) {
@@ -2379,7 +2421,7 @@ function spotTaken(spot, me) {
 // generic activities: each returns a task or null when it can't happen right now
 const ACTIVITIES = {
   playwith(n) { return maybePlayWith(n); },
-  wander(n) { const p = freeFloorPoint(npcInside(n)); return { kind: 'wander', x: p.x, z: p.z, h: 0, dur: 1.5 + Math.random() * 2.5, pose: Math.random() < 0.4 ? 'sniff' : 'idle' }; },
+  wander(n) { if (W.isAway()) return tagalongTask(n); const p = freeFloorPoint(npcInside(n)); return { kind: 'wander', x: p.x, z: p.z, h: 0, dur: 1.5 + Math.random() * 2.5, pose: Math.random() < 0.4 ? 'sniff' : 'idle' }; },
   nap(n) {
     const w = n.cfg.weights.climb;
     const buddyOk = Math.random() < BUDDY.napBuddyChance;
@@ -2455,6 +2497,7 @@ const ACTIVITIES = {
   meowAt(n) { return { kind: 'meowAt', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.4, pose: 'meow', fx: '💬', say: 'npcMeow' }; },
 };
 function chooseTask(n) {
+  if (W.isAway()) return tagalongTask(n);
   const w = n.cfg.weights;
   const outside = !npcInside(n);
   const entries = [];
@@ -2526,7 +2569,7 @@ function startTask(n, t) {
   // crawl out of the cubby first
   if (n.exitCubby) { npcHop(n, n.exitCubby.x, n.exitCubby.z, 0); n.exitCubby = null; return; }
   // get down first if she is up on something and the new place is elsewhere
-  if (n.pos.y > 0.05 && !t.here) {
+  if (n.pos.y > 0.05 && !t.here && !W.inStruct(n.pos.x, n.pos.z) && W.inHome(n.pos.x, n.pos.z)) {
     const near = t.h > 0 && dist2(n.pos.x, n.pos.z, t.x, t.z) < 1.3;
     if (!near) {
       for (const [dx, dz] of [[0, 0.9], [0.8, 0.5], [-0.8, 0.5], [0.9, 0], [-0.9, 0], [0, -0.9]]) {
@@ -2546,6 +2589,7 @@ function finishTask(n) {
 // generic "personal space" trait: walk away when someone gets too close
 function keepSpace(n, dt) {
   n.awayT = Math.max(0, (n.awayT || 0) - dt);
+  if (W.isAway()) return;
   const ps = n.cfg.traits.personalSpace || 0;
   if (!ps || n.hop || n.awayT > 0 || n.pos.y > 0.05) return;
   if (n.task && (n.task.pose === 'sleep' || n.task.kind === 'away' || n.task.kind === 'boop')) return;
@@ -2573,6 +2617,7 @@ function updateNpc(n, dt) {
   n.mixer.update(dt);
   n.meowT -= dt;
   if (n.social && updateSocialNpc(n, dt)) return;
+  tagalongCheck(n);
   keepSpace(n, dt);
   let speed = 0, anim = 'idle';
   const fast = n.task && n.task.fast;
@@ -2623,6 +2668,7 @@ function updateNpc(n, dt) {
       const ox = n.pos.x, oz = n.pos.z;
       if (!npcBlocked(n, n.pos.x + mx, n.pos.z)) n.pos.x += mx;
       if (!npcBlocked(n, n.pos.x, n.pos.z + mz)) n.pos.z += mz;
+      npcGround(n);
       const moved = Math.hypot(n.pos.x - ox, n.pos.z - oz);
       if (moved < speed * dt * 0.3) {
         n.stuck += dt;
@@ -2655,7 +2701,7 @@ function updateNpc(n, dt) {
   }
   // personality: Luna keeps her distance from her sisters (and grumbles)
   const ps = n.cfg.traits.personalSpace;
-  if (ps > 0 && !n.hop && !socialBusy() && n.phase !== 'go' && !(n.task && n.task.pose === 'sleep')) {
+  if (ps > 0 && !n.hop && !socialBusy() && !W.isAway() && n.phase !== 'go' && !(n.task && n.task.pose === 'sleep')) {
     const others = [cat, ...npcs.filter(o => o !== n)];
     for (const o of others) if (o !== n && dist2(o.pos.x, o.pos.z, n.pos.x, n.pos.z) < ps && Math.abs(o.pos.y - n.pos.y) < 0.4) {
       if (spokeAgo(n.id) >= TALK.cooldown / TALK.npcFactor) npcSay(n, 'npcAvoid');
@@ -2950,10 +2996,10 @@ function buildWheelBubbles() {
   tabs.style.right = ''; tabs.style.left = '50%'; tabs.style.transform = 'translateX(-50%)'; tabs.style.top = 'calc(max(8px, env(safe-area-inset-top)) + 56px)';
 }
 function openWheel() {
-  wheelOpen = true; $('wheel').classList.remove('hidden'); $('chatBtn').classList.add('open');
+  wheelOpen = true; $('minimap').style.visibility = 'hidden'; $('wheel').classList.remove('hidden'); $('chatBtn').classList.add('open');
   buildWheelTabs(); buildWheelBubbles();
 }
-function closeWheel() { wheelOpen = false; $('wheel').classList.add('hidden'); $('chatBtn').classList.remove('open'); }
+function closeWheel() { wheelOpen = false; $('minimap').style.visibility = ''; $('wheel').classList.add('hidden'); $('chatBtn').classList.remove('open'); }
 $('wheel').addEventListener('pointerdown', e => { if (e.target === $('wheel') || e.target === $('wheelBubbles')) closeWheel(); });
 window.addEventListener('resize', () => { if (wheelOpen) buildWheelBubbles(); });
 
@@ -3755,3 +3801,126 @@ function unstuckPlayer() {
   spawnHeart(cat.pos.x, 1.0, cat.pos.z, '✨');
 }
 $('pmUnstuck').onclick = () => { unstuckPlayer(); closePause(); };
+
+
+// ---------------------------------------------------------------------------
+// Open world glue: sisters tag along, coins, yarn hunt, fish pond, obstacle course, map + minimap
+// ---------------------------------------------------------------------------
+scene.add(sun.target);
+function tagalongTask(n) {
+  for (let i = 0; i < 14; i++) {
+    const a = Math.random() * Math.PI * 2, d = 1.4 + Math.random() * 2.2;
+    const x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
+    const y = W.inStruct(x, z) ? W.groundAt(x, z, cat.pos.y + 0.2) : 0;
+    if (Math.abs(y - n.pos.y) > 0.4 && W.inStruct(x, z)) continue;
+    if (!npcBlocked({ pos: new THREE.Vector3(x, n.pos.y, z) }, x, z)) return { kind: 'tagalong', x, z, h: 0, dur: 1.2 + Math.random() * 2.5, pose: Math.random() < 0.35 ? 'sniff' : 'idle', run: dist2(n.pos.x, n.pos.z, x, z) > 5 };
+  }
+  return { kind: 'tagalong', x: n.pos.x, z: n.pos.z, h: 0, dur: 1.5, pose: 'idle', here: true };
+}
+function npcGround(n) {
+  if (n.hop) return;
+  if (W.inStruct(n.pos.x, n.pos.z)) { const g = W.groundAt(n.pos.x, n.pos.z, n.pos.y); n.pos.y += (g - n.pos.y) * (g < n.pos.y - 0.4 ? 0.35 : 1); }
+  else if (!W.inHome(n.pos.x, n.pos.z) && n.pos.y > 0) n.pos.y = groundHeightFor(n, n.pos.x, n.pos.z) > n.pos.y - 0.05 ? n.pos.y : Math.max(0, groundHeightFor(n, n.pos.x, n.pos.z));
+}
+function teleportNear(n) {
+  for (let i = 0; i < 20; i++) {
+    const a = Math.PI + (Math.random() - 0.5) * 2.6, d = 1.5 + Math.random() * 1.2;
+    const x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
+    const y = W.inStruct(x, z) ? W.groundAt(x, z, cat.pos.y + 0.2) : 0;
+    if (Math.abs(y - cat.pos.y) > 0.5) continue;
+    if (npcBlocked({ pos: new THREE.Vector3(x, y, z) }, x, z)) continue;
+    n.pos.set(x, y, z); n.task = null; n.phase = 'think'; n.t = 0.4 + Math.random(); n.hop = null;
+    spawnHeart(x, y + 0.8, z, '✨');
+    return true;
+  }
+  return false;
+}
+function tagalongCheck(n) {
+  if (!n.model || n.hop || n.social || cat.ride) return;
+  const away = W.isAway();
+  if (!away) { if (!W.inHome(n.pos.x, n.pos.z)) teleportNear(n); return; }
+  const d = Math.hypot(n.pos.x - cat.pos.x, n.pos.z - cat.pos.z, (n.pos.y - cat.pos.y) * 2);
+  if (d > 15) { teleportNear(n); return; }
+  if (d > 6.5 && (!n.task || n.task.kind !== 'tagalong' || n.phase !== 'go')) { if (n.task) finishTask(n); startTask(n, tagalongTask(n)); }
+}
+function doWorldThing(o) {
+  if (o.kind === 'slide') { W.startRide(cat, o.slide); sfx.swoosh(); return; }
+  if (o.kind === 'fish') {
+    // bat at a jumping fish (catch and let go: a splash, a coin and a happy fish)
+    cat.yaw = Math.atan2(o.x - cat.pos.x, o.z - cat.pos.z);
+    cat.state = 'pounce'; cat.stateT = 0.45; cat.vy = 2.4; cat.grounded = false; sfx.boing();
+    W.fishAt(o.x, o.z);
+    setTimeout(() => { sfx.splash(); spawnHeart(o.x, 0.9, o.z, '🐟'); spawnHeart(o.x + 0.3, 1.1, o.z, '💦'); worldCoin(1, o.x, 0.4, o.z); addProgress('fish'); }, 450);
+  }
+}
+function worldCoin(n, x, y, z) {
+  save.coins = (save.coins || 0) + n; persist(); sfx.coin();
+  spawnHeart(x, y + 0.6, z, '🪙'); updateWorldHud();
+}
+let yarnFound = 0;
+function updateWorldHud() {
+  $('coinCount').textContent = '🪙 ' + (save.coins || 0);
+  const yc = $('yarnCount'); yc.textContent = '🧶 ' + yarnFound + '/' + W.yarns.length; yc.classList.toggle('hidden', yarnFound === 0);
+}
+const WORLD_HOOKS = {
+  coin(n, k) { worldCoin(n, k.x, k.y || 0.5, k.z); },
+  yarn(y) { yarnFound++; worldCoin(3, y.x, y.y + 0.4, y.z); spawnHeart(y.x, y.y + 1, y.z, '🧶'); addProgress('yarn'); if (yarnFound === W.yarns.length) sfx.fanfare(); },
+  pad(p) { cat.vy = p.vy; cat.grounded = false; cat.airT = 0; cat.crouchT = 0; sfx.boing(); spawnHeart(p.x, 0.6, p.z, '✨'); if (p.to) { cat.assist = { x: p.to.x, z: p.to.z, t: 1.2 }; cat.landOn = p.to.h; } },
+  course(kind, t) {
+    const hud = $('courseHud');
+    if (kind === 'start') { hud.classList.remove('hidden'); showRaceCount('GO!'); setTimeout(() => $('raceCount').classList.add('hidden'), 900); sfx.zoom(); }
+    else if (kind === 'finish') { hud.classList.add('hidden'); showRaceCount('🏆'); setTimeout(() => $('raceCount').classList.add('hidden'), 1600); sfx.fanfare(); worldCoin(5, cat.pos.x, 1, cat.pos.z); addProgress('course'); headBubble(cat, '🏆', Math.round(t) + 's'); }
+    else hud.classList.add('hidden');
+  },
+  areaChanged(a) {
+    renderGoals();
+    save.visited = save.visited || {};
+    if (a !== 'home' && !save.visited[a]) { save.visited[a] = true; persist(); }
+    if (['street', 'park', 'town', 'woods', 'cattown'].includes(a) && !(progress.__seen || (progress.__seen = {}))[a]) { progress.__seen[a] = 1; addProgress('explore'); }
+  },
+  sparkle(x, y, z, e) { spawnHeart(x, y, z, e); },
+};
+let mmT = 0;
+function updateWorld(dt) {
+  W.update(dt, WORLD_HOOKS);
+  sun.position.set(cat.pos.x + 6, 14 + cat.pos.y, cat.pos.z + 8); sun.target.position.set(cat.pos.x, cat.pos.y, cat.pos.z); sun.target.updateMatrixWorld();
+  mmT -= dt;
+  if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs); }
+  if (W.course.on) $('courseTime').textContent = W.course.t.toFixed(1);
+}
+// map screen: a picture map, tap a place to go there
+const MAP_POS = { home: [50, 86], park: [58, 24], pond: [47, 46], course: [65, 50], town: [86, 38], cattown: [19, 30], treehouse: [9, 56], mansion: [29, 58] };
+function buildMap() {
+  const b = $('mapBoard'); b.innerHTML = '<div class="mz woods"></div><div class="mz parkz"></div><div class="mz townz"></div><div class="mz street"></div><div class="mz homez"></div><div class="mz pondz"></div>';
+  const here = W.areaOf(cat.pos.x, cat.pos.z);
+  let best = null, bd = 1e9; for (const p of W.places) { const d = dist2(cat.pos.x, cat.pos.z, p.x, p.z); if (d < bd) { bd = d; best = p; } }
+  for (const p of W.places) {
+    const [l, t] = MAP_POS[p.id];
+    const btn = document.createElement('button'); btn.className = 'mapPin'; btn.style.left = l + '%'; btn.style.top = t + '%';
+    btn.setAttribute('aria-label', p.label); btn.dataset.place = p.id; btn.dataset.narrate = p.label;
+    btn.innerHTML = '<span class="mpIco">' + p.icon + '</span><span class="mpLbl">' + p.label + '</span>' + (best === p ? '<span class="mpHere">🐾</span>' : '');
+    btn.onclick = () => travelTo(p.id);
+    b.appendChild(btn);
+  }
+}
+function openMap() { playing = false; closeWheel(); $('pauseMenu').classList.add('hidden'); buildMap(); $('mapScreen').classList.remove('hidden'); narrate && narrate('Map'); }
+function closeMap(toPause = true) { $('mapScreen').classList.add('hidden'); if (toPause) $('pauseMenu').classList.remove('hidden'); }
+async function travelTo(id) {
+  const p = W.placeById(id); if (!p) return;
+  try { narrate(p.label); } catch (e) {}
+  closeMap(false); $('pauseMenu').classList.add('hidden');
+  const f = $('worldFade'); f.classList.add('on');
+  await new Promise(r => setTimeout(r, 380));
+  stopFollowSister && stopFollowSister(true);
+  await W.travel(id, {
+    loading(on) { if (on) { $('loading').classList.remove('hidden'); setLoadPct(5); startTips(); } else { setLoadPct(100); stopTips(); $('loading').classList.add('hidden'); } },
+    progress(x) { setLoadPct(Math.round(5 + x * 90)); },
+  });
+  moveTarget.on = false; updateCamera(0, true); renderGoals();
+  setTimeout(() => f.classList.remove('on'), 120);
+  if (started && !onBreak) playing = true;
+}
+$('pmMap').onclick = openMap;
+$('mapClose').onclick = () => closeMap(true);
+$('minimap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (started && playing) openMap(); });
+updateWorldHud();

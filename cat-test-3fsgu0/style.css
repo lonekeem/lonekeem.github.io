@@ -280,3 +280,36 @@ h2 { margin: 4px 0 10px; color: #d97706; }
 /* the HUD is its own layer, so lift the whole HUD above the wheel; empty HUD areas still pass taps through */
 #hud { z-index: 8; }
 @media (max-width: 600px) and (min-height: 600px) { #wheelTabs { top: 176px !important; } }
+
+/* ---------- open world ---------- */
+#coinPill { background: #fff8e1ee; border: 3px solid #f2c14e; border-radius: 22px; padding: 4px 10px; font-size: 19px; font-weight: bold; color: #7a5a00; box-shadow: 0 3px 0 #d9a93a; display: flex; gap: 8px; white-space: nowrap; }
+#minimap { position: absolute; left: 10px; top: 64px; width: 84px; height: 84px; border-radius: 50%; box-shadow: 0 3px 8px #0004; z-index: 3; }
+@media (max-width: 600px) and (min-height: 600px) { #minimap { top: 116px; width: 78px; height: 78px; } }
+#courseHud { position: absolute; left: 50%; transform: translateX(-50%); top: 64px; background: #fff8e1ee; border: 3px solid #5aa86b; border-radius: 20px; padding: 3px 14px; font-size: 22px; font-weight: bold; color: #2f6b3a; pointer-events: none !important; z-index: 3; }
+@media (max-width: 600px) and (min-height: 600px) { #courseHud { top: 176px; } }
+#worldFade { position: fixed; inset: 0; background: #1f1a2e; opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 30; }
+#worldFade.on { opacity: 1; }
+#mapScreen { z-index: 13; background: #3a2a4a77; }
+.mapCard { width: min(96vw, 760px); padding: 10px 12px; }
+.mapCard h2 { margin: 2px 0 6px; }
+#mapBoard { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; background: #cfeaa8; border: 4px solid #fff; box-shadow: inset 0 0 0 3px #d9b98a; }
+@media (max-width: 600px) and (min-height: 600px) { #mapBoard { aspect-ratio: 4 / 5; } }
+@media (max-height: 430px) { #mapBoard { aspect-ratio: auto; height: calc(100vh - 120px); } .mapCard h2 { display: none; } }
+.mz { position: absolute; border-radius: 22px; }
+.mz.woods { left: 0; top: 0; width: 38%; height: 72%; background: radial-gradient(circle at 50% 45%, #b9e08a 0 26%, #5f8f4e 27% 100%); }
+.mz.parkz { left: 40%; top: 6%; width: 34%; height: 56%; background: #9fd67a; border: 3px dashed #5f9a4c; }
+.mz.townz { left: 76%; top: 14%; width: 23%; height: 48%; background: #f1e3c6; border: 3px solid #d8c6a4; }
+.mz.street { left: 0; top: 68%; width: 100%; height: 9%; border-radius: 0; background: repeating-linear-gradient(90deg, #7a7c86 0 30px, #f7f1c9 30px 44px, #7a7c86 44px 74px); background-size: 74px 4px; background-repeat: repeat-x; background-position: 0 50%; background-color: #7a7c86; }
+.mz.homez { left: 40%; top: 79%; width: 20%; height: 21%; background: #e8c9a0; border: 3px solid #fff; }
+.mz.pondz { left: 42%; top: 37%; width: 10%; height: 18%; border-radius: 50%; background: #6cc4f0; }
+.mapPin { position: absolute; transform: translate(-50%, -50%); min-width: 64px; height: 64px; padding: 2px 6px; border-radius: 18px; border: 3px solid #fff; background: #fffaf0f2; box-shadow: 0 4px 0 #d9b98a; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: inherit; }
+.mapPin .mpIco { font-size: 28px; line-height: 1; }
+.mapPin .mpLbl { font-size: 11px; font-weight: bold; color: #5a3b1a; white-space: nowrap; }
+.mapPin .mpHere { position: absolute; right: -10px; top: -12px; font-size: 22px; animation: pulse 1.2s infinite; }
+.mapPin:active { transform: translate(-50%, -50%) scale(.92); }
+@media (max-width: 600px) and (min-height: 600px) { .mapPin { min-width: 56px; height: 56px; } .mapPin .mpIco { font-size: 24px; } }
+/* leftovers: wheel tabs go down the left side when the phone is sideways, so the caption stays readable */
+@media (max-height: 430px) { #wheelTabs { flex-direction: column; left: 8px !important; right: auto !important; transform: none !important; top: 60px !important; } }
+/* parents: a little more room under the time-limit buttons */
+#playedInfo { margin-top: 10px !important; display: block; }
+
