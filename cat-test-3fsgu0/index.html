@@ -17,6 +17,12 @@
 <!-- HUD -->
 <div id="hud" class="hidden">
   <div id="topbar">
+    <div id="statusPanel" aria-label="my cat">
+      <div class="spPic"><img id="spImg" alt="" src="assets/pics/luna.webp"><span id="spLvl" class="spLvl">1</span></div>
+      <div class="spBars"><div class="spName" id="spName">Luna</div>
+        <div class="sbar hp"><i id="hpFill"></i><span id="hpTxt">❤️ 100/100</span></div>
+        <div class="sbar en"><i id="enFill"></i><span id="enTxt">⚡ 100/100</span></div></div>
+    </div>
     <div id="stars" aria-label="stars"><span id="starCount">⭐ 0</span></div>
     <div id="coinPill" aria-label="coins"><span id="coinCount">🪙 0</span><span id="yarnCount" class="hidden">🧶 0/8</span></div>
     <div id="goals"></div>
@@ -29,6 +35,8 @@
   </div>
   <div id="caption" class="hidden"></div>
   <canvas id="minimap" width="168" height="168" aria-label="map"></canvas>
+  <div id="sisSwitch" class="hidden"></div>
+  <div id="questPanel" aria-label="quest"><div class="qpHead">📜 Quest <span id="qpNum">1/10</span></div><div class="qpBody"><span id="qpIco">🐟</span><div class="qpBar"><i id="qpFill"></i></div><span id="qpProg">0/5</span></div><div class="qpReward">🎁 🪙 <span id="qpRew">50</span></div></div>
   <div id="courseHud" class="hidden">⏱️ <span id="courseTime">0.0</span></div>
 
   <div id="touchzone"></div>
@@ -43,6 +51,7 @@
   <div id="followHud" class="hidden"><span>🐾</span><span id="followPics"></span></div>
 
   <div id="actions">
+    <button class="act" id="clawBtn" data-act="claw" aria-label="claw"><svg class="icoSvg" viewBox="0 0 64 64" aria-hidden="true"><path d="M16 50C22 36 26 22 24 10" fill="none" stroke="#7a3df0" stroke-width="6" stroke-linecap="round"/><path d="M30 54C36 38 40 24 38 10" fill="none" stroke="#7a3df0" stroke-width="6" stroke-linecap="round"/><path d="M44 52C50 38 53 26 51 14" fill="none" stroke="#7a3df0" stroke-width="6" stroke-linecap="round"/></svg></button>
     <button class="act" id="chatBtn" data-act="chat" aria-label="chat"><svg class="icoSvg" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 10h40a7 7 0 0 1 7 7v22a7 7 0 0 1-7 7H34L22 56V46h-10a7 7 0 0 1-7-7V17a7 7 0 0 1 7-7z" fill="#fff" stroke="#5b3fa6" stroke-width="3"/><text x="32" y="38" font-size="24" text-anchor="middle">😺</text></svg><span class="chatDots"><i></i><i></i><i></i></span></button>
     <button class="act" data-act="meow" aria-label="meow"><svg class="icoSvg" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 14h44a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H30l-12 10v-10h-8a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z" fill="#fff" stroke="#c2185b" stroke-width="3"/><ellipse cx="32" cy="35" rx="7" ry="5.5" fill="#e0357a"/><circle cx="22" cy="26" r="3" fill="#e0357a"/><circle cx="32" cy="23" r="3" fill="#e0357a"/><circle cx="42" cy="26" r="3" fill="#e0357a"/></svg><svg class="fxSvg" viewBox="0 0 32 32" aria-hidden="true"><path d="M20 4v16.5a5 5 0 1 1-3-4.6V9l-8 2v12.5a5 5 0 1 1-3-4.6V7z" fill="#c2185b"/></svg></button>
     <button class="act" data-act="jump" aria-label="jump"><svg class="icoSvg" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3l15 16h-9v13h-12V19h-9z" fill="#ffd23f" stroke="#1d5f8a" stroke-width="2.5" stroke-linejoin="round"/><path d="M14 52c4-9 12-12 20-10 3-6 9-8 14-6l4-4 1 6 5 1-5 3c0 5-3 8-7 9l2 5h-5l-2-4c-6 1-12 0-16-3l-3 5h-5l2-6c-3 0-5-1-5 4z" fill="#1d3f5c"/><path d="M48 36l6-2" stroke="#1d3f5c" stroke-width="3" stroke-linecap="round"/><circle cx="49" cy="38" r="1.3" fill="#fff"/></svg></button>
@@ -52,15 +61,31 @@
 
 <!-- Start screen -->
 <div id="start" class="screen hidden">
-  <div class="card">
-    <h1>🐱 Cat House 🐱</h1>
-    <p class="sub">working title</p>
-    <div id="picker"></div>
-    <div class="row">
-      <button id="btnPlay" class="big play" aria-label="play">▶️</button>
-      <button id="btnStartCloset" class="big" aria-label="customize">🎀</button>
-      <button id="btnCredits" class="big" aria-label="credits">ℹ️</button>
-      <button id="btnPickBack" class="big" aria-label="back">↩️</button>
+  <div class="ps">
+    <div class="psTop">
+      <button id="btnPickBack" class="cozyRound" aria-label="back">↩️</button>
+      <div class="cozyRibbon"><span class="rbYarn">🧶</span><span id="psTitle">Pick Your Cat</span><span class="rbYarn">🐾</span></div>
+      <div class="cozyCoins" aria-label="coins">🪙 <span id="psCoinN">0</span></div>
+    </div>
+    <div class="psSide">
+      <div class="psTabs">
+        <button id="tabPick" class="psTab on" aria-label="pick a cat"><span>🐾</span></button>
+        <button id="tabMe" class="psTab" aria-label="your cat"><span>🐱</span></button>
+      </div>
+      <div id="psPanelPick" class="cozyCard psPanel"><div id="picker"></div></div>
+      <div id="psPanelMe" class="cozyCard psPanel hidden">
+        <div class="psLbl">🏷️</div>
+        <div id="psNameNow" class="psNameNow">Luna</div>
+        <div id="psNames"></div>
+        <div class="psTypeRow"><button id="psType" class="cozyPill small" aria-label="type a name">✏️ <span>ABC</span></button><input id="psNameInput" class="hidden" maxlength="12" autocomplete="off" spellcheck="false" aria-label="cat name"><button id="psTypeOk" class="cozyPill small hidden" aria-label="ok">✅</button></div>
+        <div class="psGender"><button id="gBoy" class="gBtn boy" aria-label="boy"><span>♂</span></button><button id="gGirl" class="gBtn girl" aria-label="girl"><span>♀</span></button></div>
+      </div>
+    </div>
+    <div class="psSpinHint">👆 ↔️</div>
+    <div class="psBottom">
+      <button id="btnStartCloset" class="cozyRound" aria-label="customize">🎀</button>
+      <button id="btnCredits" class="cozyRound" aria-label="credits">ℹ️</button>
+      <button id="btnPlay" class="cozyPlay" aria-label="play"><span class="cpIco">▶</span><span class="cpLbl">Play</span></button>
     </div>
   </div>
 </div>
@@ -133,10 +158,20 @@
 </div>
 
 <div id="loading" class="hidden">
-  <div class="loadCats"><img src="assets/pics/luna.webp" alt=""><img src="assets/pics/lexie.webp" alt="" class="mid"><img src="assets/pics/lavender.webp" alt=""></div>
-  <div id="loadbar"><div></div><span class="loadPaw">🐾</span></div>
-  <div id="loadPct">0%</div>
-  <div id="tip"><span id="tipIco">🐾</span><span id="tipText"></span></div>
+  <div class="ldBokeh"></div>
+  <div class="tipCard cozyCard">
+    <div class="tipHead"><span>💡</span> Cat Tip</div>
+    <div id="tip"><span id="tipIco">🐾</span><span id="tipText"></span></div>
+    <img id="tipPic" alt="" src="assets/pics/luna.webp">
+  </div>
+  <div class="ldBarWrap"><div id="loadbar"><div></div><span class="loadPaw">🧶</span></div><div id="loadPct">0%</div></div>
+</div>
+
+<!-- Tutorial -->
+<div id="tutorial" class="hidden">
+  <div class="tutCard cozyCard"><div class="tutHead"><span>🐾</span> How to Play</div><div class="tutPic" id="tutPic">🕹️</div><div id="tutText"></div><div class="tutDots" id="tutDots"></div>
+    <div class="tutBtns"><button id="tutSkip" class="cozyPill" aria-label="skip">⏭️ <span>Skip</span></button><button id="tutNext" class="cozyPill go" aria-label="next">▶️ <span>Next</span></button></div></div>
+  <div id="tutArrow">👇</div>
 </div>
 
 <!-- Startup splash -->
@@ -161,6 +196,14 @@
   </div>
 </div>
 <div id="worldFade"></div>
+<!-- Pick a start house (every animal except the sisters) -->
+<div id="housePick" class="screen hidden">
+  <div class="card cozyCard hpBox">
+    <h2>🏡 Pick Your House</h2>
+    <div id="hpList"></div>
+    <div class="row"><button id="hpBack" class="picBtn small" aria-label="back"><span class="pbIco">↩️</span><span class="pbLbl">Back</span></button></div>
+  </div>
+</div>
 
 <!-- Pause menu -->
 <div id="pauseMenu" class="screen hidden">
