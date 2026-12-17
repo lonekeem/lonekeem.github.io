@@ -507,3 +507,146 @@ h2 { margin: 4px 0 10px; color: #d97706; }
 #mapScreen .mapCard { position: relative; }
 #mapScreen .mapCard > .row { position: absolute; left: 18px; bottom: 18px; z-index: 6; margin: 0; }
 #mapScreen .mapCard > .row .picBtn { box-shadow: 0 4px 12px #0005; }
+
+/* ===================== polish pass (Dec 17) ===================== */
+/* status bars: readable numbers that never get cut off */
+.sbar { height: 18px !important; min-width: 120px; }
+.sbar span { position: absolute !important; inset: 0; display: flex !important; align-items: center; justify-content: center; padding: 0 !important; font-size: 11px !important; line-height: 1 !important; white-space: nowrap; letter-spacing: .2px; }
+.spBars { min-width: 124px !important; }
+/* sky chip (time of day + weather) */
+#skyChip { pointer-events: auto; background: #fff8f0ee; border: 3px solid #fff; border-radius: 18px; padding: 3px 8px; font-size: 20px; line-height: 1.2; box-shadow: 0 0 0 3px #bcd8ff, 0 3px 0 3px #6f9ad955; align-self: flex-start; margin-top: 4px; }
+/* Pick Your Cat: one clean card with the three sisters side by side */
+#picker .groupCard { padding: 10px 10px 12px; gap: 8px; background: linear-gradient(#fff, #fff6fb); border: 4px solid #ffd1e6; box-shadow: 0 5px 0 #f3b6d0; }
+.gcHead { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
+.gcHeart { font-size: 20px; }
+.gcTitle { font-weight: 900; font-size: 20px; color: var(--ink); }
+.gcSub { font-size: 13px; font-weight: 800; color: #b06a92; }
+.gcWho { display: flex !important; gap: 10px !important; justify-content: center; width: 100%; }
+#picker .groupCard .pick.sis { position: relative; flex: 1 1 0; max-width: 118px; width: auto !important; height: auto !important; padding: 6px 4px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; border-radius: 20px; background: #fff; border: 3px solid #f2e4ff; box-shadow: 0 4px 0 #e2d2f5; overflow: visible; }
+#picker .groupCard .pick.sis.sel { border-color: var(--pink); box-shadow: 0 4px 0 var(--pinkD); background: #fff2f8; }
+.sisFrame { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; border: 4px solid #fff; box-shadow: 0 0 0 3px var(--lav); background: #ffe9f3; display: block; }
+.pick.sis.sel .sisFrame { box-shadow: 0 0 0 3px var(--pink); }
+#picker .groupCard .pick.sis .pic { width: 100% !important; height: 100% !important; object-fit: cover; border: 0 !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; position: static !important; }
+#picker .groupCard .pick.sis .pname { position: static !important; font-size: 14px !important; font-weight: 900; color: var(--ink); background: none !important; padding: 0 !important; white-space: nowrap; transform: none !important; }
+#picker .groupCard .pick.sis.sel::after { top: -8px !important; right: -4px !important; }
+@media (max-height: 430px) { .sisFrame { width: 56px; height: 56px; } .gcTitle { font-size: 17px; } #picker .groupCard { padding: 6px 8px 8px; gap: 4px; } }
+/* map labels that would overlap are hidden (icons stay) */
+#mapInner .mapPin.noLbl .mpLbl { display: none; }
+/* hide and seek */
+#hsHud { position: absolute; left: 50%; transform: translateX(-50%); top: calc(max(8px, env(safe-area-inset-top)) + 76px); z-index: 6; display: flex; align-items: center; gap: 8px; background: #fff8f0f2; border: 4px solid #fff; border-radius: 24px; padding: 6px 14px; box-shadow: 0 0 0 3px var(--lav), 0 4px 0 3px #7d62d955; font-weight: 900; color: var(--ink); font-size: 17px; pointer-events: none; white-space: nowrap; }
+#hsHud.warm { box-shadow: 0 0 0 3px #ff9a6b, 0 4px 0 3px #e0683a77; }
+#hsHud.hot { box-shadow: 0 0 0 4px #ff5f7a, 0 4px 0 3px #d0405a77; animation: hsHot .8s infinite; }
+@keyframes hsHot { 50% { box-shadow: 0 0 0 8px #ff5f7a, 0 4px 0 3px #d0405a77; } }
+#hsHud.cold { box-shadow: 0 0 0 3px #7ac8ff, 0 4px 0 3px #3f8fd077; }
+.hsIco { font-size: 24px; }
+.hsPics { display: flex; gap: 2px; }
+.hsPics img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; border: 2px solid #fff; filter: grayscale(1) opacity(.5); }
+.hsPics img.got { filter: none; box-shadow: 0 0 0 2px var(--mint); }
+#hsCover { position: absolute; inset: 0; z-index: 7; background: radial-gradient(circle, #6a4fb0cc, #2a1f55ee); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; pointer-events: none; }
+#hsCover.hidden { display: none; }
+.hcIco { font-size: 90px; }
+.hcNum { font-size: 72px; font-weight: 900; text-shadow: 0 4px 0 #0004; }
+.hcTxt { font-size: 22px; font-weight: 900; }
+/* settings + parents */
+.volBars { display: inline-flex; align-items: flex-end; gap: 4px; height: 30px; }
+.volBars i { width: 9px; border-radius: 3px; background: #d9cdee; display: block; }
+.volBars i.on { background: var(--pinkD); }
+#worldOpts { flex-wrap: wrap; gap: 6px; }
+#worldOpts .big { font-size: 15px; padding: 8px 10px; opacity: .75; }
+#worldOpts .big.on { opacity: 1; box-shadow: 0 0 0 3px var(--mint); }
+/* upright HUD: tidy arc of buttons around the big claw, compact quest card */
+@media (max-width: 600px) and (min-height: 600px) {
+  #actions { display: block !important; width: 222px; height: 216px; right: max(8px, env(safe-area-inset-right)) !important; bottom: max(10px, env(safe-area-inset-bottom)) !important; pointer-events: none; }
+  #actions .act { position: absolute !important; pointer-events: auto; margin: 0 !important; }
+  #actions #clawBtn { right: 0; bottom: 0; width: 96px !important; height: 96px !important; }
+  #actions .act[data-act=jump] { right: 139px; bottom: 11px; width: 74px !important; height: 74px !important; }
+  #actions .act[data-act=meow] { right: 124px; bottom: 87px; width: 62px !important; height: 62px !important; }
+  #actions #chatBtn { right: 73px; bottom: 132px; width: 62px !important; height: 62px !important; }
+  #actions #actBtn { right: 6px; bottom: 143px; width: 66px !important; height: 66px !important; }
+  #actions .act .icoSvg { width: 66%; height: 66%; }
+  #actions .act .fxSvg { width: 22px; height: 22px; right: -6px; top: -6px; }
+  #followBtn { right: max(12px, env(safe-area-inset-right)) !important; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 232px) !important; width: 64px !important; height: 64px !important; }
+  #followBtn .fbPic img { width: 46px !important; height: 46px !important; }
+  #followBtn .fbLbl { font-size: 11px !important; }
+  #questPanel { top: 128px !important; width: auto !important; min-width: 0; max-width: 132px; padding: 3px 8px !important; border-width: 3px; }
+  #questPanel .qpHead { font-size: 13px; }
+  #questPanel .qpBody { margin: 2px 0 1px; }
+  #questPanel #qpIco { font-size: 18px; }
+  #questPanel .qpBar { width: 44px; flex: none; }
+  #questPanel .qpReward { display: none; }
+  #skyChip { font-size: 16px; padding: 2px 6px; }
+  #hsHud { top: 200px; font-size: 15px; }
+}
+/* title screen: a little sunny cat neighbourhood behind the title */
+#title { background: linear-gradient(#8fd0ff 0%, #c4e8ff 38%, #fff1d8 62%, #bfe39a 62.2%, #9fd67a 100%) !important; overflow: hidden; }
+#title::before { display: none; }
+.titleScene { position: absolute; inset: 0; pointer-events: none; }
+.tsSun { position: absolute; right: 12%; top: 7%; width: 90px; height: 90px; border-radius: 50%; background: radial-gradient(circle, #fff7b0 0 45%, #ffd84a 46% 60%, #ffd84a00 72%); animation: sunSpin 12s linear infinite; }
+@keyframes sunSpin { 50% { transform: scale(1.08); } }
+.tsCloud { position: absolute; width: 140px; height: 44px; background: #fff; border-radius: 30px; box-shadow: 30px -18px 0 4px #fff, 70px -6px 0 0 #fff; opacity: .95; animation: drift 40s linear infinite; }
+.tsCloud.c1 { top: 10%; left: -10%; } .tsCloud.c2 { top: 22%; left: 40%; transform: scale(.7); animation-duration: 55s; } .tsCloud.c3 { top: 6%; left: 70%; transform: scale(.55); animation-duration: 65s; }
+@keyframes drift { from { margin-left: -20vw; } to { margin-left: 120vw; } }
+.tsHill { position: absolute; border-radius: 50% 50% 0 0; bottom: 0; }
+.tsHill.h1 { left: -10%; width: 70%; height: 46%; background: #b6e08c; }
+.tsHill.h2 { right: -15%; width: 75%; height: 40%; background: #a4d87a; }
+.tsHill.h3 { left: 20%; width: 70%; height: 30%; background: #93cd6a; }
+.tsHouse { position: absolute; left: 6%; bottom: 20%; width: 150px; height: 130px; }
+.thRoof { position: absolute; left: -10px; top: 0; width: 0; height: 0; border-left: 85px solid transparent; border-right: 85px solid transparent; border-bottom: 62px solid #e07a6a; }
+.thBody { position: absolute; left: 8px; top: 60px; width: 134px; height: 70px; background: #ffe7d6; border-radius: 4px; box-shadow: inset 0 -8px 0 #f2cdb4; }
+.thBody i { position: absolute; display: block; background: #bfe6ff; border: 4px solid #fff; border-radius: 4px; }
+.thBody .w1 { left: 12px; top: 14px; width: 26px; height: 22px; } .thBody .w2 { right: 12px; top: 14px; width: 26px; height: 22px; }
+.thBody .dr { left: 54px; top: 22px; width: 24px; height: 44px; background: #a86a3a; border: 0; border-radius: 12px 12px 0 0; }
+.tsTree { position: absolute; bottom: 18%; width: 70px; height: 110px; }
+.tsTree::before { content: ""; position: absolute; left: 30px; bottom: 0; width: 12px; height: 40px; background: #9a6b44; border-radius: 4px; }
+.tsTree::after { content: ""; position: absolute; left: 0; bottom: 30px; width: 72px; height: 76px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #8fd66a, #4f9a3c); }
+.tsTree.t1 { left: 30%; } .tsTree.t2 { right: 6%; bottom: 22%; transform: scale(1.2); } .tsTree.t3 { right: 24%; bottom: 10%; transform: scale(.8); } .tsTree.t4 { left: -2%; bottom: 8%; transform: scale(.9); }
+.tsFence { position: absolute; left: 0; right: 0; bottom: 12%; height: 34px; background: repeating-linear-gradient(90deg, #fffaf2 0 10px, transparent 10px 26px); opacity: .9; }
+.tsFence::after { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 6px; background: #fffaf2; }
+.tsFlowers { position: absolute; left: 0; right: 0; bottom: 3%; height: 40px; background-image: radial-gradient(circle, #ff8ab8 5px, transparent 6px), radial-gradient(circle, #ffd84a 5px, transparent 6px), radial-gradient(circle, #fff 4px, transparent 5px); background-size: 60px 40px, 80px 34px, 50px 30px; background-position: 0 0, 20px 10px, 35px 4px; }
+.tsPaw { position: absolute; font-size: 26px; opacity: .55; animation: pawHop 3s ease-in-out infinite; }
+.tsPaw.p1 { left: 44%; bottom: 6%; } .tsPaw.p2 { left: 52%; bottom: 10%; animation-delay: .5s; } .tsPaw.p3 { left: 60%; bottom: 6%; animation-delay: 1s; }
+@keyframes pawHop { 50% { transform: translateY(-6px); opacity: .9; } }
+.tsYarn { position: absolute; right: 30%; bottom: 7%; font-size: 40px; animation: roll 6s ease-in-out infinite; }
+@keyframes roll { 50% { transform: translateX(-40px) rotate(-200deg); } }
+.tsBfly { position: absolute; left: 22%; top: 34%; font-size: 30px; animation: flutter 7s ease-in-out infinite; }
+@keyframes flutter { 25% { transform: translate(40px, -20px); } 50% { transform: translate(90px, 10px) scaleX(-1); } 75% { transform: translate(30px, 20px); } }
+#title .titleWrap { z-index: 1; background: #ffffffb8; border: 4px solid #fff; border-radius: 34px; padding: 14px 26px 18px; box-shadow: 0 6px 0 #ffd1e6, 0 12px 30px #0002; backdrop-filter: blur(3px); }
+@media (max-height: 430px) { .tsHouse { transform: scale(.7); transform-origin: bottom left; } .tsSun { width: 64px; height: 64px; } #title .titleWrap { padding: 8px 20px 12px; } }
+@media (max-width: 600px) and (min-height: 600px) { .tsHouse { transform: scale(.8); transform-origin: bottom left; bottom: 22%; } }
+
+#title .titleWrap { background: none !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; }
+@media (max-width: 600px) and (min-height: 600px) { #caption { top: calc(max(8px, env(safe-area-inset-top)) + 232px) !important; } }
+@media (max-width: 600px) and (min-height: 600px) { #hsHud { top: 296px !important; } }
+#tagDone { right: calc(max(8px, env(safe-area-inset-right)) + 152px) !important; top: 70px !important; }
+@media (max-width: 600px) and (min-height: 600px) { #tagDone { right: max(12px, env(safe-area-inset-right)) !important; top: 196px !important; width: 64px !important; height: 64px !important; } #hsHud { top: 316px !important; } }
+.gcTitle { white-space: nowrap; }
+@media (max-height: 430px) { .gcSub { display: none; } .gcHead { justify-content: center; } }
+/* map: a label can sit above its icon when the space below is taken */
+#mapInner .mapPin .mpLbl { position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); }
+#mapInner .mapPin.lblUp .mpLbl { top: auto; bottom: calc(100% + 1px); }
+
+/* ===== Pick Your Cat on portrait phones (Keem's screenshot fixes) ===== */
+/* sisters: one clean row, one label, the whole card shows the selection (no ring on one sister, no paw badge) */
+#picker .groupCard .pick.sis::after { display: none !important; }
+#picker .groupCard.sel { border-color: #5fc9a8; box-shadow: 0 0 0 4px #8fe0c9aa, 0 5px 0 #3fae8e88; }
+#picker .groupCard .pick.sis { border-color: #e6dcf7 !important; background: #fff !important; box-shadow: 0 3px 0 #d9cff0 !important; }
+#picker .groupCard .pick.sis .sisFrame { box-shadow: 0 0 0 3px var(--lav) !important; }
+@media (max-width: 600px) and (min-height: 600px) {
+  .psSide { flex-direction: column; gap: 8px; left: 8px; right: 8px; }
+  .psTabs { flex-direction: row; justify-content: center; gap: 14px; padding-top: 0; order: 0; }
+  .psTab { width: 56px; height: 50px; font-size: 26px; border-radius: 18px; }
+  .psPanel { width: 100%; box-sizing: border-box; padding: 10px 10px; }
+  .gcTitle { font-size: 18px; white-space: nowrap; }
+  .sisFrame { width: 68px; height: 68px; }
+  .gcWho { gap: 8px !important; }
+}
+/* game controls (joystick, buttons) never show over menu screens */
+body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has(#splash:not(.hidden)) #hud, body:has(#title:not(.hidden)) #joy, body:has(#start:not(.hidden)) #joy { visibility: hidden !important; }
+@media (max-width: 600px) and (min-height: 600px) { .psSpinHint { display: none; } }
+/* obstacle course Help button (appears after 3 falls) */
+#courseHelp { position: absolute; left: 50%; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 118px); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 8px 18px; border-radius: 26px; border: 4px solid #fff; background: linear-gradient(#ffe98a, #ffc93c); color: #6a4a00; font: 900 20px system-ui, sans-serif; box-shadow: 0 4px 0 #d99a12; pointer-events: auto; z-index: 6; animation: hsHot 1s ease-in-out infinite; }
+#courseHelp.hidden { display: none; }
+#courseHelp .chIco { font-size: 24px; }
+
+/* landscape picker: keep the sisters title fully visible */
+@media (max-height: 430px) { .gcTitle { font-size: 13px !important; letter-spacing: -0.2px; } }
