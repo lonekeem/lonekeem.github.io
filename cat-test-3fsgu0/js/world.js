@@ -1100,7 +1100,7 @@ export function createWorld(ctx) {
   W.mapAspect = (BOUNDS.x1 - BOUNDS.x0) / (BOUNDS.z1 - BOUNDS.z0);
 
   // ------------------------------------------------------------------ minimap: a round window on the same picture
-  W.drawMinimap = function (cv, npcs) {
+  W.drawMinimap = function (cv, npcs, mpDots) {
     const g = cv.getContext('2d'), w = cv.width, h = cv.height, c = ctx.getCat();
     const R = 30, s = w / (R * 2), mp = W._map;
     g.clearRect(0, 0, w, h);
@@ -1112,6 +1112,28 @@ export function createWorld(ctx) {
     for (const p of W.places) if (p.id !== 'course' && Math.abs(p.x - c.pos.x) < R && Math.abs(p.z - c.pos.z) < R) g.fillText(p.icon, X(p.x), Z(p.z));
     g.fillStyle = '#ffffff'; g.strokeStyle = '#ff7aa8'; g.lineWidth = 1.5;
     for (const n of npcs) if (n.model) { g.beginPath(); g.arc(X(n.pos.x), Z(n.pos.z), 4, 0, Math.PI * 2); g.fill(); g.stroke(); }
+    if (mpDots && mpDots.length) {
+      const maxR = w / 2 - 9;
+      for (const d of mpDots) {
+        let px = X(d.x), pz = Z(d.z);
+        const dx = px - w / 2, dz = pz - h / 2, dist = Math.hypot(dx, dz);
+        if (dist > maxR) {
+          if (!d.clan && !d.caged) continue;
+          px = w / 2 + dx / dist * maxR; pz = h / 2 + dz / dist * maxR;
+        }
+        if (d.caged) {
+          const pulse = 6 + Math.sin(performance.now() / 180) * 2.5;
+          g.strokeStyle = '#ff3b5c'; g.lineWidth = 2.5; g.beginPath(); g.arc(px, pz, pulse, 0, Math.PI * 2); g.stroke();
+          g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(px, pz, 4.5, 0, Math.PI * 2); g.fill();
+        } else if (d.clan) {
+          g.fillStyle = d.color || '#ffb800'; g.strokeStyle = '#ffffff'; g.lineWidth = 2;
+          g.beginPath(); g.moveTo(px, pz - 6.5); g.lineTo(px + 6.5, pz); g.lineTo(px, pz + 6.5); g.lineTo(px - 6.5, pz); g.closePath(); g.fill(); g.stroke();
+        } else {
+          g.fillStyle = '#5fc4ff'; g.strokeStyle = '#ffffff'; g.lineWidth = 1.8;
+          g.beginPath(); g.arc(px, pz, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+        }
+      }
+    }
     g.restore();
     g.save(); g.translate(w / 2, h / 2); g.rotate(-c.yaw + Math.PI);
     g.fillStyle = '#ff4fa3'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(0, 3); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();

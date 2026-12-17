@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261217c';
+import { createWorld } from './world.js?v=20261217d';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217d';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -856,7 +857,7 @@ function playAnimOn(a, name, fade = 0.18) {
   next.reset().play();
   if (a.current && fade > 0) next.crossFadeFrom(a.current, fade, false);
   else if (a.current) a.current.stop();
-  a.current = next;
+  a.current = next; a._animName = name;
 }
 function playAnim(name, fade = 0.18) { playAnimOn(cat, name, fade); }
 
@@ -2037,7 +2038,7 @@ function knockCup(c) {
   c.vx = dx / l * 1.3; c.vz = dz / l * 1.3; c.vy = 1.2; c.rv = 6;
   sfx.pop(); spawnHeart(c.x, c.y + 0.4, c.z, '✨');
   sayAction('cup');
-  addProgress('cups');
+  addProgress('cups'); if (typeof MP !== 'undefined' && MP && MP.enabled) MP.addClanQuestProgress('cups', 1);
 }
 function blockedForMouse(x, z) {
   if (x < -HX + 0.4 || x > HX - 0.4 || z < ZB + 0.4 || z > ZF - 0.4) return true;
@@ -2215,6 +2216,7 @@ function loop() {
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
   safe('acc', () => updateAccessories());
+  safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
   if (blades) bladeUni.value += dt;
@@ -3206,6 +3208,7 @@ function sayWheel(id) {
   if (type === 'tag' && TAG.on) { stopTag(true); return 'tag-stop'; }
   if (type === 'hide' && HS.on) { stopHS(); return 'hide-stop'; }
   if (type === 'followsis' && FOLLOW.sister) { stopFollowSister(); return 'followsis-stop'; }
+  if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendChat(id);
   const line = wheelLine(it);
   if (!canTalk(activeId)) { say('', activeId); headBubble(cat, it.icon, ''); }
   else if (line) catSay(cat, line, it.icon, it.label); else headBubble(cat, it.icon, it.label);
@@ -4117,7 +4120,7 @@ function updateWorld(dt) {
   if (skyDome) skyDome.position.copy(camera.position);
   sun.position.set(cat.pos.x + 6, 14 + cat.pos.y, cat.pos.z + 8); sun.target.position.set(cat.pos.x, cat.pos.y, cat.pos.z); sun.target.updateMatrixWorld();
   mmT -= dt;
-  if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs); }
+  if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs, typeof MP !== 'undefined' && MP && MP.enabled ? MP.minimapDots() : null); }
   if (W.course.on) $('courseTime').textContent = W.course.t.toFixed(1);
 }
 // map screen: a big illustrated map of the whole world; tap a place to go there (scrolls when it's bigger than the screen)
@@ -4302,11 +4305,12 @@ function buildMePanel() {
     box.appendChild(b);
   }
   // typing your own name is for single player only (multiplayer will use the picture names)
-  $('psType').classList.toggle('hidden', !!save.multiplayer || !$('psNameInput').classList.contains('hidden'));
+  $('psType').classList.add('hidden'); $('psNameInput').classList.add('hidden'); $('psTypeOk').classList.add('hidden');   // no free typing anywhere (preset names only)
   $('gBoy').classList.toggle('sel', catGender() === 'boy'); $('gGirl').classList.toggle('sel', catGender() === 'girl');
 }
-$('psType').onclick = () => { $('psType').classList.add('hidden'); $('psNameInput').classList.remove('hidden'); $('psTypeOk').classList.remove('hidden'); $('psNameInput').value = catName(); $('psNameInput').focus(); };
+$('psType').onclick = () => { return; $('psType').classList.add('hidden'); $('psNameInput').classList.remove('hidden'); $('psTypeOk').classList.remove('hidden'); $('psNameInput').value = catName(); $('psNameInput').focus(); };
 function acceptTyped() {
+  return;   // free typing removed for kid safety
   const v = ($('psNameInput').value || '').replace(/[^A-Za-z ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
   if (v) { save.catNames[activeId] = v.charAt(0).toUpperCase() + v.slice(1); persist(); }
   $('psNameInput').classList.add('hidden'); $('psTypeOk').classList.add('hidden'); $('psNameInput').blur();
@@ -5372,6 +5376,7 @@ function dqEnsure() {
   save.daily = { day: todayKey(), list, bonus: false }; persist(); return save.daily;
 }
 function dq(id, n = 1) {
+  if (typeof MP !== 'undefined' && MP && MP.enabled && ['fish', 'treasure', 'rescue'].includes(id)) MP.addClanQuestProgress(id, n);
   const D = dqEnsure(); const q = D.list.find(x => x.id === id && !x.done); if (!q) return;
   q.n = Math.min(q.goal, q.n + n);
   if (q.n >= q.goal) { q.done = true; save.coins = (save.coins || 0) + 20; save.actXp = (save.actXp || 0) + 1; try { sfx.fanfare(); } catch (e) {} spawnHeart(cat.pos.x, cat.pos.y + 1.1, cat.pos.z, '📅'); actNarr('Done'); }
@@ -5916,6 +5921,7 @@ function finishInCage(c, cage) {
   cage.door.rotation.y = 0; cage.open = 0; cage.opening = false; CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0;
   cat.pos.set(cage.x, 0.06, cage.z); cat.yaw = 0; try { updateCamera(0, true); } catch (e) {}
   actNarr('Catcher Hideout');
+  if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendCaged(cage.i);
   if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
   else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
 }
@@ -5931,6 +5937,16 @@ function openCage(cage, self) {
   if (CATCH.inCage === cage) {
     CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
     setTimeout(() => { cat.pos.set(cage.x, 0, cage.z + 1.2); cat.yaw = 0; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
+    return;
+  }
+  const mpRem = typeof MP !== 'undefined' && MP && MP.enabled ? MP.remoteInCage(cage.i) : null;
+  if (mpRem) {
+    MP.sendRescue(mpRem.pid, cage.i);
+    save.actXp = (save.actXp || 0) + 2; persist(); dq('rescue');
+    setTimeout(() => {
+      cage.opening = false; cage.open = 0;
+      spawnHeart(cage.x, 1.2, cage.z + 1, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
+    }, 500);
     return;
   }
   if (cage.captive) {
@@ -6083,7 +6099,7 @@ W.context = function (a) {
     const fd = Math.hypot(cat.pos.x - FISHSPOT.x, cat.pos.z - FISHSPOT.z);
     if (fd < 1.8 && !FISH.on) return { kind: 'act', ico: '🎣', fx: '🐟', x: FISHSPOT.x, z: FISHSPOT.z - 1.5, y: 0, fn: fishStart };
     const sh = shopSpot(); if (sh && Math.hypot(cat.pos.x - sh.x, cat.pos.z - sh.z) < 1.8) return { kind: 'act', ico: '🛍️', fx: '🧸', x: sh.x, z: sh.z, fn: () => { actNarr('Shop'); openShop(); } };
-    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.3) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
+    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive || (typeof MP !== 'undefined' && MP && MP.enabled && MP.remoteInCage(k.i))) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.3) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
     for (const c of CRIT) if (c.away <= 0 && c.obj.visible && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.3) return { kind: 'act', ico: c.kind === 'butterfly' ? '🦋' : '🐭', fx: '🐾', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); cat.state = 'pounce'; cat.stateT = 0.35; catchCritter(c); } };
     for (const c of CATCH.list) if ((c.state === 'sneak' || c.state === 'grab') && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.8) return { kind: 'act', ico: '🐾', fx: '💫', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); try { clawSwipe(); } catch (e) { swatCatcher(c); } } };
   }
@@ -6221,3 +6237,217 @@ function updatePatrolVan(dt) {
   }
 }
 window.__acts.VAN_PATROL = VAN_PATROL;
+
+// ===================== MULTIPLAYER + CLANS + CO-OP CAGE RESCUE (GFA-3) =====================
+const MP_PRESET_NAMES = new Set([
+  ...Object.values(ANIMALS).map(a => a.name),
+  ...NAME_PICKS.map(p => p[1]),
+]);
+function mpSanitizeName(n) {
+  if (typeof n === 'string' && MP_PRESET_NAMES.has(n)) return n;
+  return (ANIMALS[activeId] && ANIMALS[activeId].name) || 'Sunny';
+}
+
+let mpPendingRoom = 'pub-1', mpPendingCode = null;
+const mpCodeDraft = [];
+let clanPickBadge = CLAN_BADGES[0].id, clanPickNameIdx = 0;
+
+const MP = createMultiplayer({
+  scene,
+  camera,
+  getCat: () => cat,
+  getActiveId: () => activeId,
+  getSafeName: () => mpSanitizeName(catName()),
+  getAnim: () => cat._animName || 'idle',
+  getCageIdx: () => (CATCH.inCage ? CATCH.inCage.i : -1),
+  buildBody,
+  attachBody,
+  playAnimOn,
+  headBubble,
+  canTalk,
+  say,
+  animalSound,
+  spawnHeart,
+  sfx,
+  getHide: () => HIDE,
+  worldCoin,
+  addActXp: n => { save.actXp = (save.actXp || 0) + (n || 1); persist(); updateStatus(); },
+  findWheelItem,
+  wheelLineFor: (it, id) => wheelLine(it, id),
+  chip,
+  unchipIf: needle => { if (actHud.innerHTML.includes(needle)) { unchip(); return true; } return false; },
+  validAnimal: id => !!ANIMALS[id],
+  sanitizeName: mpSanitizeName,
+  onRescuedByFriend: byName => {
+    if (CATCH.inCage) openCage(CATCH.inCage, false);
+    chip('💖 ' + byName + ' 🔓');
+    setTimeout(() => { if (actHud.innerHTML.includes(byName)) unchip(); }, 3500);
+  },
+  onStatus: () => { updateMpHud(); },
+  onClanUi: () => { if (!$('clanModal').classList.contains('hidden')) renderClanModal(); updateMpHud(); },
+});
+window.__mp = MP;
+
+function updateMpHud() {
+  const chipEl = $('mpChip'), clanBtn = $('btnClan');
+  if (!chipEl || !clanBtn) return;
+  const on = !!save.multiplayer;
+  chipEl.classList.toggle('hidden', !on);
+  clanBtn.classList.toggle('hidden', !on);
+  if (!on) return;
+  const code = MP.codeString();
+  if (MP.status === 'connected') {
+    chipEl.classList.remove('warn');
+    chipEl.textContent = (code ? code + ' · ' : '🌍 ') + MP.playerCount();
+  } else if (MP.status === 'connecting') {
+    chipEl.classList.add('warn'); chipEl.textContent = '📡 ...';
+  } else {
+    chipEl.classList.add('warn'); chipEl.textContent = '📡 Offline';
+  }
+  clanBtn.textContent = MP.clan ? MP.clan.ico : '🛡️';
+}
+
+// ---- Title screen: Play Alone vs Play Together ----
+const _titlePlay0 = $('btnTitlePlay').onclick;
+$('btnTitlePlay').onclick = () => {
+  save.multiplayer = false; persist();
+  MP.disconnect();
+  updateMpHud();
+  if (_titlePlay0) _titlePlay0();
+};
+
+function renderCodeSlots() {
+  const slots = $('mpCodeSlots');
+  if (!slots) return;
+  slots.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const sp = document.createElement('span');
+    if (mpCodeDraft[i] != null) { sp.textContent = CODE_ICONS[mpCodeDraft[i]]; sp.className = 'filled'; }
+    else sp.textContent = '❓';
+    slots.appendChild(sp);
+  }
+  const j = $('btnMpJoinCode'); if (j) j.disabled = mpCodeDraft.length !== 4;
+}
+
+function openMpLobby() {
+  ac();
+  $('title').classList.add('hidden');
+  $('mpLobby').classList.remove('hidden');
+  const pad = $('mpCodePad');
+  if (pad && !pad.children.length) {
+    CODE_ICONS.forEach((ico, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = ico; b.setAttribute('aria-label', 'icon ' + (idx + 1));
+      b.onclick = () => {
+        if (mpCodeDraft.length < 4) { mpCodeDraft.push(idx); renderCodeSlots(); try { sfx.pop(); } catch (e) {} }
+      };
+      pad.appendChild(b);
+    });
+  }
+  renderCodeSlots();
+}
+
+function enterMpPicker(roomId, codeArr) {
+  save.multiplayer = true;
+  if (!MP_PRESET_NAMES.has(catName())) { delete save.catNames[activeId]; }
+  persist();
+  mpPendingRoom = roomId; mpPendingCode = codeArr;
+  $('mpLobby').classList.add('hidden');
+  $('start').classList.remove('hidden');
+  $('psCoinN').textContent = save.coins || 0;
+  showPickTab('pick');
+  enterStudio();
+  updateMpHud();
+}
+
+if ($('btnTitleMp')) $('btnTitleMp').onclick = openMpLobby;
+if ($('btnMpBack')) $('btnMpBack').onclick = () => { $('mpLobby').classList.add('hidden'); $('title').classList.remove('hidden'); };
+if ($('btnMpPublic')) $('btnMpPublic').onclick = () => enterMpPicker('pub-1', null);
+if ($('btnMpMakeCode')) $('btnMpMakeCode').onclick = () => {
+  mpCodeDraft.length = 0;
+  for (let i = 0; i < 4; i++) mpCodeDraft.push(Math.floor(Math.random() * CODE_ICONS.length));
+  renderCodeSlots(); try { sfx.pop(); } catch (e) {}
+};
+if ($('btnMpClearCode')) $('btnMpClearCode').onclick = () => { mpCodeDraft.length = 0; renderCodeSlots(); };
+if ($('btnMpJoinCode')) $('btnMpJoinCode').onclick = () => {
+  if (mpCodeDraft.length !== 4) return;
+  const arr = mpCodeDraft.slice(0, 4);
+  enterMpPicker(MP.codeToRoomId(arr), arr);
+};
+
+// Connect to the chosen multiplayer room once the player hits Play (and passes house pick if needed)
+$('btnPlay').addEventListener('click', () => {
+  if (!save.multiplayer) return;
+  if (!groupOf() && !housePicked && $('housePick') && !$('housePick').classList.contains('hidden')) return;
+  if (!MP.enabled || MP.roomId !== mpPendingRoom) MP.connect(mpPendingRoom, mpPendingCode);
+  updateMpHud();
+});
+
+window.__mpAfterHouse = () => {
+  if (save.multiplayer && (!MP.enabled || MP.roomId !== mpPendingRoom)) {
+    MP.connect(mpPendingRoom, mpPendingCode);
+    updateMpHud();
+  }
+};
+$('hpList').addEventListener('click', () => setTimeout(() => window.__mpAfterHouse && window.__mpAfterHouse(), 400));
+
+// ---- Clan Panel (Create / Join / Quests / Preset Clan Chat) ----
+function renderClanModal() {
+  const body = $('clanBody'); if (!body) return;
+  const rc = $('clanRoomCode');
+  if (rc) rc.textContent = MP.codeString() ? '🔑 ' + MP.codeString() : '🌍 ' + MP.roomId;
+  if (MP.clan) {
+    const c = MP.clan;
+    $('clanTitle').textContent = c.ico + ' ' + c.name;
+    const q = CLAN_QUESTS[c.questIdx % CLAN_QUESTS.length];
+    const pct = Math.min(100, Math.round((c.questN || 0) / q.goal * 100));
+    const mates = [mpSanitizeName(catName()) + ' (You)'];
+    for (const r of MP.remotes.values()) if (r.clan && r.clan.id === c.id) mates.push(r.name + (r.cageIdx >= 0 ? ' 🔒' : ''));
+    const chatHtml = MP.clanChat.length
+      ? MP.clanChat.slice(-6).map(m => '<div class="clanChatMsg">' + m.badge + ' <b>' + m.from + ':</b> ' + m.ico + ' ' + m.label + '</div>').join('')
+      : '<div class="clanChatMsg">💬 Use the Chat Wheel to talk with your clan!</div>';
+    body.innerHTML =
+      '<div class="clanSec"><h3>🎯 Clan Quest</h3>' +
+        '<div class="clanRow"><span>' + q.ico + ' ' + q.label + '</span><span class="clanQBar"><i style="width:' + pct + '%"></i></span><span>' + (c.questN || 0) + '/' + q.goal + '</span></div>' +
+      '</div>' +
+      '<div class="clanSec"><h3>🐾 Clanmates (' + mates.length + ')</h3>' +
+        mates.map(m => '<div class="clanRow"><span>' + c.ico + ' ' + m + '</span></div>').join('') +
+      '</div>' +
+      '<div class="clanSec"><h3>💬 Clan Chat (Preset)</h3><div class="clanChatLog">' + chatHtml + '</div>' +
+        '<button id="btnClanChatWheel" class="cozyPill go" style="width:100%">💬 Open Chat Wheel</button>' +
+      '</div>' +
+      '<button id="btnClanLeave" class="cozyPill" style="margin-bottom:8px">🚪 Leave Clan</button>';
+    body.querySelector('#btnClanChatWheel').onclick = () => { closeClanModal(); openWheel(); };
+    body.querySelector('#btnClanLeave').onclick = () => { MP.leaveClan(); renderClanModal(); };
+  } else {
+    $('clanTitle').textContent = '🛡️ Clans';
+    const others = [...MP.knownClans.values()];
+    const joinHtml = others.length
+      ? others.map(cl => '<div class="clanRow"><span>' + cl.ico + ' ' + cl.name + ' (' + Math.max(1, cl.members.size) + ')</span><button class="cozyPill go" data-join="' + cl.id + '">Join</button></div>').join('')
+      : '<div class="clanChatMsg">No clans in this room yet — make one below!</div>';
+    const badgesHtml = CLAN_BADGES.map(b => '<button class="clanBadgeBtn' + (b.id === clanPickBadge ? ' sel' : '') + '" data-b="' + b.id + '" style="background:' + b.color + '33">' + b.ico + '</button>').join('');
+    const namesHtml = CLAN_NAMES.map((nm, i) => '<button class="clanNameBtn' + (i === clanPickNameIdx ? ' sel' : '') + '" data-ni="' + i + '">' + nm + '</button>').join('');
+    body.innerHTML =
+      '<div class="clanSec"><h3>🤝 Join a Clan</h3>' + joinHtml + '</div>' +
+      '<div class="clanSec"><h3>✨ Create a Clan</h3>' +
+        '<div class="clanBadgeGrid">' + badgesHtml + '</div>' +
+        '<div class="clanNameGrid">' + namesHtml + '</div>' +
+        '<button id="btnClanCreate" class="cozyPill go" style="width:100%">🛡️ Create Clan</button>' +
+      '</div>';
+    body.querySelectorAll('[data-join]').forEach(btn => { btn.onclick = () => { MP.joinClan(btn.dataset.join); renderClanModal(); }; });
+    body.querySelectorAll('[data-b]').forEach(btn => { btn.onclick = () => { clanPickBadge = btn.dataset.b; renderClanModal(); }; });
+    body.querySelectorAll('[data-ni]').forEach(btn => { btn.onclick = () => { clanPickNameIdx = +btn.dataset.ni; renderClanModal(); }; });
+    body.querySelector('#btnClanCreate').onclick = () => { MP.createClan(clanPickBadge, clanPickNameIdx); renderClanModal(); };
+  }
+}
+
+function openClanModal() {
+  if (!save.multiplayer) return;
+  closeWheel();
+  renderClanModal();
+  $('clanModal').classList.remove('hidden');
+}
+function closeClanModal() { $('clanModal').classList.add('hidden'); }
+if ($('btnClan')) $('btnClan').onclick = openClanModal;
+if ($('mpChip')) $('mpChip').onclick = openClanModal;
+if ($('btnClanClose')) $('btnClanClose').onclick = closeClanModal;
