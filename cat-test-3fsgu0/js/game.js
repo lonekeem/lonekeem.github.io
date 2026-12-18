@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218l';
-import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218l';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218l';
+import { createWorld } from './world.js?v=20261218m';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218m';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218m';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218m';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1013,6 +1014,7 @@ const GOALS = [
 const progress = {};
 function goalDone(g) { return !!save.goals[g.id]; }
 function addProgress(id, n = 1) {
+  try { rwEvent(id, n); } catch (e) {}
   const g = GOALS.find(x => x.id === id); if (!g || goalDone(g)) return;
   progress[id] = (progress[id] || 0) + n;
   if (progress[id] >= g.need) { save.goals[id] = true; persist(); reward(g); }
@@ -1428,7 +1430,7 @@ function doAction(a) {
   ac();
   if (a === 'meow') {
     cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.4 : 0.6;   // Act Cute while meowing
-    sfx.meow();
+    sfx.meow(); try { rwEvent('meow'); } catch (e) {}
     spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬');
     const nb = nearestNpc(1.1);
     if (nb && !(nearDoor() && interact.door.target === 0)) { boopNpc(nb); return; }
@@ -1483,7 +1485,7 @@ function nearestPlatform() {
   return best;
 }
 function launchJump() {
-  window.__jumps = (window.__jumps || 0) + 1; if (performance.now() - (cat.jumpPressAt || -1e9) > 400) window.__autoJumps = (window.__autoJumps || 0) + 1;
+  window.__jumps = (window.__jumps || 0) + 1; try { if (playing) rwEvent('jumps'); } catch (e) {} if (performance.now() - (cat.jumpPressAt || -1e9) > 400) window.__autoJumps = (window.__autoJumps || 0) + 1;
   const f = nearestPlatform();
   const need = f ? (f.h - cat.pos.y) : 0;
   // smooth arc: enough height to clear the target with a little room
@@ -1512,6 +1514,7 @@ function eatGrass(g) {
   g.eaten++;
   spawnHeart(g.x, 0.6, g.z, '🌿');
   addProgress('grass');
+  try { rwGrassEaten(g); } catch (e) {}
 }
 
 // One action button that changes picture to do the nearby thing.
@@ -2239,6 +2242,7 @@ function buildCloset() {
   for (const [id, ico] of HATS) { const b = document.createElement('button'); b.className = 'opt' + (save.hat === id ? ' sel' : ''); b.textContent = ico; b.onclick = () => { save.hat = id; persist(); applyLook(); buildCloset(); sfx.pop(); }; h.appendChild(b); }
   const f = document.getElementById('optFur'); f.innerHTML = '<span style="font-size:30px">🎨</span>';
   for (const [id, col] of FURS) { const b = document.createElement('button'); b.className = 'opt' + (save.fur === id ? ' sel' : ''); b.innerHTML = '<span class="swatch" style="background:' + col + '"></span>'; b.onclick = () => { save.fur = id; persist(); applyLook(); buildCloset(); sfx.pop(); }; f.appendChild(b); }
+  try { rwExtendCloset(); } catch (e) {}
 }
 function openCloset(from) { closetReturn = from; buildCloset(); document.getElementById('closet').classList.remove('hidden'); if (from === 'game') playing = false; }
 document.getElementById('btnCloset').onclick = () => openCloset('game');
@@ -2324,6 +2328,7 @@ function loop() {
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
   safe('acc', () => updateAccessories());
+  safe('rewards', () => rwTick(dt));
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
@@ -3040,7 +3045,7 @@ function boopNpc(n, fromClaw = false) {
   cat.yaw = Math.atan2(n.pos.x - cat.pos.x, n.pos.z - cat.pos.z);
   if (!fromClaw) sfx.meow(activeId);   // a claw swipe makes only the claw sound
   spawnHeart((n.pos.x + cat.pos.x) / 2, 1.1, (n.pos.z + cat.pos.z) / 2, '💞');
-  addProgress('play');
+  addProgress('play'); try { rwEvent('boop'); } catch (e) {}
   const shy = n.cfg.traits.personalSpace > 0;
   if (n.task && n.task.pose === 'sleep') { spawnHeart(n.pos.x, n.pos.y + 0.8, n.pos.z, '💤'); return; }
   n.task = { kind: 'boop', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.2, pose: shy ? 'idle' : 'cute' };
@@ -5078,7 +5083,7 @@ clawSwipe = function () {
   if (cat.caught || cat.ride || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage))) return;
   if (SWIPE.t > 0.12) return;   // ignore mashing mid-swipe
   wakeUp();
-  SWIPE.dur = 0.42; SWIPE.t = SWIPE.dur; SWIPE.hitDone = false;
+  SWIPE.dur = 0.42; SWIPE.t = SWIPE.dur; SWIPE.hitDone = false; try { rwEvent('claw'); } catch (e) {}
   const atk = cat.actions && cat.actions.attack;
   SWIPE.clip = !!atk;
   if (atk) { try { atk.reset(); atk.setLoop(THREE.LoopOnce); atk.clampWhenFinished = true; atk.play(); if (cat.current && cat.current !== atk) atk.crossFadeFrom(cat.current, 0.08, false); cat.current = atk; SWIPE.dur = Math.min(0.65, Math.max(0.42, atk.getClip().duration)); SWIPE.t = SWIPE.dur; } catch (e) { SWIPE.clip = false; } }
@@ -5533,6 +5538,7 @@ function dqEnsure() {
   save.daily = { day: todayKey(), list, bonus: false }; persist(); return save.daily;
 }
 function dq(id, n = 1) {
+  try { if (id === 'rescue') rwEvent('escape', n); else if (id !== 'fish') rwEvent(id, n); } catch (e) {}
   if (typeof MP !== 'undefined' && MP && MP.enabled && ['fish', 'treasure', 'rescue'].includes(id)) MP.addClanQuestProgress(id, n);
   const D = dqEnsure(); const q = D.list.find(x => x.id === id && !x.done); if (!q) return;
   q.n = Math.min(q.goal, q.n + n);
@@ -6204,7 +6210,7 @@ function wiggleTap() {
   try { tone(540 + CATCH.wig * 360, 0.07, 'triangle', 0.08, 110); } catch (e) {}
   spawnHeart(cat.pos.x, cat.pos.y + 0.7, cat.pos.z, '🐾');
   chip('🐾 <span class="wig"><i style="width:' + Math.round(CATCH.wig * 100) + '%"></i></span>');
-  if (CATCH.wig >= 1) freeCat('wiggle');
+  if (CATCH.wig >= 1) { freeCat('wiggle'); try { rwEvent('escape'); } catch (e) {} }
 }
 
 function hasEscapeKey() { return playerLevel() >= ESCAPE_KEY_LVL; }
@@ -7237,3 +7243,13 @@ function purrvaleWelcome() {
   t.addEventListener('pointerdown', () => { try { ac(); } catch (e) {} purrvaleWelcome(); }, true);
   t.addEventListener('click', () => purrvaleWelcome(), true);
 }
+
+// ---------- Rewards: Meadow Master (eat all grass), Play rewards, 7-day Daily Login ----------
+initRewards({
+  THREE, scene, cat, save, persist, tone, accessories, interact, place, N: n => N(n), W,
+  TH, inTreehouse, inTreehouseKeepOut, inSafeCorner, blocked, groundY,
+  isPlaying: () => started && playing, napOn: () => nap.on,
+  sparkle: (x, y, z, e) => spawnHeart(x, y, z, e),
+  updateCoins: () => { const c = $('coinCount'); if (c) c.textContent = '🪙 ' + (save.coins || 0); const p = $('psCoinN'); if (p) p.textContent = save.coins || 0; },
+  applyLook, buildCloset: () => buildCloset(), sfxPop: () => sfx.pop(),
+}).catch(e => console.warn('[rewards]', e));
