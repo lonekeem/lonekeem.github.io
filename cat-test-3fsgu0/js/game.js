@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261217c';
+import { createWorld } from './world.js?v=20261217e';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217e';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -741,7 +742,7 @@ Object.assign(ANIMALS, {
   kitten: {
     talks: false, name: 'Kitten', kind: 'cat', model: 'models/kitten.glb', pic: 'assets/pics/kitten.webp',
     clips: { idle: 'cat_idle', walk: 'Walking', run: 'Running', jump: 'leopard_jump_loop', sleep: 'cat_shuijiao', cute: 'cat_sajiao' }, attackClip: 'leopard_skill2',
-    yawFix: 0, fitHeight: 0.62, bones: { neck: 'neck1', head: 'head' }, collar: '#7ad3ff', scale: 1, speed: 1.05, jumpReach: 1.3,
+    yawFix: -0.65, fitHeight: 0.62, bones: { neck: 'neck1', head: 'head' }, collar: '#7ad3ff', scale: 1, speed: 1.05, jumpReach: 1.3,
     sounds: ['meow', 'meow', 'purr', 'chirp'],
     voice: { pitch: 1.9, rate: 1.1, meow: { hz: 880, slide: 300, dur: 0.24, vol: 0.12 } },
     weights: { wander: 1.2, nap: 1.0, climb: 1.6, drink: 0.8, scratch: 1.0, door: 0.4, outside: 0.8, window: 1.2, plant: 1.6, zoomies: 2.0, social: 1.0, sniff: 0.8, stretch: 0.4, meowAt: 0.6 },
@@ -750,7 +751,7 @@ Object.assign(ANIMALS, {
   puppy: {
     talks: false, name: 'Puppy', kind: 'dog', model: 'models/puppy.glb', pic: 'assets/pics/puppy.webp',
     clips: { idle: 'dog_idle', walk: 'Walking', run: 'Running', jump: 'wolf_jump_loop', sleep: 'dog_dog_squat', cute: 'dog_yaoweiba' }, attackClip: 'leopard_skill_feipu',
-    yawFix: 0, fitHeight: 0.78, bones: { neck: 'neck2', head: 'head' }, collar: '#ff6b6b', scale: 1, speed: 1.1, jumpReach: 1.1,
+    yawFix: 0.71, fitHeight: 0.78, bones: { neck: 'neck2', head: 'head' }, collar: '#ff6b6b', scale: 1, speed: 1.1, jumpReach: 1.1,
     sounds: ['bark', 'bark', 'pant'],
     voice: { pitch: 0.9, rate: 1.0, meow: { hz: 300, slide: -120, dur: 0.16, vol: 0.12 } },
     weights: { wander: 1.6, nap: 0.8, climb: 0.4, drink: 1.0, scratch: 0.2, door: 0.8, outside: 1.6, window: 0.6, plant: 0.4, zoomies: 2.4, social: 1.6, sniff: 2.0, stretch: 0.6, meowAt: 0.6 },
@@ -856,7 +857,7 @@ function playAnimOn(a, name, fade = 0.18) {
   next.reset().play();
   if (a.current && fade > 0) next.crossFadeFrom(a.current, fade, false);
   else if (a.current) a.current.stop();
-  a.current = next;
+  a.current = next; a._animName = name;
 }
 function playAnim(name, fade = 0.18) { playAnimOn(cat, name, fade); }
 
@@ -1683,7 +1684,23 @@ function separateCats() {
     let wa = aSleep ? 0 : (bSleep ? 1 : 0.5), wb = bSleep ? 0 : (aSleep ? 1 : 0.5);
     if (a === cat) { wa = 0; wb = bSleep ? 0 : 1; } else if (b === cat) { wb = 0; wa = aSleep ? 0 : 1; }   // other cats step aside; the player is never pushed
     const r = 0.24;
-    const tryMove = (o, nx, nz) => { if (!solidAt(nx, nz, o.pos.y, r, o)) { o.pos.x = nx; o.pos.z = nz; return true; } return false; };
+    const tryMove = (o, nx, nz) => {
+      if (!solidAt(nx, nz, o.pos.y, r, o)) {
+        const dxm = nx - o.pos.x, dzm = nz - o.pos.z, md = Math.hypot(dxm, dzm);
+        o.pos.x = nx; o.pos.z = nz;
+        if (o !== cat && md > 0.008) {
+          if (o.phase !== 'go') {
+            let da = Math.atan2(dxm, dzm) - o.yaw;
+            while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+            o.yaw += da * 0.35;
+          }
+          if (o.actions && o.current !== o.actions.walk && o.current !== o.actions.run && o.current !== o.actions.jump) playAnimOn(o, 'walk', 0.15);
+          if (o.root) { o.root.position.copy(o.pos); o.root.rotation.y = o.yaw; }
+        }
+        return true;
+      }
+      return false;
+    };
     if (wa) tryMove(a, a.pos.x - ux * push * wa * 2, a.pos.z - uz * push * wa * 2);
     if (wb) tryMove(b, b.pos.x + ux * push * wb * 2, b.pos.z + uz * push * wb * 2);
   }
@@ -1801,6 +1818,15 @@ function updateCat(dt) {
   // jump assist: glide toward the furniture top while in the air
   cat.assist = null; cat.glide = null;
 
+  if (cat.dodgeCd > 0) cat.dodgeCd = Math.max(0, cat.dodgeCd - dt);
+  if (cat.dodgeT > 0) cat.dodgeT = Math.max(0, cat.dodgeT - dt);
+  if (cat.dodge) {
+    cat.dodge.t -= dt;
+    const dnx = cat.pos.x + cat.dodge.vx * dt, dnz = cat.pos.z + cat.dodge.vz * dt;
+    if (!blocked(dnx, cat.pos.z, cat.pos.y)) cat.pos.x = dnx;
+    if (!blocked(cat.pos.x, dnz, cat.pos.y)) cat.pos.z = dnz;
+    if (cat.dodge.t <= 0) cat.dodge = null;
+  }
   const ox = cat.pos.x, oz = cat.pos.z;
   const nx = cat.pos.x + move.x * speed * dt, nz = cat.pos.z + move.z * speed * dt;
   const bx = blocked(nx, cat.pos.z, cat.pos.y), bz = blocked(cat.pos.x, nz, cat.pos.y);
@@ -2037,7 +2063,7 @@ function knockCup(c) {
   c.vx = dx / l * 1.3; c.vz = dz / l * 1.3; c.vy = 1.2; c.rv = 6;
   sfx.pop(); spawnHeart(c.x, c.y + 0.4, c.z, '✨');
   sayAction('cup');
-  addProgress('cups');
+  addProgress('cups'); if (typeof MP !== 'undefined' && MP && MP.enabled) MP.addClanQuestProgress('cups', 1);
 }
 function blockedForMouse(x, z) {
   if (x < -HX + 0.4 || x > HX - 0.4 || z < ZB + 0.4 || z > ZF - 0.4) return true;
@@ -2204,7 +2230,7 @@ function loop() {
     safe('sep', () => separateCats());
     safe('doorway', () => doorwayClear(dt));
     safe('unstuck', () => { unstuck(cat, dt, cat.radius, true, dtRaw); for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw); });
-    safe('houseClamp', () => houseClamp());
+    safe('houseClamp', () => { houseClamp(); for (const n of npcs) if (n.root && n.pos) n.root.position.copy(n.pos); });
     safe('buddies', () => updateBuddies(dt));
     safe('social', () => updateSocial(dt));
     safe('world', () => updateWorld(dt));
@@ -2215,6 +2241,7 @@ function loop() {
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
   safe('acc', () => updateAccessories());
+  safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
   if (blades) bladeUni.value += dt;
@@ -2857,7 +2884,9 @@ function updateNpc(n, dt) {
       } else n.stuck = Math.max(0, n.stuck - dt);
       n.pathT += dt;
       if (n.stuck > 1.6 || n.pathT > 25) finishTask(n);
-      let dyaw = Math.atan2(dx, dz) - n.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      const stepX = n.pos.x - ox, stepZ = n.pos.z - oz;
+      const faceYaw = Math.hypot(stepX, stepZ) > 0.002 ? Math.atan2(stepX, stepZ) : Math.atan2(dx, dz);
+      let dyaw = faceYaw - n.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
       n.yaw += dyaw * Math.min(1, dt * 10);
       anim = speed > 3.0 ? 'run' : 'walk';
     }
@@ -3206,6 +3235,7 @@ function sayWheel(id) {
   if (type === 'tag' && TAG.on) { stopTag(true); return 'tag-stop'; }
   if (type === 'hide' && HS.on) { stopHS(); return 'hide-stop'; }
   if (type === 'followsis' && FOLLOW.sister) { stopFollowSister(); return 'followsis-stop'; }
+  if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendChat(id);
   const line = wheelLine(it);
   if (!canTalk(activeId)) { say('', activeId); headBubble(cat, it.icon, ''); }
   else if (line) catSay(cat, line, it.icon, it.label); else headBubble(cat, it.icon, it.label);
@@ -3280,7 +3310,9 @@ function socialSteer(n, tx, tz, dt, sp, arrive = 0.25) {
       if (!npcBlocked(n, px, pz)) { n.pos.x = px; n.pos.z = pz; } else n.socSide = -side;
       if (n.socStuck > 3) n.socStuck = 0;
     }
-    let dyaw = Math.atan2(dx, dz) - n.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const stepX = n.pos.x - ox, stepZ = n.pos.z - oz;
+    const faceYaw = Math.hypot(stepX, stepZ) > 0.002 ? Math.atan2(stepX, stepZ) : Math.atan2(dx, dz);
+    let dyaw = faceYaw - n.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     n.yaw += dyaw * Math.min(1, dt * 10);
     anim = sp > 2.6 ? 'run' : 'walk';
   }
@@ -4055,10 +4087,13 @@ function teleportNear(n) {
 function tagalongCheck(n) {
   if (!n.model || n.hop || n.social || cat.ride) return;
   const away = W.isAway();
-  if (!away) { if (!W.inHome(n.pos.x, n.pos.z)) teleportNear(n); return; }
+  if (!away) return;
   const d = Math.hypot(n.pos.x - cat.pos.x, n.pos.z - cat.pos.z, (n.pos.y - cat.pos.y) * 2);
-  if (d > 15) { teleportNear(n); return; }
-  if (d > 6.5 && (!n.task || n.task.kind !== 'tagalong' || n.phase !== 'go')) { if (n.task) finishTask(n); startTask(n, tagalongTask(n)); }
+  // Sisters walk/run naturally along the ground to catch up — never snap/teleport onto the player mid-gameplay
+  if (d > 6.5 && d < 55 && (!n.task || n.task.kind !== 'tagalong' || n.phase !== 'go')) {
+    if (n.task) finishTask(n);
+    startTask(n, tagalongTask(n));
+  }
 }
 function doWorldThing(o) {
   if (o.kind === 'prop') { cat.yaw = Math.atan2(o.x - cat.pos.x, o.z - cat.pos.z); if (o.prop.kind !== 'hide') { cat.state = 'pounce'; cat.stateT = 0.3; } W.propAct(o.prop, cat, PROP_HOOKS); return; }
@@ -4117,7 +4152,7 @@ function updateWorld(dt) {
   if (skyDome) skyDome.position.copy(camera.position);
   sun.position.set(cat.pos.x + 6, 14 + cat.pos.y, cat.pos.z + 8); sun.target.position.set(cat.pos.x, cat.pos.y, cat.pos.z); sun.target.updateMatrixWorld();
   mmT -= dt;
-  if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs); }
+  if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs, typeof MP !== 'undefined' && MP && MP.enabled ? MP.minimapDots() : null); }
   if (W.course.on) $('courseTime').textContent = W.course.t.toFixed(1);
 }
 // map screen: a big illustrated map of the whole world; tap a place to go there (scrolls when it's bigger than the screen)
@@ -4302,11 +4337,12 @@ function buildMePanel() {
     box.appendChild(b);
   }
   // typing your own name is for single player only (multiplayer will use the picture names)
-  $('psType').classList.toggle('hidden', !!save.multiplayer || !$('psNameInput').classList.contains('hidden'));
+  $('psType').classList.add('hidden'); $('psNameInput').classList.add('hidden'); $('psTypeOk').classList.add('hidden');   // no free typing anywhere (preset names only)
   $('gBoy').classList.toggle('sel', catGender() === 'boy'); $('gGirl').classList.toggle('sel', catGender() === 'girl');
 }
-$('psType').onclick = () => { $('psType').classList.add('hidden'); $('psNameInput').classList.remove('hidden'); $('psTypeOk').classList.remove('hidden'); $('psNameInput').value = catName(); $('psNameInput').focus(); };
+$('psType').onclick = () => { return; $('psType').classList.add('hidden'); $('psNameInput').classList.remove('hidden'); $('psTypeOk').classList.remove('hidden'); $('psNameInput').value = catName(); $('psNameInput').focus(); };
 function acceptTyped() {
+  return;   // free typing removed for kid safety
   const v = ($('psNameInput').value || '').replace(/[^A-Za-z ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
   if (v) { save.catNames[activeId] = v.charAt(0).toUpperCase() + v.slice(1); persist(); }
   $('psNameInput').classList.add('hidden'); $('psTypeOk').classList.add('hidden'); $('psNameInput').blur();
@@ -4489,7 +4525,7 @@ async function switchSister(id) {
   scene.remove(n.root); npcs.splice(npcs.indexOf(n), 1);
   await loadPlayer(id);
   cat.pos.copy(np); cat.yaw = nyaw; cat.vy = 0; cat.grounded = true; if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
-  const nn = await spawnNpc(old, op.x, op.z); nn.pos.y = op.y; nn.yaw = oyaw; nn.root.position.copy(nn.pos);
+  const nn = await spawnNpc(old, op.x, op.z); nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; }
   persist(); updateStatus(); sfx.meow(id); spawnHeart(cat.pos.x, 1.1, cat.pos.z, '✨');
 }
 $('statusPanel').addEventListener('pointerdown', e => {
@@ -5048,13 +5084,21 @@ function doorwayClear(dt) {
   if (!W || !W.buildings) return;
   const doors = W.buildings.map(b => b.door); if (interact.door) doors.push({ x: interact.door.x, z: interact.door.z });
   for (const n of npcs) {
-    if (!n.pos || n.hop || (n.task && n.task.pose === 'sleep')) continue;
+    if (!n.pos || n.hop || (n.task && (n.task.pose === 'sleep' || n.task.kind === 'door' || n.task.kind === 'outside'))) continue;
     for (const d of doors) {
       const dz = n.pos.z - d.z, dx = n.pos.x - d.x;
       if (Math.abs(dz) > 1.5 || Math.abs(dx) > 1.75) continue;
       const side = dx >= 0 ? 1 : -1, tx = d.x + side * 2.2;
-      const nx = n.pos.x + Math.sign(tx - n.pos.x) * Math.min(Math.abs(tx - n.pos.x), 1.6 * dt);
-      if (!solidAt(nx, n.pos.z, n.pos.y, 0.24, n)) n.pos.x = nx;
+      const step = Math.sign(tx - n.pos.x) * Math.min(Math.abs(tx - n.pos.x), 1.6 * dt);
+      const nx = n.pos.x + step;
+      if (Math.abs(step) > 0.001 && !solidAt(nx, n.pos.z, n.pos.y, 0.24, n)) {
+        n.pos.x = nx;
+        const targetYaw = Math.atan2(step, 0);
+        let da = targetYaw - n.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+        n.yaw += da * Math.min(1, dt * 10);
+        playAnimOn(n, 'walk', 0.15);
+        if (n.root) { n.root.position.copy(n.pos); n.root.rotation.y = n.yaw; }
+      }
       break;
     }
   }
@@ -5372,6 +5416,7 @@ function dqEnsure() {
   save.daily = { day: todayKey(), list, bonus: false }; persist(); return save.daily;
 }
 function dq(id, n = 1) {
+  if (typeof MP !== 'undefined' && MP && MP.enabled && ['fish', 'treasure', 'rescue'].includes(id)) MP.addClanQuestProgress(id, n);
   const D = dqEnsure(); const q = D.list.find(x => x.id === id && !x.done); if (!q) return;
   q.n = Math.min(q.goal, q.n + n);
   if (q.n >= q.goal) { q.done = true; save.coins = (save.coins || 0) + 20; save.actXp = (save.actXp || 0) + 1; try { sfx.fanfare(); } catch (e) {} spawnHeart(cat.pos.x, cat.pos.y + 1.1, cat.pos.z, '📅'); actNarr('Done'); }
@@ -5732,56 +5777,150 @@ function openShop() {
 }
 function shopSpot() { const b = W.buildings.find(b => /toy/i.test(b.label || '')); if (!b) return null; return { x: (b.x0 + b.x1) / 2, z: b.z0 + 1.4 }; }
 
-// ---------- cat catchers + Catcher Hideout (kid-safe: swats make them stumble; caught cats wiggle out or get rescued) ----------
-const HIDE = { x: 112, z: -94, w: 11, d: 7.5, made: false, cages: [], van: null };
-const CATCH = { list: [], t: 45, held: null, inCage: null, wig: 0, warned: false, rescueT: 0, friend: null, carryT: 0, patrolSeq: 0 };
+// ---------- cat catchers + Enterable Animal Control Center + Road-Following Van + Dodge & Wiggle ----------
+const HIDE = { x: 112, z: -94, w: 14, d: 10, made: false, cages: [], van: null };
+const CATCH = { list: [], t: 12, held: null, inCage: null, wig: 0, warned: false, rescueT: 0, friend: null, carryT: 0, patrolSeq: 0 };
+
+// Explicit Dodge button (💨): appears ONLY when a catcher is actively chasing nearby; zero auto movement
+const dodgeBtn = el('button', 'dodgeBtn', 'hidden', '<span>💨</span><span class="dbLbl">Dodge</span><span class="dbCd hidden"></span>');
+dodgeBtn.setAttribute('aria-label', 'dodge');
+$('hud').appendChild(dodgeBtn);
+
+function doDodge() {
+  if (!started || !playing || cat.caught || CATCH.held || CATCH.inCage || cat.ride) return false;
+  if ((cat.dodgeCd || 0) > 0) return false;
+  const k = keyAxis();
+  const ix = input.x + k.x, iy = input.y + k.y;
+  const mag = Math.hypot(ix, iy);
+  let dx = Math.sin(cat.yaw), dz = Math.cos(cat.yaw);
+  if (mag > 0.1) {
+    const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir); camDir.y = 0; camDir.normalize();
+    const right = new THREE.Vector3(-camDir.z, 0, camDir.x);
+    const mv = new THREE.Vector3().addScaledVector(right, ix).addScaledVector(camDir, -iy);
+    if (mv.lengthSq() > 0.001) { mv.normalize(); dx = mv.x; dz = mv.z; }
+  }
+  cat.yaw = Math.atan2(dx, dz);
+  cat.dodge = { vx: dx * 7.2, vz: dz * 7.2, t: 0.28, dur: 0.28 };
+  cat.dodgeCd = 2.0;
+  cat.dodgeT = 0.45;
+  if (cat.grounded) { cat.vy = 2.8; cat.grounded = false; }
+  try { playAnim('jump'); sfx.swoosh(); } catch (e) {}
+  spawnHeart(cat.pos.x, cat.pos.y + 0.5, cat.pos.z, '💨');
+  // Any catcher mid-grab right next to us whiffs and stumbles briefly!
+  for (const c of CATCH.list) {
+    if (c.state === 'grab' && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 2.4) {
+      c.state = 'stumble'; c.t = 1.6; personAnim(c.P, 'stumble');
+      spawnHeart(c.x, 2.1, c.z, '💫'); mumble(0.06);
+    }
+  }
+  return true;
+}
+dodgeBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); doDodge(); });
+addEventListener('keydown', e => { if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') && !dodgeBtn.classList.contains('hidden')) doDodge(); });
+
+function updateDodgeHud() {
+  const chasing = started && playing && !cat.caught && !CATCH.held && !CATCH.inCage && actTap.classList.contains('hidden') &&
+    CATCH.list.some(c => (c.state === 'sneak' || c.state === 'grab') && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 12);
+  dodgeBtn.classList.toggle('hidden', !chasing);
+  if (!chasing) return;
+  const cd = cat.dodgeCd || 0;
+  dodgeBtn.classList.toggle('cd', cd > 0);
+  const cdEl = dodgeBtn.querySelector('.dbCd');
+  if (cdEl) {
+    cdEl.classList.toggle('hidden', cd <= 0);
+    if (cd > 0) cdEl.textContent = Math.ceil(cd);
+  }
+}
+
+// Asphalt road network: Main Street (z = -13), Animal Control Ave (x = 126), North Road & Drop-Off Bay (z = -84)
+const ROAD_NODES = {
+  mainW: [-22, -13],
+  main1: [18, -13],
+  main2: [58, -13],
+  mainTown: [93, -13],
+  cornerSE: [126, -13],
+  aveMid: [126, -50],
+  cornerNE: [126, -84],
+  dropOff: [112, -84],
+};
+
+function nearestRoadPoint(x, z) {
+  // Segment 1: Main Street z = -13, x in [-22, 126]
+  const s1x = Math.max(-22, Math.min(126, x)), s1z = -13, d1 = Math.hypot(x - s1x, z - s1z);
+  // Segment 2: Animal Control Ave x = 126, z in [-84, -13]
+  const s2x = 126, s2z = Math.max(-84, Math.min(-13, z)), d2 = Math.hypot(x - s2x, z - s2z);
+  // Segment 3: North Road z = -84, x in [106, 126]
+  const s3x = Math.max(106, Math.min(126, x)), s3z = -84, d3 = Math.hypot(x - s3x, z - s3z);
+  if (d1 <= d2 && d1 <= d3) return { x: s1x, z: s1z, seg: 'main' };
+  if (d2 <= d3) return { x: s2x, z: s2z, seg: 'ave' };
+  return { x: s3x, z: s3z, seg: 'north' };
+}
+
+function buildRoadPath(x0, z0, x1, z1) {
+  const a = nearestRoadPoint(x0, z0), b = nearestRoadPoint(x1, z1);
+  const pts = [];
+  const push = (px, pz) => {
+    const last = pts[pts.length - 1];
+    if (!last || Math.hypot(px - last[0], pz - last[1]) > 0.6) pts.push([px, pz]);
+  };
+  // Snap onto current road segment if slightly off
+  if (Math.hypot(x0 - a.x, z0 - a.z) > 0.8) push(a.x, a.z);
+  const order = { main: 0, ave: 1, north: 2 };
+  if (a.seg === b.seg) {
+    push(b.x, b.z);
+  } else if (order[a.seg] < order[b.seg]) {
+    if (a.seg === 'main') push(126, -13);
+    if (a.seg === 'main' || (a.seg === 'ave' && a.z > -50)) {
+      if (b.seg === 'north' || b.z < -50) push(126, -50);
+    }
+    if (b.seg === 'north') push(126, -84);
+    push(b.x, b.z);
+  } else {
+    if (a.seg === 'north') push(126, -84);
+    if (a.seg === 'north' || (a.seg === 'ave' && a.z < -50)) {
+      if (b.seg === 'main' || b.z > -50) push(126, -50);
+    }
+    if (b.seg === 'main') push(126, -13);
+    push(b.x, b.z);
+  }
+  return pts;
+}
+
 function makeHideout() {
   if (HIDE.made) return; HIDE.made = true;
-  // choose a free spot at the edge of town
-  for (const [x, z] of [[112, -94], [118, -90], [100, -94], [122, -76]]) { let ok = true; for (let i = -6; i <= 6 && ok; i += 2) for (let k = -5; k <= 5 && ok; k += 2) if (W.blockAt(x + i, z + k, 0, 0.3)) ok = false; if (ok) { HIDE.x = x; HIDE.z = z; break; } }
-  const g = new THREE.Group(), { x, z, w, d } = HIDE, T = 0.25, H = 2.9, trim = primMat('#5b7da8');
-  const add = (bx, by, bz, sx, sy, sz, m, solid = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(bx, by + sy / 2, bz); b.castShadow = b.receiveShadow = true; g.add(b); if (solid && W.addSolid) W.addSolid(bx - sx / 2, bx + sx / 2, bz - sz / 2, bz + sz / 2, by + sy); return b; };
-  // concrete kennel courtyard in front of the realistic Animal Control building (open front so pets can sneak right up to the cages)
-  add(x, 0, z, w + 2.4, 0.04, d + 1.5, primMat('#d8d2c8'), false);
-  const bph = new THREE.Group();
-  const phBody = new THREE.Mesh(new THREE.BoxGeometry(14, 4.6, 7.5), primMat('#c9d3dc')); phBody.position.set(x, 2.3, z - d / 2 - 4.1); bph.add(phBody);
-  const phStripe = new THREE.Mesh(new THREE.BoxGeometry(14.05, 0.35, 0.1), trim); phStripe.position.set(x, 3.2, z - d / 2 - 0.3); bph.add(phStripe);
-  g.add(bph);
-  if (W.addSolid) W.addSolid(x - 7.1, x + 7.1, z - d / 2 - 8.0, z - d / 2 - 0.2, 5.5);
-  if (ACT_MODELS.hideout && ACT_MODELS.hideout.glb) actGlb(ACT_MODELS.hideout.glb).then(gl => {
-    const bm = gl.scene.clone(true);
-    const bb = new THREE.Box3().setFromObject(bm), sz = bb.getSize(new THREE.Vector3()), sc = 15.0 / Math.max(0.01, sz.x, sz.z);
-    if (sz.z > sz.x) bm.rotation.y = Math.PI / 2;   // wide facade faces +z toward the kennel courtyard
-    bm.scale.setScalar(sc); bm.updateMatrixWorld(true);
-    const b2 = new THREE.Box3().setFromObject(bm);
-    bm.position.set(x - (b2.min.x + b2.max.x) * 0.5, -b2.min.y, (z - d / 2 - 4.1) - (b2.min.z + b2.max.z) * 0.5);
-    bm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
-    g.remove(bph); g.add(bm); HIDE.bldgLoaded = true;
-  }).catch(() => {});
-  // realistic white animal control van parked beside the hideout (swaps placeholder for Meshy GLB)
-  const vx = x - w / 2 - 2.6, vz = z + 0.6;
+  const ac = W.animalControl;
+  if (ac) { HIDE.x = ac.x; HIDE.z = ac.z; HIDE.w = ac.w; HIDE.d = ac.d; HIDE.bldg = ac.b; }
+  const g = new THREE.Group(), { x, z, w, d } = HIDE, trim = primMat('#5b7da8');
+
+  // Static backup Animal Control van parked neatly in the marked asphalt parking spot at (101.5, -84)
+  const vx = ac ? ac.vanPark.x : 101.5, vz = ac ? ac.vanPark.z : -84;
   const v = new THREE.Group(), vph = new THREE.Group();
   const vb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 4.2), primMat('#f4f6f8')); vb.position.y = 1.15; vph.add(vb);
   const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); vph.add(cab);
   const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; vph.add(vs);
   for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 16), primMat('#333')); wh.rotation.z = Math.PI / 2; wh.position.set(sx * 0.95, 0.38, sz); vph.add(wh); }
-  v.add(vph); v.position.set(vx, 0, vz); g.add(v);
+  v.add(vph); v.position.set(vx, 0, vz); v.rotation.y = Math.PI / 2; g.add(v);
   if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
     const vm = gl.scene.clone(true);
     const bb = new THREE.Box3().setFromObject(vm), sz = bb.getSize(new THREE.Vector3()), sc = 4.6 / Math.max(0.01, sz.x, sz.z);
-    if (sz.x > sz.z) vm.rotation.y = Math.PI / 2;   // orient long axis along +z
+    if (sz.x > sz.z) vm.rotation.y = Math.PI / 2;
     vm.scale.setScalar(sc); vm.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(vm);
     vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
     vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
     v.remove(vph); v.add(vm); v.userData.loaded = true;
   }).catch(() => {});
-  if (W.addSolid) W.addSolid(vx - 1.15, vx + 1.15, vz - 2.4, vz + 2.4, 2.2); HIDE.van = v;
-  // cages along the back wall: 3 hold rescue cats, the last one is where a caught player waits
+  if (W.addSolid) W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);
+  HIDE.van = v;
+
+  // 4 kennel cages cleanly along the back interior wall of the enterable Animal Control Center
+  // Wide spacing (2.8m apart, > 4.5m open center aisle from front door at z = -89 to cages at z = -97.6)
   const bars = primMat('#9aa4ad', { metalness: 0.5, roughness: 0.4 });
+  const cageXs = [x - 4.2, x - 1.4, x + 1.4, x + 4.2];
+  const cageZ = z - d / 2 + 1.4; // -97.6 inside the back wall (-99)
   ['ginger', 'shadow', 'snowy', null].forEach((rid, i) => {
-    const cx = x - w / 2 + 1.6 + i * 2.6, cz = z - d / 2 + 1.1, c = new THREE.Group(); c.position.set(cx, 0, cz);
-    const S = 1.2, Hc = 1.0;
+    const cx = cageXs[i], cz = cageZ, c = new THREE.Group(); c.position.set(cx, 0.035, cz);
+    const S = 1.25, Hc = 1.05;
     const base = new THREE.Mesh(new THREE.BoxGeometry(S, 0.06, S), primMat('#7d8790')); base.position.y = 0.03; c.add(base);
     const top = new THREE.Mesh(new THREE.BoxGeometry(S, 0.05, S), bars); top.position.y = Hc; c.add(top);
     for (let k = 0; k <= 6; k++) { const u = -S / 2 + k * S / 6; for (const [bx, bz] of [[u, -S / 2], [-S / 2, u], [S / 2, u]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(bx, Hc / 2, bz); c.add(b); } }
@@ -5790,35 +5929,45 @@ function makeHideout() {
     const solid = W.addSolid ? W.addSolid(cx - S / 2, cx + S / 2, cz - S / 2, cz + S / 2, Hc) : null;
     const cage = { i, x: cx, z: cz, rid, obj: c, door: doorG, open: 0, opening: false, solid, pet: null, rescued: rid ? (save.rescued || []).includes(rid) : false };
     HIDE.cages.push(cage);
-    if (rid && !cage.rescued) buildBody(rid).then(b => { const ag = makeAgent(new THREE.Vector3(cx, 0.06, cz)); Object.assign(ag, b); ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cx, 0.06, cz); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.75); scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {} cage.pet = ag; }).catch(() => {});
+    if (rid && !cage.rescued) buildBody(rid).then(b => { const ag = makeAgent(new THREE.Vector3(cx, 0.09, cz)); Object.assign(ag, b); ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cx, 0.09, cz); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.75); scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {} cage.pet = ag; }).catch(() => {});
   });
   scene.add(g); HIDE.g = g;
-  // 1 officer stationed at the Animal Control building guarding the office/cages
+
+  // Friendly female office catcher stationed inside at the front-right check-in area
   if (!HIDE.guard) {
     const gP = makePerson('catcher_guard', 0), gBar = hpBar(); gBar.position.y = 2.1; gP.root.add(gBar);
-    const gx = x + 1.2, gz = z + d / 2 + 0.9;
-    const gc = { P: gP, x: gx, z: gz, hx: gx, hz: gz, yaw: 0, hp: 100, state: 'guard', t: 0, bar: gBar, carrier: null, role: 'guard' };
-    gP.root.position.set(gx, 0, gz); HIDE.guard = gc; CATCH.list.push(gc);
+    const gx = ac ? ac.guardSpot.x : (x + 4.2), gz = ac ? ac.guardSpot.z : (z + 1.5);
+    const gc = { P: gP, x: gx, z: gz, hx: gx, hz: gz, yaw: Math.PI, hp: 100, state: 'guard', t: 0, bar: gBar, carrier: null, role: 'guard', chaseT: 0 };
+    gP.root.position.set(gx, 0.035, gz); HIDE.guard = gc; CATCH.list.push(gc);
   }
-  if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Catcher Hideout', x, z: z + d / 2 + 3, area: 'town' });
+  const hp = W.places.find(p => p.id === 'hideout');
+  if (hp) { hp.label = 'Animal Control'; hp.x = x; hp.z = z + d / 2 + 3.2; }
+  else W.places.push({ id: 'hideout', icon: '🚐', label: 'Animal Control', x, z: z + d / 2 + 3.2, area: 'town' });
   try { buildMap(); } catch (e) {}
 }
 function catHidden() { return (W.props || []).some(p => p.kind === 'hide' && Math.hypot(p.x - cat.pos.x, p.z - cat.pos.z) < 0.4); }
 function catchersAllowed() { return save.catchers !== false && started && playing && outdoorsNow() && !HS.on && !TAG.on && !(W.course && W.course.on) && !FISH.on && !DECO.carry; }
+
 function spawnCatcher() {
-  const back = cat.yaw + Math.PI;
-  for (let i = 0; i < 20; i++) {
-    const a = back + (Math.random() - 0.5) * 1.6, d = 13 + Math.random() * 5, x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
-    if (!freeAt(x, z, 0.5) || W.inBuilding(x, z) || W.inHome(x, z) || W.areaOf(x, z) === 'lake') continue;
-    const patrolN = CATCH.patrolSeq++; const slot = patrolN % 2 === 0 ? 'catcher' : 'catcher_patrol2'; const P = makePerson(slot, patrolN);
-    const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
-    const c = { P, x, z, yaw: 0, hp: 100, state: 'sneak', t: 0, bar, carrier: null, role: 'patrol' };
+  // Spawn visibly in FRONT or to the SIDE of the player (16..22m away) on sidewalks/plaza/roads — never behind the camera!
+  for (let i = 0; i < 24; i++) {
+    const a = cat.yaw + (Math.random() - 0.5) * 1.9;
+    const d = 16 + Math.random() * 6;
+    const x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
+    if (!freeAt(x, z, 0.55) || W.inBuilding(x, z) || W.inHome(x, z) || W.areaOf(x, z) === 'lake') continue;
+    const patrolN = CATCH.patrolSeq++;
+    const slot = patrolN % 2 === 0 ? 'catcher' : 'catcher_patrol2';
+    const P = makePerson(slot, patrolN);
+    const bar = hpBar(); bar.position.y = 2.15; P.root.add(bar);
+    const cue = emojiSprite('🚐', 0.55); cue.position.y = 2.55; P.root.add(cue);
+    const c = { P, x, z, yaw: Math.atan2(cat.pos.x - x, cat.pos.z - z), hp: 100, state: 'sneak', t: 0, chaseT: 0, bar, cue, carrier: null, role: 'patrol' };
     P.root.position.set(x, groundY(x, z), z); CATCH.list.push(c);
-    if (!CATCH.warned || Math.random() < 0.5) { CATCH.warned = true; setTimeout(() => { actSay('Uh oh! A catcher! Run!'); }, 900); }
+    if (!CATCH.warned || Math.random() < 0.5) { CATCH.warned = true; setTimeout(() => { actSay('Uh oh! A catcher! Run!'); }, 600); }
     actNarr('Catchers'); return c;
   }
   return null;
 }
+
 function makeCarrier() {
   const g = new THREE.Group(), ph = new THREE.Group(), m = primMat('#8fb6d8'), bars = primMat('#ffffff');
   const L = 0.95, Hh = 0.62, D = 0.62;
@@ -5836,29 +5985,56 @@ function makeCarrier() {
   }).catch(() => {});
   return g;
 }
+
 function swatCatcher(c, by = cat) {
-  if (c.state === 'flee' || c.state === 'leave') return false;
+  if (c.state === 'flee' || c.state === 'leave' || c.state === 'exitCenter') return false;
   c.hp = Math.max(0, c.hp - 25); c.bar.userData.set(c.hp / 100);
   const a = Math.atan2(c.x - by.pos.x, c.z - by.pos.z), nx = c.x + Math.sin(a) * 0.8, nz = c.z + Math.cos(a) * 0.8; if (freeAt(nx, nz, 0.4)) { c.x = nx; c.z = nz; }
   spawnHeart(c.x, 2.0, c.z, '💫'); mumble(0.07); try { sfx.boing(); } catch (e) {}
   if (by === cat) dq('swat');
-  if (c.hp <= 0) catcherDizzy(c); else { c.state = 'stumble'; c.t = 1.1; personAnim(c.P, 'stumble'); }
+  if (c.hp <= 0) catcherDizzy(c); else { c.state = 'stumble'; c.t = 1.2; personAnim(c.P, 'stumble'); }
   return true;
 }
+
 function catcherDizzy(c) {
   c.state = 'flee'; c.t = 6; personAnim(c.P, 'stumble');
   if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw) * 0.7, 0, c.z + Math.cos(c.yaw) * 0.7); scene.add(cr); setTimeout(() => scene.remove(cr), 4000); c.carrier = null; }
   if (CATCH.held === c) freeCat('drop');
   worldCoin(10, c.x, 1.2, c.z); spawnHeart(c.x, 2.3, c.z, '⭐');
 }
+
 function freeCat(how) {
-  const c = CATCH.held; CATCH.held = null; cat.caught = false; CATCH.wig = 0; hideTap(); unchip();
-  if (c && how !== 'drop') { catcherDizzy(c); return; }
-  const a = cat.yaw; let x = cat.pos.x + Math.sin(a + Math.PI / 2) * 1.0, z = cat.pos.z + Math.cos(a + Math.PI / 2) * 1.0;
+  const c = CATCH.held; CATCH.held = null; CATCH.ride = null; cat.caught = false; CATCH.wig = 0; hideTap(); unchip();
+  if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = false;
+  if (c && how === 'wiggle') {
+    if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw) * 0.7, 0, c.z + Math.cos(c.yaw) * 0.7); scene.add(cr); setTimeout(() => scene.remove(cr), 3500); c.carrier = null; }
+    c.state = 'stumble'; c.t = 2.2; c.chaseT = 0; personAnim(c.P, 'stumble');
+    spawnHeart(c.x, 2.2, c.z, '💫'); mumble(0.07);
+    if (VAN_PATROL.state === 'loading' || VAN_PATROL.state === 'approach') {
+      VAN_PATROL.state = VAN_PATROL.officer === c ? 'stopped' : 'drive';
+      VAN_PATROL.cd = 16;
+    }
+  } else if (c && how !== 'drop') {
+    catcherDizzy(c); return;
+  }
+  const a = cat.yaw;
+  let x = cat.pos.x + Math.sin(a + Math.PI / 2) * 1.4, z = cat.pos.z + Math.cos(a + Math.PI / 2) * 1.4;
   if (!freeAt(x, z)) { const f = nearestFree(cat.pos.x, cat.pos.z, 0, cat.radius, cat); if (f) { x = f.x; z = f.z; } }
-  cat.pos.set(x, groundY(x, z), z); cat.vy = 0; cat.grounded = true;
-  spawnHeart(x, 1, z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
+  cat.pos.set(x, groundY(x, z), z); cat.vy = 3.0; cat.grounded = false; cat.dodgeT = 0.8;
+  if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  spawnHeart(x, 1.1, z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
 }
+
+function wiggleTap() {
+  if (!CATCH.held || (CATCH.ride && CATCH.ride.phase !== 'struggle')) return;
+  const tapsNeeded = Math.min(10, 6 + Math.floor(playerLevel() / 3));
+  CATCH.wig = Math.min(1, CATCH.wig + 1 / tapsNeeded);
+  try { tone(540 + CATCH.wig * 360, 0.07, 'triangle', 0.08, 110); } catch (e) {}
+  spawnHeart(cat.pos.x, cat.pos.y + 0.7, cat.pos.z, '🐾');
+  chip('🐾 <span class="wig"><i style="width:' + Math.round(CATCH.wig * 100) + '%"></i></span>');
+  if (CATCH.wig >= 1) freeCat('wiggle');
+}
+
 function hasEscapeKey() { return playerLevel() >= ESCAPE_KEY_LVL; }
 function escapeKeyTap() {
   if (!hasEscapeKey() || !CATCH.inCage) return;
@@ -5868,69 +6044,93 @@ function escapeKeyTap() {
   chip('🗝️ <span class="wig"><i style="width:' + Math.round(CATCH.wig * 100) + '%"></i></span>');
   if (CATCH.wig >= 1) openCage(CATCH.inCage, true);
 }
+
 async function switchToRescuer() {
   const cage = CATCH.inCage; if (!cage) return;
   const captiveId = activeId;
-  // pick another playable animal (another sister if playing a sister, else a friend)
   const sis = groupOf && groupOf() ? groupOf().members.filter(id => id !== captiveId) : [];
   const resId = sis[0] || (captiveId === 'kitten' ? 'puppy' : 'kitten');
   CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
   CATCH.captive = { id: captiveId, cage };
-  // leave the captured pet visibly waiting inside the locked cage
   try {
     const b = await buildBody(captiveId);
-    const ag = makeAgent(new THREE.Vector3(cage.x, 0.06, cage.z)); Object.assign(ag, b);
-    ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cage.x, 0.06, cage.z); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.8);
+    const ag = makeAgent(new THREE.Vector3(cage.x, 0.09, cage.z)); Object.assign(ag, b);
+    ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cage.x, 0.09, cage.z); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.8);
     scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {}
     cage.pet = ag; cage.captive = captiveId;
   } catch (e) {}
-  // switch player to the rescuer outside the Catcher Hideout so they can sneak in, swat the guard, and open the cage
   if (sis.length && npcs.some(x => x.id === resId)) { await switchSister(resId); const cn = npcs.find(x => x.id === captiveId); if (cn) { scene.remove(cn.root); npcs.splice(npcs.indexOf(cn), 1); } }
   else { await loadPlayer(resId); }
-  cat.pos.set(HIDE.x, 0, HIDE.z + HIDE.d / 2 + 5.5); cat.yaw = Math.PI; cat.vy = 0; cat.grounded = true;
+  // Place rescuer right outside the enterable Animal Control Center front door on the drop-off bay walkway
+  cat.pos.set(HIDE.x, 0, HIDE.z + HIDE.d / 2 + 2.6); cat.yaw = Math.PI; cat.vy = 0; cat.grounded = true;
   if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
   try { updateCamera(0, true); updateStatus(); } catch (e) {}
-  // place a guard catcher by the hideout entrance if none is nearby
   if (!CATCH.list.some(c => Math.hypot(c.x - HIDE.x, c.z - HIDE.z) < 12)) {
+    const ac = W.animalControl;
     const P = makePerson('catcher_guard', 0); const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
-    const gc = { P, x: HIDE.x + 1.2, z: HIDE.z + HIDE.d / 2 + 1.4, hx: HIDE.x + 1.2, hz: HIDE.z + HIDE.d / 2 + 0.9, yaw: 0, hp: 100, state: 'guard', t: 0, bar, carrier: null, role: 'guard' };
-    P.root.position.set(gc.x, 0, gc.z); CATCH.list.push(gc);
+    const gx = ac ? ac.guardSpot.x : (HIDE.x + 4.2), gz = ac ? ac.guardSpot.z : (HIDE.z + 1.5);
+    const gc = { P, x: gx, z: gz, hx: gx, hz: gz, yaw: Math.PI, hp: 100, state: 'guard', t: 0, chaseT: 0, bar, carrier: null, role: 'guard' };
+    P.root.position.set(gc.x, 0.035, gc.z); CATCH.list.push(gc);
   }
   chip('🔓 ' + ANIMALS[captiveId].name); actNarr('Rescue');
   if (resId === 'lexie') actSay("I'll open the cage... you're free."); else if (resId === 'lavender') actSay('Swat him! Go, go, go!'); else actSay("Hold on! We're coming to save you!");
 }
+
 function catchPlayer(c) {
-  CATCH.held = c; cat.caught = true; c.state = 'carry'; c.t = 0; CATCH.carryT = 0; CATCH.wig = 0;
-  c.carrier = makeCarrier(); c.carrier.position.set(-0.5, 0.25, 0.55); c.carrier.rotation.y = Math.PI / 2; c.P.root.add(c.carrier);
-  personAnim(c.P, 'carry'); mumble();
-  hideTap(); chip('🚐 🔒');
-  setTimeout(() => { if (CATCH.held) actSay("Hold on! We're coming to save you!"); }, 1500);
+  CATCH.held = c; cat.caught = true; cat.dodge = null; c.state = 'carry'; c.t = 0; CATCH.carryT = 0; CATCH.wig = 0;
+  c.carrier = makeCarrier(); c.carrier.position.set(0, 0.02, 0.85); c.carrier.rotation.y = Math.PI / 2; c.P.root.add(c.carrier);
+  personAnim(c.P, 'grab'); mumble();
+  dodgeBtn.classList.add('hidden');
+  chip('🐾 <span class="wig"><i style="width:0%"></i></span>');
+  showTap('🐾', wiggleTap, 'Tap fast!');
+  setTimeout(() => { if (CATCH.held) actSay("Hold on! We're coming to save you!"); }, 1800);
 }
+
 function finishInCage(c, cage) {
+  const usedVan = !!(CATCH.ride && CATCH.ride.useVan);
   CATCH.held = null; CATCH.ride = null;
   if (c) {
     if (c.carrier) { c.P.root.remove(c.carrier); c.carrier = null; }
-    if (c.role === 'guard') { c.state = 'guard'; }
-    else { removePerson(c.P); const idx = CATCH.list.indexOf(c); if (idx >= 0) CATCH.list.splice(idx, 1); }
+    if (c.role === 'guard') {
+      c.state = 'guard'; c.chaseT = 0;
+    } else if (usedVan) {
+      // Catcher visibly walks back out the front door to the parked van before the van drives away!
+      c.state = 'exitCenter'; c.t = 0; c.exitStep = 0;
+    } else {
+      c.state = 'leave'; c.t = 6;
+    }
   }
   cage.door.rotation.y = 0; cage.open = 0; cage.opening = false; CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0;
-  cat.pos.set(cage.x, 0.06, cage.z); cat.yaw = 0; try { updateCamera(0, true); } catch (e) {}
+  cat.pos.set(cage.x, 0.09, cage.z); cat.yaw = 0; try { updateCamera(0, true); } catch (e) {}
   actNarr('Catcher Hideout');
+  if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendCaged(cage.i);
   if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
   else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
 }
+
 function toCage() {
   const c = CATCH.held; if (!c) return;
   makeHideout();
   const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
   finishInCage(c, cage);
 }
+
 function openCage(cage, self) {
   if (cage.opening) return; cage.opening = true;
   try { sfx.pop(); } catch (e) {} actNarr('Open');
   if (CATCH.inCage === cage) {
     CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
-    setTimeout(() => { cat.pos.set(cage.x, 0, cage.z + 1.2); cat.yaw = 0; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
+    setTimeout(() => { cat.pos.set(cage.x, 0.035, cage.z + 1.3); cat.yaw = 0; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
+    return;
+  }
+  const mpRem = typeof MP !== 'undefined' && MP && MP.enabled ? MP.remoteInCage(cage.i) : null;
+  if (mpRem) {
+    MP.sendRescue(mpRem.pid, cage.i);
+    save.actXp = (save.actXp || 0) + 2; persist(); dq('rescue');
+    setTimeout(() => {
+      cage.opening = false; cage.open = 0;
+      spawnHeart(cage.x, 1.2, cage.z + 1, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
+    }, 500);
     return;
   }
   if (cage.captive) {
@@ -5938,7 +6138,7 @@ function openCage(cage, self) {
     save.actXp = (save.actXp || 0) + 2; persist();
     setTimeout(async () => {
       if (cage.pet) { scene.remove(cage.pet.root); cage.pet = null; }
-      if (groupOf && groupOf() && groupOf().members.includes(cid)) { await spawnNpc(cid, cage.x, cage.z + 1.2); }
+      if (groupOf && groupOf() && groupOf().members.includes(cid)) { await spawnNpc(cid, cage.x, cage.z + 1.3); }
       cage.opening = false; cage.open = 0;
       spawnHeart(cage.x, 1.2, cage.z + 1, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
     }, 500);
@@ -5949,130 +6149,329 @@ function openCage(cage, self) {
     setTimeout(() => { if (cage.pet) { cage.pet.free = 2.4; } spawnHeart(cage.x, 1.2, cage.z + 1, '🎉'); try { sfx.fanfare(); } catch (e) {} actNarr('New friend!'); try { buildPicker(); } catch (e) {} }, 500);
   }
 }
+
 function friendRescue(dt) {
-  // No automatic self-escape: the captured pet stays locked in the cage until the player switches to another animal
-  // to sneak in & break them out, OR uses the Level 8+ Escape Key (🗝️).
   CATCH.cageT += dt;
 }
+
+// Helper: move a catcher along a sequence of waypoints (smooth, no sudden teleports)
+function stepCatcherToward(c, tx, tz, sp, dt, ignoreSolid = false) {
+  const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
+  if (d < 0.05) return 0;
+  c.yaw = Math.atan2(dx, dz);
+  const step = Math.min(sp * dt, d);
+  if (ignoreSolid) {
+    c.x += (dx / d) * step; c.z += (dz / d) * step;
+    return d - step;
+  }
+  for (const da of [0, 0.55, -0.55, 1.1, -1.1]) {
+    const a = c.yaw + da, nx = c.x + Math.sin(a) * step, nz = c.z + Math.cos(a) * step;
+    if (freeAt(nx, nz, 0.32) && !W.inHome(nx, nz)) { c.x = nx; c.z = nz; return Math.hypot(tx - c.x, tz - c.z); }
+  }
+  // Gentle fallback along direct line if clipped against door frame
+  c.x += (dx / d) * step * 0.6; c.z += (dz / d) * step * 0.6;
+  return Math.hypot(tx - c.x, tz - c.z);
+}
+
 function updateCatchers(dt) {
   if (!started) return;
-  // cages: doors swing, freed rescue cats run out, then go home with you (playable in the picker)
   for (const k of HIDE.cages) {
     const want = (k.opening || k.rescued) ? 1 : 0; k.open += (want - k.open) * Math.min(1, dt * 5); k.door.rotation.y = -k.open * 1.7;
     if (k.pet && k.pet.free > 0) { k.pet.free -= dt; k.pet.root.position.z += dt * 1.4; try { playAnimOn(k.pet, 'run'); } catch (e) {} if (k.pet.free <= 0) { scene.remove(k.pet.root); k.pet = null; } }
     if (k.pet && k.pet.mixer) k.pet.mixer.update(dt);
   }
-  if (CATCH.inCage) { friendRescue(dt); if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12); return; }
-  CATCH.t -= dt * (isCalm() ? 0.35 : 1);
+  updateDodgeHud();
   updatePatrolVan(dt);
-  const roaming = CATCH.list.filter(x => x.role !== 'guard').length;
-  if (CATCH.t <= 0 && catchersAllowed() && roaming < (isCalm() ? 1 : 2)) { CATCH.t = 65 + Math.random() * 45; spawnCatcher(); }
+  // Keep exitCenter catchers walking back out to the van even while the player is locked in the kennel!
+  if (CATCH.inCage) {
+    friendRescue(dt);
+    if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12);
+    for (const c of CATCH.list.slice()) {
+      if (c.state === 'exitCenter') updateExitCenterCatcher(c, dt);
+      else if (c.P && c.P.mixer) personUpdate(c.P, dt, false);
+    }
+    return;
+  }
+  CATCH.t -= dt * (isCalm() ? 0.45 : 1);
+  const roaming = CATCH.list.filter(x => x.role !== 'guard' && x.state !== 'exitCenter').length;
+  if (CATCH.t <= 0 && catchersAllowed() && roaming < (isCalm() ? 1 : 2)) { CATCH.t = 55 + Math.random() * 40; spawnCatcher(); }
+
   for (const c of CATCH.list.slice()) {
     const dx = cat.pos.x - c.x, dz = cat.pos.z - c.z, d = Math.hypot(dx, dz);
     let moving = false, speed = 0;
-    const lost = !outdoorsNow() || catHidden() || d > 24 || save.catchers === false;
-    if (c.state === 'guard') {
-      // stationed at the Animal Control building: patrols by the entrance/cages, chases if a pet sneaks close
+    const giveUp = (c.chaseT || 0) > 16;
+    const lost = !outdoorsNow() || catHidden() || d > 26 || giveUp || save.catchers === false;
+
+    if (c.state === 'exitCenter') {
+      updateExitCenterCatcher(c, dt);
+      continue;
+    } else if (c.state === 'guard') {
       const dh = Math.hypot(c.x - c.hx, c.z - c.hz);
-      if (d < 6.5 && !catHidden() && !cat.caught && save.catchers !== false && dh < 12) {
-        c.state = 'sneak';
+      const inAC = W.animalControl && cat.pos.x > W.animalControl.x - 7 && cat.pos.x < W.animalControl.x + 7 && cat.pos.z > W.animalControl.z - 5 && cat.pos.z < W.animalControl.z + 5.5;
+      if (d < 5.5 && inAC && !catHidden() && !cat.caught && save.catchers !== false && dh < 9) {
+        c.state = 'sneak'; c.chaseT = 0;
       } else {
-        const px = c.hx + Math.sin(performance.now() / 2400) * 1.6, pz = c.hz;
+        const px = c.hx + Math.sin(performance.now() / 2600) * 1.2, pz = c.hz;
         const pdx = px - c.x, pdz = pz - c.z, pd = Math.hypot(pdx, pdz);
-        if (pd > 0.15) { c.yaw = Math.atan2(pdx, pdz); speed = 0.8; moving = true; personAnim(c.P, 'walk'); }
-        else { c.yaw = 0; personAnim(c.P, 'idle'); }
+        if (pd > 0.15) { c.yaw = Math.atan2(pdx, pdz); speed = 0.75; moving = true; personAnim(c.P, 'walk'); }
+        else { c.yaw = Math.PI; personAnim(c.P, 'idle'); }
       }
+    } else if (c.state === 'exitVan') {
+      // Catcher visibly stepping out of the stopped patrol van (~1.0s)
+      c.t += dt; personAnim(c.P, 'walk');
+      const rem = stepCatcherToward(c, c.exitTx, c.exitTz, 1.9, dt, true);
+      moving = rem > 0.08;
+      if (c.t >= 1.0 || rem < 0.15) { c.state = 'sneak'; c.t = 0; c.chaseT = 0; }
     } else if (c.state === 'returnVan') {
-      // van officer walking back to the stopped patrol van
-      const V = VAN_PATROL; const vx = V.x - Math.cos(V.yaw) * 1.5, vz = V.z + Math.sin(V.yaw) * 1.5;
+      const V = VAN_PATROL; const vx = V.x - Math.cos(V.yaw) * 1.7, vz = V.z + Math.sin(V.yaw) * 1.7;
       const vdx = vx - c.x, vdz = vz - c.z, vd = Math.hypot(vdx, vdz);
-      if (vd < 0.7 || c.t > 12) { removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); V.officer = null; V.state = 'drive'; V.cd = 18; continue; }
+      if (vd < 0.75 || c.t > 14) { removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); V.officer = null; V.state = 'drive'; V.cd = 18; continue; }
       c.t += dt; c.yaw = Math.atan2(vdx, vdz); speed = 2.2; moving = true; personAnim(c.P, 'walk');
     } else if (c.state === 'sneak') {
-      personAnim(c.P, d < 5 ? 'run' : 'sneak'); speed = d < 5 ? 2.1 : 1.5;
-      if (lost) { if (c.role === 'guard') { c.state = 'guard'; } else if (c.fromVan) { c.state = 'returnVan'; c.t = 0; } else { c.state = 'leave'; c.t = 8; } spawnHeart(c.x, 2.1, c.z, '❓'); mumble(); }
-      else if (d < 1.15) { c.state = 'grab'; c.t = 0.9; personAnim(c.P, 'grab'); }
-      else { c.yaw = Math.atan2(dx, dz); moving = true; }
+      // Slightly slower than a running pet (3.6+ m/s) so a kid who keeps running & dodging can escape!
+      c.chaseT = (c.chaseT || 0) + dt;
+      personAnim(c.P, d < 6 ? 'run' : 'sneak');
+      speed = d < 6 ? 2.75 : 1.7;
+      const guardLost = c.role === 'guard' && (d > 10 || catHidden() || save.catchers === false || (c.chaseT > 12));
+      if (c.role === 'guard' ? guardLost : lost) {
+        if (c.role === 'guard') { c.state = 'guard'; c.chaseT = 0; }
+        else if (c.fromVan) { c.state = 'returnVan'; c.t = 0; c.chaseT = 0; }
+        else { c.state = 'leave'; c.t = 7; c.chaseT = 0; }
+        spawnHeart(c.x, 2.1, c.z, '❓'); mumble();
+      } else if (d < 1.2 && !(cat.dodgeT > 0)) {
+        c.state = 'grab'; c.t = 0.75; personAnim(c.P, 'grab');
+      } else {
+        c.yaw = Math.atan2(dx, dz); moving = true;
+      }
     } else if (c.state === 'grab') {
       c.t -= dt; c.yaw = Math.atan2(dx, dz);
-      if (c.t <= 0) { if (d < 1.45 && !catHidden() && outdoorsNow()) catchPlayer(c); else { c.state = 'sneak'; spawnHeart(c.x, 2.1, c.z, '💨'); } }
+      if (c.t <= 0) {
+        if (d < 1.35 && !catHidden() && !(cat.dodgeT > 0) && (c.role === 'guard' || outdoorsNow())) {
+          catchPlayer(c);
+        } else {
+          // Missed grab (e.g. player dodged or ran out of reach) -> catcher stumbles briefly!
+          c.state = 'stumble'; c.t = 1.5; personAnim(c.P, 'stumble');
+          spawnHeart(c.x, 2.1, c.z, '💫');
+        }
+      }
     } else if (c.state === 'stumble') {
-      c.t -= dt; if (c.t <= 0) c.state = 'sneak';
+      c.t -= dt; personAnim(c.P, 'stumble');
+      if (c.t <= 0) { c.state = c.role === 'guard' ? 'guard' : 'sneak'; }
     } else if (c.state === 'carry') {
-      // Phase 1: carry crate to the white Animal Control van (no fade-to-black)
+      // Full un-rushed, road-following capture & drop-off state machine (NO teleporting off-road, NO 2s cutoffs!)
       makeHideout(); makePatrolVan();
       const V = VAN_PATROL;
       if (!CATCH.ride) {
-        // if van is far away, pull it up nearby on the street/open ground
-        if (Math.hypot(V.x - c.x, V.z - c.z) > 14) { V.x = c.x + 5.5; V.z = c.z + 1.5; V.yaw = Math.atan2(HIDE.x - V.x, HIDE.z - V.z); }
-        V.state = 'loading'; V.speed = 0; V.obj.visible = true; V.obj.position.set(V.x, 0, V.z); V.obj.rotation.y = V.yaw;
-        CATCH.ride = { phase: 'struggle', t: 0, x0: V.x, z0: V.z, tx: HIDE.x - HIDE.w / 2 - 2.6, tz: HIDE.z + 2.5, useVan: !!c.fromVan || Math.hypot(HIDE.x - c.x, HIDE.z - c.z) > 22 };
+        const distToAC = Math.hypot(HIDE.x - c.x, HIDE.z - c.z);
+        const useVan = c.role !== 'guard' && (!!c.fromVan || distToAC > 18);
+        const rp = nearestRoadPoint(c.x, c.z);
+        const approachPts = useVan && Math.hypot(V.x - rp.x, V.z - rp.z) > 4.5 ? buildRoadPath(V.x, V.z, rp.x, rp.z) : [];
+        CATCH.ride = {
+          phase: 'struggle', t: 0, useVan,
+          rp, approachPts, approachIdx: 0,
+          drivePts: [], driveIdx: 0,
+          cageStep: 0,
+        };
+        if (useVan) {
+          V.obj.visible = true;
+          if (approachPts.length) { V.state = 'approach'; }
+          else { V.state = 'loading'; V.speed = 0; }
+        }
       }
       const R = CATCH.ride; R.t += dt;
+
+      // Keep the van approaching on the asphalt road during struggle/toVan if it wasn't already right there
+      if (R.useVan && V.state === 'approach' && R.approachPts.length) {
+        const [ax, az] = R.approachPts[R.approachIdx];
+        const adx = ax - V.x, adz = az - V.z, ad = Math.hypot(adx, adz);
+        if (ad < 1.2) {
+          R.approachIdx++;
+          if (R.approachIdx >= R.approachPts.length) { V.state = 'loading'; V.speed = 0; }
+        } else {
+          const wy = Math.atan2(adx, adz);
+          let da = wy - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+          V.yaw += da * Math.min(1, dt * 5);
+          const wantSp = ad < 6 ? Math.max(1.8, ad * 1.1) : 7.0;
+          V.speed += (wantSp - V.speed) * Math.min(1, dt * 4);
+          V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+        }
+        V.obj.position.set(V.x, Math.sin(performance.now() / 85) * (V.speed > 0.3 ? 0.015 : 0), V.z);
+        V.obj.rotation.y = V.yaw;
+      }
+
       if (R.phase === 'struggle') {
-        // Phase 0 (~1.5 s): playful struggle getting the pet into the carrier on the ground (no fade, kid-safe)
+        // Phase 1 (~2.0s): Playful struggle on the ground with big Wiggle! (🐾) button to break free
         personAnim(c.P, 'grab'); speed = 0; moving = false;
-        if (c.carrier) { c.carrier.position.set(0, 0.02, 0.85); c.carrier.rotation.z = Math.sin(R.t * 24) * 0.12; }
+        if (c.carrier) { c.carrier.position.set(0, 0.02, 0.85); c.carrier.rotation.z = Math.sin(R.t * 22) * 0.14; }
         if (Math.random() < dt * 4) spawnHeart(c.x + Math.sin(c.yaw) * 0.8, 0.7, c.z + Math.cos(c.yaw) * 0.8, Math.random() < 0.5 ? '💨' : '💫');
-        if (R.t >= 1.5) {
-          if (c.carrier) { c.carrier.position.set(-0.5, 0.25, 0.55); c.carrier.rotation.z = 0; }
-          R.phase = R.useVan ? 'toVan' : 'toCage'; R.t = 0;
+        if (R.t >= 2.0) {
+          hideTap(); chip('🚐 🔒');
+          if (c.carrier) { c.carrier.position.set(-0.48, 0.28, 0.55); c.carrier.rotation.z = 0; }
+          R.phase = R.useVan ? 'toVan' : 'toCage'; R.t = 0; R.cageStep = 0;
         }
       } else if (R.phase === 'toVan') {
-        personAnim(c.P, 'carry'); speed = 2.6; moving = true;
-        const vx = V.x - Math.sin(V.yaw) * 2.2, vz = V.z - Math.cos(V.yaw) * 2.2;
-        const ddx = vx - c.x, ddz = vz - c.z, dd = Math.hypot(ddx, ddz);
-        c.yaw = Math.atan2(ddx, ddz);
-        if (dd < 1.2 || R.t > 2.0) { R.phase = 'drive'; R.t = 0; R.x0 = V.x; R.z0 = V.z; c.P.root.visible = false; chip('🚐 ➡️ 🐾'); }
+        // Phase 2: Carry the carrier visibly to the stopped van on the asphalt road (NO 2.0s cutoff!)
+        personAnim(c.P, 'carry');
+        const vx = V.x - Math.sin(V.yaw) * 2.5, vz = V.z - Math.cos(V.yaw) * 2.5;
+        const rem = stepCatcherToward(c, vx, vz, 2.7, dt, false);
+        moving = rem > 0.1;
+        if (rem < 1.1 && V.state === 'loading' && V.speed < 0.2) {
+          R.phase = 'loadVan'; R.t = 0; personAnim(c.P, 'grab');
+        }
+      } else if (R.phase === 'loadVan') {
+        // Phase 3 (~0.9s): Pause beside the van to visibly load the pet carrier inside, then step in
+        personAnim(c.P, 'grab'); moving = false;
+        c.yaw = Math.atan2(V.x - c.x, V.z - c.z);
+        if (c.carrier) {
+          const u = Math.min(1, R.t / 0.7);
+          c.carrier.position.set(-0.48 * (1 - u), 0.28 + u * 0.45, 0.55 + u * 0.55);
+        }
+        if (R.t >= 0.9) {
+          R.phase = 'drive'; R.t = 0;
+          R.drivePts = buildRoadPath(V.x, V.z, 112, -84);
+          R.driveIdx = 0;
+          c.P.root.visible = false;
+          V.state = 'loading';
+          chip('🚐 ➡️ 🐾');
+        }
       } else if (R.phase === 'drive') {
-        // Phase 2: brisk live drive (~2.8 s) to the Animal Control building, camera follows the van
-        const u = Math.min(1, R.t / 2.8), sm = u * u * (3 - 2 * u);
-        const nx = R.x0 + (R.tx - R.x0) * sm, nz = R.z0 + (R.tz - R.z0) * sm;
-        V.yaw = Math.atan2(R.tx - R.x0, R.tz - R.z0); V.x = nx; V.z = nz; V.speed = 4;
-        V.obj.position.set(V.x, Math.sin(performance.now() / 80) * 0.02, V.z); V.obj.rotation.y = V.yaw;
-        c.x = V.x; c.z = V.z; c.P.root.position.set(c.x, 0, c.z);
-        if (u >= 1) {
-          R.phase = 'toCage'; R.t = 0; V.speed = 0; V.state = 'drive'; V.cd = 25;
-          c.x = R.tx + 2.0; c.z = R.tz; c.P.root.visible = true;
+        // Phase 4: Drive strictly along asphalt roads (Main Street -> Animal Control Ave -> North Road -> Drop-Off Bay)
+        const tgt = R.drivePts[R.driveIdx] || [112, -84];
+        const ddx = tgt[0] - V.x, ddz = tgt[1] - V.z, dd = Math.hypot(ddx, ddz);
+        const isLast = R.driveIdx >= R.drivePts.length - 1;
+        if (dd < (isLast ? 0.9 : 1.8)) {
+          R.driveIdx++;
+          if (R.driveIdx >= R.drivePts.length) {
+            // Arrive & stay PARKED in the drop-off bay while unloading!
+            V.x = 112; V.z = -84; V.yaw = -Math.PI / 2; V.speed = 0;
+            V.state = 'unloading';
+            V.obj.position.set(V.x, 0, V.z); V.obj.rotation.y = V.yaw;
+            c.x = V.x; c.z = V.z - 2.1; c.yaw = Math.PI;
+            c.P.root.visible = true; c.P.root.position.set(c.x, 0, c.z);
+            if (c.carrier) c.carrier.position.set(-0.48, 0.28, 0.55);
+            R.phase = 'unloadVan'; R.t = 0;
+            chip('🚐 🐾');
+          }
+        } else {
+          const wantYaw = Math.atan2(ddx, ddz);
+          let da = wantYaw - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+          V.yaw += da * Math.min(1, dt * 5.2);
+          const cornerSlow = Math.abs(da) > 0.45 ? 4.5 : 7.6;
+          const wantSp = (isLast && dd < 6) ? Math.max(1.6, dd * 1.1) : cornerSlow;
+          V.speed += (wantSp - V.speed) * Math.min(1, dt * 3.8);
+          V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+          V.obj.position.set(V.x, Math.sin(performance.now() / 80) * 0.018, V.z);
+          V.obj.rotation.y = V.yaw;
+          c.x = V.x; c.z = V.z; c.P.root.position.set(c.x, 0, c.z);
+        }
+      } else if (R.phase === 'unloadVan') {
+        // Phase 5 (~1.2s): Van stays parked in drop-off bay; catcher visibly takes carrier out of the van
+        V.speed = 0; V.state = 'unloading';
+        personAnim(c.P, R.t < 0.7 ? 'grab' : 'carry');
+        c.yaw = R.t < 0.7 ? 0 : Math.PI; // face van then face Animal Control Center front door
+        if (c.carrier) {
+          const u = Math.min(1, R.t / 0.7);
+          c.carrier.position.set(-0.48 * u, 0.7 - u * 0.42, 0.85 - u * 0.3);
+        }
+        if (R.t >= 1.2) {
+          if (c.carrier) c.carrier.position.set(-0.48, 0.28, 0.55);
+          R.phase = 'toCage'; R.t = 0; R.cageStep = 0;
         }
       } else if (R.phase === 'toCage') {
-        // Phase 3: carry crate from van to the bigger kennel cage and lock pet in
+        // Phase 6: Carry carrier up the paved walkway, through the auto-opening front door, into the interior kennel cell
         const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
-        personAnim(c.P, 'carry'); speed = 3.0; moving = true;
-        const ddx = cage.x - c.x, ddz = (cage.z + 1.0) - c.z, dd = Math.hypot(ddx, ddz);
-        c.yaw = Math.atan2(ddx, ddz);
-        if (dd < 1.5) cage.door.rotation.y = -1.3;
-        if (dd < 0.7 || R.t > 2.2) { finishInCage(c, cage); continue; }
+        if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = true;
+        personAnim(c.P, 'carry');
+        const waypoints = [
+          [HIDE.x, HIDE.z + HIDE.d / 2 + 0.8], // outside front door (112, -88.2)
+          [HIDE.x, HIDE.z + HIDE.d / 2 - 1.6], // inside front door (112, -90.6)
+          [cage.x, cage.z + 1.15],             // right in front of the interior kennel cell
+        ];
+        // If already inside (e.g. guard caught pet inside), skip straight to cage
+        if (R.cageStep === 0 && c.z < HIDE.z + HIDE.d / 2 - 0.5) R.cageStep = 2;
+        const [wx, wz] = waypoints[Math.min(R.cageStep, waypoints.length - 1)];
+        const rem = stepCatcherToward(c, wx, wz, 2.6, dt, true);
+        moving = rem > 0.08;
+        if (R.cageStep === 2 && rem < 1.6) cage.door.rotation.y = -1.35;
+        if (rem < 0.35) {
+          R.cageStep++;
+          if (R.cageStep >= waypoints.length) {
+            finishInCage(c, cage);
+            continue;
+          }
+        }
       }
     } else if (c.state === 'flee' || c.state === 'leave') {
-      c.t -= dt; personAnim(c.P, c.state === 'flee' && c.t > 4.8 ? 'stumble' : 'run'); speed = c.state === 'flee' && c.t > 4.8 ? 0.3 : 3; moving = true; c.yaw = Math.atan2(-dx, -dz);
+      c.t -= dt; personAnim(c.P, c.state === 'flee' && c.t > 4.8 ? 'stumble' : 'run'); speed = c.state === 'flee' && c.t > 4.8 ? 0.3 : 2.8; moving = true; c.yaw = Math.atan2(-dx, -dz);
       c.P.root.traverse(n => { if (n.material && n.isMesh) { n.material.transparent = true; n.material.opacity = Math.min(1, c.t / 1.5); } });
-      if (c.t <= 0) { if (c.role === 'guard') { c.hp = 100; c.bar.userData.set(1); c.x = c.hx; c.z = c.hz; c.state = 'guard'; c.P.root.traverse(n => { if (n.material && n.isMesh) n.material.opacity = 1; }); continue; } if (c.fromVan && VAN_PATROL.officer === c) { VAN_PATROL.officer = null; VAN_PATROL.state = 'drive'; VAN_PATROL.cd = 25; } removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); continue; }
+      if (c.t <= 0) {
+        if (c.role === 'guard') { c.hp = 100; c.bar.userData.set(1); c.x = c.hx; c.z = c.hz; c.state = 'guard'; c.chaseT = 0; c.P.root.traverse(n => { if (n.material && n.isMesh) n.material.opacity = 1; }); continue; }
+        if (c.fromVan && VAN_PATROL.officer === c) { VAN_PATROL.officer = null; VAN_PATROL.state = 'drive'; VAN_PATROL.cd = 22; }
+        removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); continue;
+      }
     }
+
     if (moving && speed > 0) {
-      const sx = Math.sin(c.yaw) * speed * dt, sz = Math.cos(c.yaw) * speed * dt;
       let ok = false;
       for (const da of [0, 0.6, -0.6, 1.2, -1.2]) { const a = c.yaw + da, nx = c.x + Math.sin(a) * speed * dt, nz = c.z + Math.cos(a) * speed * dt; if (freeAt(nx, nz, 0.35) && !(W.inHome(nx, nz))) { c.x = nx; c.z = nz; ok = true; break; } }
       if (!ok) moving = false;
     }
     c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw;
     personUpdate(c.P, dt, moving);
-    // cats never pass through people
     if (!cat.caught && d < 0.55 && d > 0.001) { const push = (0.55 - d); const nx = cat.pos.x + dx / d * push, nz = cat.pos.z + dz / d * push; if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; } }
     c.bar.visible = c.state !== 'carry';
+    if (c.cue) c.cue.visible = (c.state === 'sneak' || c.state === 'grab');
   }
-  if (CATCH.list.length && !CATCH.held) { const c = CATCH.list.find(k => k.state !== 'leave' && k.state !== 'flee'); if (c && !FISH.on && !TREASURE.on) chip('🚐 <span class="wig hpw"><i style="width:' + c.hp + '%"></i></span>'); }
+  if (CATCH.list.length && !CATCH.held) { const c = CATCH.list.find(k => k.state === 'sneak' || k.state === 'grab' || k.state === 'stumble'); if (c && !FISH.on && !TREASURE.on) chip('🚐 <span class="wig hpw"><i style="width:' + c.hp + '%"></i></span>'); else if (actHud.innerHTML.startsWith('🚐')) unchip(); }
   else if (!CATCH.held && actHud.innerHTML.startsWith('🚐')) unchip();
 }
-// hold the cat in the carrier / cage
+
+function updateExitCenterCatcher(c, dt) {
+  const V = VAN_PATROL;
+  if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = true;
+  const pts = [
+    [HIDE.x, HIDE.z + HIDE.d / 2 - 1.4], // inside front door
+    [HIDE.x, HIDE.z + HIDE.d / 2 + 1.0], // outside front door
+    [V.x, V.z - 2.0],                     // beside parked van in drop-off bay
+  ];
+  const [wx, wz] = pts[Math.min(c.exitStep || 0, pts.length - 1)];
+  personAnim(c.P, 'walk');
+  const rem = stepCatcherToward(c, wx, wz, 2.3, dt, true);
+  c.P.root.position.set(c.x, groundY(c.x, c.z), c.z);
+  c.P.root.rotation.y = c.yaw;
+  personUpdate(c.P, dt, rem > 0.08);
+  c.t += dt;
+  if (rem < 0.45 || c.t > 12) {
+    c.exitStep = (c.exitStep || 0) + 1;
+    if (c.exitStep >= pts.length || c.t > 12) {
+      if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = false;
+      removePerson(c.P);
+      const idx = CATCH.list.indexOf(c); if (idx >= 0) CATCH.list.splice(idx, 1);
+      if (V.officer === c) V.officer = null;
+      // Now the van smoothly drives back out along North Road -> Animal Control Ave -> Main Street!
+      V.state = 'drive'; V.wp = 5; V.cd = 24;
+    }
+  }
+}
+
+// hold the cat in the carrier / van / cage
 function holdCat(dt) {
-  if (CATCH.ride && CATCH.ride.phase === 'struggle' && CATCH.held && CATCH.held.carrier) { const v = new THREE.Vector3(); CATCH.held.carrier.getWorldPosition(v); const jt = performance.now() / 55; cat.pos.set(v.x + Math.sin(jt) * 0.12, 0.06 + Math.abs(Math.cos(jt)) * 0.08, v.z + Math.cos(jt) * 0.12); cat.yaw = CATCH.held.yaw + Math.sin(jt * 0.7) * 0.6; }
-  else if (CATCH.ride && CATCH.ride.phase === 'drive') { cat.pos.set(VAN_PATROL.x, 0.9, VAN_PATROL.z); cat.yaw = VAN_PATROL.yaw; }
-  else if (CATCH.held && CATCH.held.carrier) { const v = new THREE.Vector3(); CATCH.held.carrier.getWorldPosition(v); cat.pos.set(v.x, v.y + 0.04, v.z); cat.yaw = CATCH.held.yaw + Math.PI / 2; }
-  else if (CATCH.inCage) { cat.pos.set(CATCH.inCage.x, 0.06, CATCH.inCage.z); }
+  if (CATCH.ride && CATCH.ride.phase === 'struggle' && CATCH.held && CATCH.held.carrier) {
+    const v = new THREE.Vector3(); CATCH.held.carrier.getWorldPosition(v);
+    const jt = performance.now() / 55;
+    cat.pos.set(v.x + Math.sin(jt) * 0.12, 0.06 + Math.abs(Math.cos(jt)) * 0.08, v.z + Math.cos(jt) * 0.12);
+    cat.yaw = CATCH.held.yaw + Math.sin(jt * 0.7) * 0.6;
+  } else if (CATCH.ride && CATCH.ride.phase === 'drive') {
+    cat.pos.set(VAN_PATROL.x, 1.0, VAN_PATROL.z); cat.yaw = VAN_PATROL.yaw;
+  } else if (CATCH.held && CATCH.held.carrier) {
+    const v = new THREE.Vector3(); CATCH.held.carrier.getWorldPosition(v);
+    cat.pos.set(v.x, v.y + 0.04, v.z); cat.yaw = CATCH.held.yaw + Math.PI / 2;
+  } else if (CATCH.inCage) {
+    cat.pos.set(CATCH.inCage.x, 0.09, CATCH.inCage.z);
+  }
   cat.vy = 0; cat.grounded = true; cat.speed = 0; cat.actSpeed = 0;
   if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
-  try { playAnim('idle'); if (cat.mixer) {} } catch (e) {}
+  try { playAnim('idle'); } catch (e) {}
   if (cat.model) cat.model.rotation.z *= 0.85;
 }
 
@@ -6083,7 +6482,7 @@ W.context = function (a) {
     const fd = Math.hypot(cat.pos.x - FISHSPOT.x, cat.pos.z - FISHSPOT.z);
     if (fd < 1.8 && !FISH.on) return { kind: 'act', ico: '🎣', fx: '🐟', x: FISHSPOT.x, z: FISHSPOT.z - 1.5, y: 0, fn: fishStart };
     const sh = shopSpot(); if (sh && Math.hypot(cat.pos.x - sh.x, cat.pos.z - sh.z) < 1.8) return { kind: 'act', ico: '🛍️', fx: '🧸', x: sh.x, z: sh.z, fn: () => { actNarr('Shop'); openShop(); } };
-    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.3) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
+    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive || (typeof MP !== 'undefined' && MP && MP.enabled && MP.remoteInCage(k.i))) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.4) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
     for (const c of CRIT) if (c.away <= 0 && c.obj.visible && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.3) return { kind: 'act', ico: c.kind === 'butterfly' ? '🦋' : '🐭', fx: '🐾', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); cat.state = 'pounce'; cat.stateT = 0.35; catchCritter(c); } };
     for (const c of CATCH.list) if ((c.state === 'sneak' || c.state === 'grab') && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.8) return { kind: 'act', ico: '🐾', fx: '💫', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); try { clawSwipe(); } catch (e) { swatCatcher(c); } } };
   }
@@ -6116,15 +6515,20 @@ function updateActs(dt) {
 }
 const _uca = updateCourseAssist;
 updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
-// start-up: restore placed furniture, today's quests, a treasure on the map
+
+// start-up: preload catcher/van/carrier GLBs, wire building door actors, restore decor/quests/treasure
 (function actsInit() {
+  W.extraDoorActors = () => CATCH.list.filter(c => c.P && c.P.root && c.P.root.visible).map(c => ({ x: c.x, z: c.z }));
+  for (const p of ['models/catcher.glb', 'models/catcher2.glb', 'models/catcher_female.glb', 'models/carrier.glb', 'models/van.glb']) {
+    actGlb(p).catch(() => {});
+  }
   const D = decorSave(); for (const p of D.placed) decorPlaceObj(p);
   dqEnsure(); dqBtn.classList.toggle('dot', save.daily.list.some(x => !x.done));
   if (save.treasure) { Object.assign(TREASURE, save.treasure, { on: true, digs: 0 }); W.places.push({ id: 'treasure', icon: '❌', label: 'Treasure hunt', x: TREASURE.pinX, z: TREASURE.pinZ, area: W.areaOf(TREASURE.pinX, TREASURE.pinZ) }); }
   else setTimeout(treasureNew, 1500);
-  if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Catcher Hideout', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3, area: 'town' });
+  if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Animal Control', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3.2, area: 'town' });
 })();
-window.__acts = { FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;
@@ -6149,17 +6553,22 @@ try {
 const _updMus2 = updateMusic;
 updateMusic = function (dt) { if (AUDIO_AWAY) return; return _updMus2(dt); };
 
-// ---------- patrolling white animal control van (t239u): drives town routes, stops when it spots a pet, officer hops out ----------
+// ---------- patrolling white Animal Control van: strictly on asphalt roads, OBB + forward safety brake ----------
 const VAN_ROUTE = [
-  [-22, -13], [18, -13], [58, -13], [93, -13], [116, -13], [93, -13], [58, -13], [18, -13],
+  [-22, -13], [18, -13], [58, -13], [93, -13], [126, -13],
+  [126, -50], [126, -84], [112, -84], [126, -84], [126, -50], [126, -13],
+  [93, -13], [58, -13], [18, -13],
 ];
-const VAN_PATROL = { made: false, obj: null, wp: 0, x: 58, z: -13, yaw: Math.PI / 2, speed: 0, state: 'drive', officer: null, cd: 10, t: 0 };
+const VAN_PATROL = { made: false, obj: null, wp: 2, x: 58, z: -13, yaw: Math.PI / 2, speed: 0, state: 'drive', officer: null, cd: 10, t: 0, braked: false };
+
 function makePatrolVan() {
   if (VAN_PATROL.made) return; VAN_PATROL.made = true;
   const v = new THREE.Group(), ph = new THREE.Group(), trim = primMat('#5b7da8');
   const vb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 4.2), primMat('#f4f6f8')); vb.position.y = 1.15; ph.add(vb);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); ph.add(cab);
   const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; ph.add(vs);
-  v.add(ph); v.position.set(VAN_PATROL.x, 0, VAN_PATROL.z); scene.add(v); VAN_PATROL.obj = v;
+  for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 16), primMat('#333')); wh.rotation.z = Math.PI / 2; wh.position.set(sx * 0.95, 0.38, sz); ph.add(wh); }
+  v.add(ph); v.position.set(VAN_PATROL.x, 0, VAN_PATROL.z); v.rotation.y = VAN_PATROL.yaw; scene.add(v); VAN_PATROL.obj = v;
   if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
     const vm = gl.scene.clone(true);
     const bb = new THREE.Box3().setFromObject(vm), sz = bb.getSize(new THREE.Vector3()), sc = 4.6 / Math.max(0.01, sz.x, sz.z);
@@ -6171,6 +6580,39 @@ function makePatrolVan() {
     v.remove(ph); v.add(vm); v.userData.loaded = true;
   }).catch(() => {});
 }
+
+// Oriented bounding box & forward safety brake (2.2m x 4.8m): never clip through pets, catchers, or carriers!
+function vanForwardBlocked(V) {
+  const sy = Math.sin(V.yaw), cy = Math.cos(V.yaw);
+  const checkPt = (px, pz) => {
+    const rx = px - V.x, rz = pz - V.z;
+    const fwd = rx * sy + rz * cy;
+    const lat = rx * cy - rz * sy;
+    return fwd > -0.4 && fwd < 5.2 && Math.abs(lat) < 1.65;
+  };
+  if (!cat.caught && checkPt(cat.pos.x, cat.pos.z)) return true;
+  for (const n of npcs) if (n.pos && n.model && checkPt(n.pos.x, n.pos.z)) return true;
+  for (const c of CATCH.list) if (c.P && c.P.root && c.P.root.visible && checkPt(c.x, c.z)) return true;
+  return false;
+}
+
+function vanPushOutOBB(V) {
+  if (cat.caught) return;
+  const sy = Math.sin(V.yaw), cy = Math.cos(V.yaw);
+  const rx = cat.pos.x - V.x, rz = cat.pos.z - V.z;
+  const fwd = rx * sy + rz * cy;
+  const lat = rx * cy - rz * sy;
+  const halfL = 2.55, halfW = 1.28;
+  if (Math.abs(fwd) < halfL && Math.abs(lat) < halfW) {
+    const penF = halfL - Math.abs(fwd), penL = halfW - Math.abs(lat);
+    let nf = fwd, nl = lat;
+    if (penL < penF) nl = (lat >= 0 ? 1 : -1) * (halfW + 0.06);
+    else nf = (fwd >= 0 ? 1 : -1) * (halfL + 0.06);
+    const nx = V.x + nf * sy + nl * cy, nz = V.z + nf * cy - nl * sy;
+    if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; }
+  }
+}
+
 function updatePatrolVan(dt) {
   if (!started) return;
   if (!W.isAway()) { if (VAN_PATROL.obj) VAN_PATROL.obj.visible = false; return; }
@@ -6178,46 +6620,272 @@ function updatePatrolVan(dt) {
   const V = VAN_PATROL; V.obj.visible = true;
   if (V.cd > 0) V.cd -= dt;
   const dc = Math.hypot(cat.pos.x - V.x, cat.pos.z - V.z);
-  if (V.state === 'loading') return;
+  V.braked = false;
+
+  if (V.state === 'loading' || V.state === 'unloading' || V.state === 'approach') {
+    vanPushOutOBB(V);
+    return;
+  }
+
   if (V.state === 'drive') {
-    const [tx, tz] = VAN_ROUTE[V.wp];
-    const dx = tx - V.x, dz = tz - V.z, d = Math.hypot(dx, dz);
-    if (d < 1.2) V.wp = (V.wp + 1) % VAN_ROUTE.length;
-    else {
-      const wantYaw = Math.atan2(dx, dz);
-      let da = wantYaw - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
-      V.yaw += da * Math.min(1, dt * 4);
-      const maxSp = isCalm() ? 2.6 : 4.2;
-      V.speed += (maxSp - V.speed) * Math.min(1, dt * 2.5);
+    if (vanForwardBlocked(V)) {
+      // Smooth full safety brake whenever a pet, catcher, or carrier is ahead!
+      V.braked = true;
+      V.speed = Math.max(0, V.speed - dt * 11);
       V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+    } else {
+      const [tx, tz] = VAN_ROUTE[V.wp];
+      const dx = tx - V.x, dz = tz - V.z, d = Math.hypot(dx, dz);
+      if (d < 1.3) V.wp = (V.wp + 1) % VAN_ROUTE.length;
+      else {
+        const wantYaw = Math.atan2(dx, dz);
+        let da = wantYaw - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+        V.yaw += da * Math.min(1, dt * 4.5);
+        const maxSp = isCalm() ? 3.2 : (Math.abs(da) > 0.45 ? 3.4 : 5.2);
+        V.speed += (maxSp - V.speed) * Math.min(1, dt * 2.8);
+        V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+      }
     }
-    // spot the player outdoors -> pull up and deploy an officer!
-    const roaming = CATCH.list.filter(x => x.role !== 'guard').length;
-    if (V.cd <= 0 && dc < 12 && !catHidden() && catchersAllowed() && roaming < 2 && !V.officer) {
+    // Spot the player outdoors -> pull up and smoothly brake to a complete stop before officer steps out!
+    const roaming = CATCH.list.filter(x => x.role !== 'guard' && x.state !== 'exitCenter').length;
+    if (V.cd <= 0 && dc < 13 && !catHidden() && catchersAllowed() && roaming < 2 && !V.officer) {
       V.state = 'braking'; V.t = 0; spawnHeart(V.x, 2.6, V.z, '🚐');
     }
   } else if (V.state === 'braking') {
-    V.speed = Math.max(0, V.speed - dt * 7); V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+    V.speed = Math.max(0, V.speed - dt * 8.5);
+    V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
     V.t += dt;
-    if (V.speed <= 0.1 || V.t > 1.0) {
-      V.state = 'stopped'; V.speed = 0;
-      const ox = V.x - Math.cos(V.yaw) * 1.6, oz = V.z + Math.sin(V.yaw) * 1.6;
+    if (V.speed <= 0.08 || V.t > 1.2) {
+      V.state = 'stopped'; V.speed = 0; V.t = 0;
+      const sx = V.x - Math.cos(V.yaw) * 1.25, sz = V.z + Math.sin(V.yaw) * 1.25;
+      const ex = V.x - Math.cos(V.yaw) * 2.35, ez = V.z + Math.sin(V.yaw) * 2.35;
       const slot = (CATCH.patrolSeq++ % 2 === 0) ? 'catcher' : 'catcher_patrol2';
-      const P = makePerson(slot, 1), bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
-      const oc = { P, x: ox, z: oz, yaw: Math.atan2(cat.pos.x - ox, cat.pos.z - oz), hp: 100, state: 'sneak', t: 0, bar, carrier: null, role: 'patrol', fromVan: true };
-      P.root.position.set(ox, 0, oz); CATCH.list.push(oc); V.officer = oc;
+      const P = makePerson(slot, 1), bar = hpBar(); bar.position.y = 2.15; P.root.add(bar);
+      const cue = emojiSprite('🚐', 0.55); cue.position.y = 2.55; P.root.add(cue);
+      const oc = { P, x: sx, z: sz, exitTx: ex, exitTz: ez, yaw: Math.atan2(ex - sx, ez - sz), hp: 100, state: 'exitVan', t: 0, chaseT: 0, bar, cue, carrier: null, role: 'patrol', fromVan: true };
+      P.root.position.set(sx, 0, sz); CATCH.list.push(oc); V.officer = oc;
       actNarr('Catchers'); actSay('Uh oh! A catcher! Run!');
     }
   } else if (V.state === 'stopped') {
+    V.speed = 0;
     if (!V.officer || !CATCH.list.includes(V.officer)) { V.officer = null; V.state = 'drive'; V.cd = 20; }
   }
   V.obj.position.set(V.x, Math.sin(performance.now() / 90) * (V.speed > 0.3 ? 0.015 : 0), V.z);
   V.obj.rotation.y = V.yaw;
-  // keep player from walking through the van
-  if (!cat.caught && dc < 2.3) {
-    const ux = (cat.pos.x - V.x) / Math.max(0.01, dc), uz = (cat.pos.z - V.z) / Math.max(0.01, dc);
-    const nx = V.x + ux * 2.35, nz = V.z + uz * 2.35;
-    if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; }
-  }
+  vanPushOutOBB(V);
 }
 window.__acts.VAN_PATROL = VAN_PATROL;
+
+// ===================== MULTIPLAYER + CLANS + CO-OP CAGE RESCUE (GFA-3) =====================
+const MP_PRESET_NAMES = new Set([
+  ...Object.values(ANIMALS).map(a => a.name),
+  ...NAME_PICKS.map(p => p[1]),
+]);
+function mpSanitizeName(n) {
+  if (typeof n === 'string' && MP_PRESET_NAMES.has(n)) return n;
+  return (ANIMALS[activeId] && ANIMALS[activeId].name) || 'Sunny';
+}
+
+let mpPendingRoom = 'pub-1', mpPendingCode = null;
+const mpCodeDraft = [];
+let clanPickBadge = CLAN_BADGES[0].id, clanPickNameIdx = 0;
+
+const MP = createMultiplayer({
+  scene,
+  camera,
+  getCat: () => cat,
+  getActiveId: () => activeId,
+  getSafeName: () => mpSanitizeName(catName()),
+  getAnim: () => cat._animName || 'idle',
+  getCageIdx: () => (CATCH.inCage ? CATCH.inCage.i : -1),
+  buildBody,
+  attachBody,
+  playAnimOn,
+  headBubble,
+  canTalk,
+  say,
+  animalSound,
+  spawnHeart,
+  sfx,
+  getHide: () => HIDE,
+  worldCoin,
+  addActXp: n => { save.actXp = (save.actXp || 0) + (n || 1); persist(); updateStatus(); },
+  findWheelItem,
+  wheelLineFor: (it, id) => wheelLine(it, id),
+  chip,
+  unchipIf: needle => { if (actHud.innerHTML.includes(needle)) { unchip(); return true; } return false; },
+  validAnimal: id => !!ANIMALS[id],
+  sanitizeName: mpSanitizeName,
+  onRescuedByFriend: byName => {
+    if (CATCH.inCage) openCage(CATCH.inCage, false);
+    chip('💖 ' + byName + ' 🔓');
+    setTimeout(() => { if (actHud.innerHTML.includes(byName)) unchip(); }, 3500);
+  },
+  onStatus: () => { updateMpHud(); },
+  onClanUi: () => { if (!$('clanModal').classList.contains('hidden')) renderClanModal(); updateMpHud(); },
+});
+window.__mp = MP;
+
+function updateMpHud() {
+  const chipEl = $('mpChip'), clanBtn = $('btnClan');
+  if (!chipEl || !clanBtn) return;
+  const on = !!save.multiplayer;
+  chipEl.classList.toggle('hidden', !on);
+  clanBtn.classList.toggle('hidden', !on);
+  if (!on) return;
+  const code = MP.codeString();
+  if (MP.status === 'connected') {
+    chipEl.classList.remove('warn');
+    chipEl.textContent = (code ? code + ' · ' : '🌍 ') + MP.playerCount();
+  } else if (MP.status === 'connecting') {
+    chipEl.classList.add('warn'); chipEl.textContent = '📡 ...';
+  } else {
+    chipEl.classList.add('warn'); chipEl.textContent = '📡 Offline';
+  }
+  clanBtn.textContent = MP.clan ? MP.clan.ico : '🛡️';
+}
+
+// ---- Title screen: Play Alone vs Play Together ----
+const _titlePlay0 = $('btnTitlePlay').onclick;
+$('btnTitlePlay').onclick = () => {
+  save.multiplayer = false; persist();
+  MP.disconnect();
+  updateMpHud();
+  if (_titlePlay0) _titlePlay0();
+};
+
+function renderCodeSlots() {
+  const slots = $('mpCodeSlots');
+  if (!slots) return;
+  slots.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const sp = document.createElement('span');
+    if (mpCodeDraft[i] != null) { sp.textContent = CODE_ICONS[mpCodeDraft[i]]; sp.className = 'filled'; }
+    else sp.textContent = '❓';
+    slots.appendChild(sp);
+  }
+  const j = $('btnMpJoinCode'); if (j) j.disabled = mpCodeDraft.length !== 4;
+}
+
+function openMpLobby() {
+  ac();
+  $('title').classList.add('hidden');
+  $('mpLobby').classList.remove('hidden');
+  const pad = $('mpCodePad');
+  if (pad && !pad.children.length) {
+    CODE_ICONS.forEach((ico, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = ico; b.setAttribute('aria-label', 'icon ' + (idx + 1));
+      b.onclick = () => {
+        if (mpCodeDraft.length < 4) { mpCodeDraft.push(idx); renderCodeSlots(); try { sfx.pop(); } catch (e) {} }
+      };
+      pad.appendChild(b);
+    });
+  }
+  renderCodeSlots();
+}
+
+function enterMpPicker(roomId, codeArr) {
+  save.multiplayer = true;
+  if (!MP_PRESET_NAMES.has(catName())) { delete save.catNames[activeId]; }
+  persist();
+  mpPendingRoom = roomId; mpPendingCode = codeArr;
+  $('mpLobby').classList.add('hidden');
+  $('start').classList.remove('hidden');
+  $('psCoinN').textContent = save.coins || 0;
+  showPickTab('pick');
+  enterStudio();
+  updateMpHud();
+}
+
+if ($('btnTitleMp')) $('btnTitleMp').onclick = openMpLobby;
+if ($('btnMpBack')) $('btnMpBack').onclick = () => { $('mpLobby').classList.add('hidden'); $('title').classList.remove('hidden'); };
+if ($('btnMpPublic')) $('btnMpPublic').onclick = () => enterMpPicker('pub-1', null);
+if ($('btnMpMakeCode')) $('btnMpMakeCode').onclick = () => {
+  mpCodeDraft.length = 0;
+  for (let i = 0; i < 4; i++) mpCodeDraft.push(Math.floor(Math.random() * CODE_ICONS.length));
+  renderCodeSlots(); try { sfx.pop(); } catch (e) {}
+};
+if ($('btnMpClearCode')) $('btnMpClearCode').onclick = () => { mpCodeDraft.length = 0; renderCodeSlots(); };
+if ($('btnMpJoinCode')) $('btnMpJoinCode').onclick = () => {
+  if (mpCodeDraft.length !== 4) return;
+  const arr = mpCodeDraft.slice(0, 4);
+  enterMpPicker(MP.codeToRoomId(arr), arr);
+};
+
+// Connect to the chosen multiplayer room once the player hits Play (and passes house pick if needed)
+$('btnPlay').addEventListener('click', () => {
+  if (!save.multiplayer) return;
+  if (!groupOf() && !housePicked && $('housePick') && !$('housePick').classList.contains('hidden')) return;
+  if (!MP.enabled || MP.roomId !== mpPendingRoom) MP.connect(mpPendingRoom, mpPendingCode);
+  updateMpHud();
+});
+
+window.__mpAfterHouse = () => {
+  if (save.multiplayer && (!MP.enabled || MP.roomId !== mpPendingRoom)) {
+    MP.connect(mpPendingRoom, mpPendingCode);
+    updateMpHud();
+  }
+};
+$('hpList').addEventListener('click', () => setTimeout(() => window.__mpAfterHouse && window.__mpAfterHouse(), 400));
+
+// ---- Clan Panel (Create / Join / Quests / Preset Clan Chat) ----
+function renderClanModal() {
+  const body = $('clanBody'); if (!body) return;
+  const rc = $('clanRoomCode');
+  if (rc) rc.textContent = MP.codeString() ? '🔑 ' + MP.codeString() : '🌍 ' + MP.roomId;
+  if (MP.clan) {
+    const c = MP.clan;
+    $('clanTitle').textContent = c.ico + ' ' + c.name;
+    const q = CLAN_QUESTS[c.questIdx % CLAN_QUESTS.length];
+    const pct = Math.min(100, Math.round((c.questN || 0) / q.goal * 100));
+    const mates = [mpSanitizeName(catName()) + ' (You)'];
+    for (const r of MP.remotes.values()) if (r.clan && r.clan.id === c.id) mates.push(r.name + (r.cageIdx >= 0 ? ' 🔒' : ''));
+    const chatHtml = MP.clanChat.length
+      ? MP.clanChat.slice(-6).map(m => '<div class="clanChatMsg">' + m.badge + ' <b>' + m.from + ':</b> ' + m.ico + ' ' + m.label + '</div>').join('')
+      : '<div class="clanChatMsg">💬 Use the Chat Wheel to talk with your clan!</div>';
+    body.innerHTML =
+      '<div class="clanSec"><h3>🎯 Clan Quest</h3>' +
+        '<div class="clanRow"><span>' + q.ico + ' ' + q.label + '</span><span class="clanQBar"><i style="width:' + pct + '%"></i></span><span>' + (c.questN || 0) + '/' + q.goal + '</span></div>' +
+      '</div>' +
+      '<div class="clanSec"><h3>🐾 Clanmates (' + mates.length + ')</h3>' +
+        mates.map(m => '<div class="clanRow"><span>' + c.ico + ' ' + m + '</span></div>').join('') +
+      '</div>' +
+      '<div class="clanSec"><h3>💬 Clan Chat (Preset)</h3><div class="clanChatLog">' + chatHtml + '</div>' +
+        '<button id="btnClanChatWheel" class="cozyPill go" style="width:100%">💬 Open Chat Wheel</button>' +
+      '</div>' +
+      '<button id="btnClanLeave" class="cozyPill" style="margin-bottom:8px">🚪 Leave Clan</button>';
+    body.querySelector('#btnClanChatWheel').onclick = () => { closeClanModal(); openWheel(); };
+    body.querySelector('#btnClanLeave').onclick = () => { MP.leaveClan(); renderClanModal(); };
+  } else {
+    $('clanTitle').textContent = '🛡️ Clans';
+    const others = [...MP.knownClans.values()];
+    const joinHtml = others.length
+      ? others.map(cl => '<div class="clanRow"><span>' + cl.ico + ' ' + cl.name + ' (' + Math.max(1, cl.members.size) + ')</span><button class="cozyPill go" data-join="' + cl.id + '">Join</button></div>').join('')
+      : '<div class="clanChatMsg">No clans in this room yet — make one below!</div>';
+    const badgesHtml = CLAN_BADGES.map(b => '<button class="clanBadgeBtn' + (b.id === clanPickBadge ? ' sel' : '') + '" data-b="' + b.id + '" style="background:' + b.color + '33">' + b.ico + '</button>').join('');
+    const namesHtml = CLAN_NAMES.map((nm, i) => '<button class="clanNameBtn' + (i === clanPickNameIdx ? ' sel' : '') + '" data-ni="' + i + '">' + nm + '</button>').join('');
+    body.innerHTML =
+      '<div class="clanSec"><h3>🤝 Join a Clan</h3>' + joinHtml + '</div>' +
+      '<div class="clanSec"><h3>✨ Create a Clan</h3>' +
+        '<div class="clanBadgeGrid">' + badgesHtml + '</div>' +
+        '<div class="clanNameGrid">' + namesHtml + '</div>' +
+        '<button id="btnClanCreate" class="cozyPill go" style="width:100%">🛡️ Create Clan</button>' +
+      '</div>';
+    body.querySelectorAll('[data-join]').forEach(btn => { btn.onclick = () => { MP.joinClan(btn.dataset.join); renderClanModal(); }; });
+    body.querySelectorAll('[data-b]').forEach(btn => { btn.onclick = () => { clanPickBadge = btn.dataset.b; renderClanModal(); }; });
+    body.querySelectorAll('[data-ni]').forEach(btn => { btn.onclick = () => { clanPickNameIdx = +btn.dataset.ni; renderClanModal(); }; });
+    body.querySelector('#btnClanCreate').onclick = () => { MP.createClan(clanPickBadge, clanPickNameIdx); renderClanModal(); };
+  }
+}
+
+function openClanModal() {
+  if (!save.multiplayer) return;
+  closeWheel();
+  renderClanModal();
+  $('clanModal').classList.remove('hidden');
+}
+function closeClanModal() { $('clanModal').classList.add('hidden'); }
+if ($('btnClan')) $('btnClan').onclick = openClanModal;
+if ($('mpChip')) $('mpChip').onclick = openClanModal;
+if ($('btnClanClose')) $('btnClanClose').onclick = closeClanModal;

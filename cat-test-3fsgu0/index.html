@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#bfe3f5">
 <title>Cat House (working title)</title>
-<link rel="stylesheet" href="style.css?v=20261217c">
+<link rel="stylesheet" href="style.css?v=20261217e">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
@@ -26,8 +26,10 @@
     <div id="stars" aria-label="stars"><span id="starCount">⭐ 0</span></div>
     <div id="skyChip" aria-label="weather">☀️</div>
     <div id="coinPill" aria-label="coins"><span id="coinCount">🪙 0</span><span id="yarnCount" class="hidden">🧶 0/8</span></div>
+    <button id="mpChip" class="hidden" aria-label="multiplayer status">🌍 1</button>
     <div id="goals"></div>
     <div id="topbtns">
+      <button id="btnClan" class="round hidden" aria-label="clan">🛡️</button>
       <button id="btnMute" class="round hidden" aria-label="sound">🔊</button>
       <button id="btnCloset" class="round" aria-label="customize">🎀</button>
       <button id="btnParent" class="round hidden" aria-label="parents">👪</button>
@@ -80,7 +82,7 @@
         <div class="psLbl">🏷️</div>
         <div id="psNameNow" class="psNameNow">Luna</div>
         <div id="psNames"></div>
-        <div class="psTypeRow"><button id="psType" class="cozyPill small" aria-label="type a name">✏️ <span>ABC</span></button><input id="psNameInput" class="hidden" maxlength="12" autocomplete="off" spellcheck="false" aria-label="cat name"><button id="psTypeOk" class="cozyPill small hidden" aria-label="ok">✅</button></div>
+        <div class="psTypeRow" style="display:none"><button id="psType" class="cozyPill small" aria-label="type a name">✏️ <span>ABC</span></button><input id="psNameInput" class="hidden" maxlength="12" autocomplete="off" spellcheck="false" aria-label="cat name"><button id="psTypeOk" class="cozyPill small hidden" aria-label="ok">✅</button></div>
         <div class="psGender"><button id="gBoy" class="gBtn boy" aria-label="boy"><span>♂</span></button><button id="gGirl" class="gBtn girl" aria-label="girl"><span>♀</span></button></div>
       </div>
     </div>
@@ -196,7 +198,38 @@
     <div class="titleCats"><img src="assets/pics/lexie.webp" alt=""><img src="assets/pics/luna.webp" alt="" class="mid"><img src="assets/pics/lavender.webp" alt=""></div>
     <h1 class="gameTitle">Cat House</h1>
     <p class="sub">working title</p>
-    <button id="btnTitlePlay" class="picBtn bigPlay" aria-label="play"><span class="pbIco">▶️</span><span class="pbLbl">Play</span></button>
+    <div class="titleBtns">
+      <button id="btnTitlePlay" class="picBtn bigPlay" aria-label="play alone"><span class="pbIco">🐱</span><span class="pbLbl">Play Alone</span></button>
+      <button id="btnTitleMp" class="picBtn bigPlay mpPlay" aria-label="play together"><span class="pbIco">🌍</span><span class="pbLbl">Play Together</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Multiplayer Lobby (Public World + Picture Friend Code, zero typing) -->
+<div id="mpLobby" class="screen hidden">
+  <div class="card cozyCard mpCard">
+    <h2>🌍 Play Together</h2>
+    <button id="btnMpPublic" class="picBtn mpBigGo" aria-label="public world"><span class="pbIco">🌍</span><span class="pbLbl">Public World</span></button>
+    <div class="mpCodeBox">
+      <div class="mpCodeHead">🔑 Picture Friend Code</div>
+      <div class="mpCodeSlots" id="mpCodeSlots"><span>❓</span><span>❓</span><span>❓</span><span>❓</span></div>
+      <div class="mpCodePad" id="mpCodePad"></div>
+      <div class="mpCodeActs">
+        <button id="btnMpMakeCode" class="cozyPill" aria-label="make friend code">🎲 Make Code</button>
+        <button id="btnMpClearCode" class="cozyPill" aria-label="clear code">🧹</button>
+        <button id="btnMpJoinCode" class="cozyPill go" aria-label="join with pictures" disabled>✅ Join</button>
+      </div>
+    </div>
+    <div class="row"><button id="btnMpBack" class="picBtn small" aria-label="back"><span class="pbIco">↩️</span><span class="pbLbl">Back</span></button></div>
+  </div>
+</div>
+
+<!-- Clan Panel (Create / Join / Quests / Preset Clan Chat) -->
+<div id="clanModal" class="screen hidden">
+  <div class="card cozyCard clanCard">
+    <div class="clanHead"><h2 id="clanTitle">🛡️ Clans</h2><span id="clanRoomCode" class="clanRoomCode"></span></div>
+    <div id="clanBody"></div>
+    <div class="row"><button id="btnClanClose" class="picBtn small" aria-label="done"><span class="pbIco">✅</span><span class="pbLbl">Done</span></button></div>
   </div>
 </div>
 
@@ -253,6 +286,6 @@
   <div id="wheelBubbles"></div>
 </div>
 
-<script type="module" src="js/game.js?v=20261217c"></script>
+<script type="module" src="js/game.js?v=20261217e"></script>
 </body>
 </html>
