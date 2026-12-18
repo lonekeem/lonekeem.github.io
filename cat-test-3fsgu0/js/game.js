@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218m';
-import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218j';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218m';
+import { createWorld } from './world.js?v=20261218n';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218n';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218n';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218n';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1013,6 +1014,7 @@ const GOALS = [
 const progress = {};
 function goalDone(g) { return !!save.goals[g.id]; }
 function addProgress(id, n = 1) {
+  try { rwEvent(id, n); } catch (e) {}
   const g = GOALS.find(x => x.id === id); if (!g || goalDone(g)) return;
   progress[id] = (progress[id] || 0) + n;
   if (progress[id] >= g.need) { save.goals[id] = true; persist(); reward(g); }
@@ -1428,14 +1430,14 @@ function doAction(a) {
   ac();
   if (a === 'meow') {
     cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.4 : 0.6;   // Act Cute while meowing
-    sfx.meow();
+    sfx.meow(); try { rwEvent('meow'); } catch (e) {}
     spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬');
     const nb = nearestNpc(1.1);
     if (nb && !(nearDoor() && interact.door.target === 0)) { boopNpc(nb); return; }
     if (nearDoor() && interact.door.target === 0) {
       interact.door.target = 1; sfx.door(); sayAction('doorOpen'); addProgress('door');
-    } else if (nearDoor()) { noteSpoken(activeId, 'doorAsk', 'meowBtn'); say(L('doorAsk')); }
-    else { noteSpoken(activeId, 'meow', 'meowBtn'); say(L('meow')); }
+    }
+    // Real recorded cat meow already played via sfx.meow() above — never speak the word "Meow!" redundantly
   } else if (a === 'jump') {
     wakeUp();
     cat.jumpPressAt = performance.now();
@@ -1483,7 +1485,7 @@ function nearestPlatform() {
   return best;
 }
 function launchJump() {
-  window.__jumps = (window.__jumps || 0) + 1; if (performance.now() - (cat.jumpPressAt || -1e9) > 400) window.__autoJumps = (window.__autoJumps || 0) + 1;
+  window.__jumps = (window.__jumps || 0) + 1; try { if (playing) rwEvent('jumps'); } catch (e) {} if (performance.now() - (cat.jumpPressAt || -1e9) > 400) window.__autoJumps = (window.__autoJumps || 0) + 1;
   const f = nearestPlatform();
   const need = f ? (f.h - cat.pos.y) : 0;
   // smooth arc: enough height to clear the target with a little room
@@ -1512,6 +1514,7 @@ function eatGrass(g) {
   g.eaten++;
   spawnHeart(g.x, 0.6, g.z, '🌿');
   addProgress('grass');
+  try { rwGrassEaten(g); } catch (e) {}
 }
 
 // One action button that changes picture to do the nearby thing.
@@ -1686,13 +1689,12 @@ function solidAt(x, z, y, r, who) {
   return null;
 }
 function inCubby(a) { const c = interact.catTreeCubby; return !!c && a.pos.y < 0.05 && dist2(a.pos.x, a.pos.z, c.x, c.z) < 0.45; }
-// nearest free floor/platform spot around (x,z): search outward in rings
+// nearest free floor/platform spot around (x,z): search outward in gentle rings (never teleport across the yard)
 function nearestFree(x, z, y, r, who) {
-  const maxRad = who === cat ? 0.5 : 2.4;   // player: only a gentle small nudge, never a long teleport
+  const maxRad = who === cat ? 0.45 : 0.75;   // gentle local nudge only for both player and sisters
   for (let rad = 0.15; rad <= maxRad; rad += 0.15) {
     for (let k = 0; k < 16; k++) {
       const a = k / 16 * Math.PI * 2, nx = x + Math.cos(a) * rad, nz = z + Math.sin(a) * rad;
-      if (Math.abs(nx) > HX + 2 && false) continue;
       if (!solidAt(nx, nz, y, r, who)) return { x: nx, z: nz };
     }
   }
@@ -1717,8 +1719,18 @@ function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
   // inside a solid: if we are standing on top of something, stay on top; otherwise step out to the nearest free spot
   const top = groundHeightFor(a, a.pos.x, a.pos.z);
   if (!isPlayer && inside && top > 0.05 && a.pos.y < top - 0.05 && top - a.pos.y < 0.9) { a.pos.y = top; unstuckCount[isPlayer ? 'player' : 'npc']++; return; }
-  const f = nearestFree(a.pos.x, a.pos.z, Math.min(a.pos.y, 0.0) , r, a);
-  if (f) { a.pos.x = f.x; a.pos.z = f.z; if (!inside || a.pos.y < 0.05) {} a.pos.y = groundHeightFor(a, f.x, f.z) > a.pos.y ? a.pos.y : Math.max(0, groundHeightFor(a, f.x, f.z)); unstuckCount[isPlayer ? 'player' : 'npc']++; }
+  // Search at the cat's current floor height first so elevated cats on a porch/floor never snap down to yard grass
+  const searchY = Math.max(0, a.pos.y);
+  const f = nearestFree(a.pos.x, a.pos.z, searchY, r, a) || (searchY <= 0.15 ? nearestFree(a.pos.x, a.pos.z, 0, r, a) : null);
+  if (f) {
+    const newGh = Math.max(0, groundHeightFor(a, f.x, f.z));
+    // Never drop an elevated cat straight off a porch/floor onto the yard via unstuck
+    if (searchY <= 0.2 || Math.abs(newGh - searchY) <= 0.45) {
+      a.pos.x = f.x; a.pos.z = f.z;
+      a.pos.y = newGh > a.pos.y ? a.pos.y : newGh;
+      unstuckCount[isPlayer ? 'player' : 'npc']++;
+    }
+  }
   if (!isPlayer && a.task && !a.social) { a.phase = 'think'; a.task = null; a.t = 0.5; }
   if (!isPlayer) { a.socStuck = 0; a.stuck = 0; }
 }
@@ -2071,7 +2083,7 @@ let idleMeowT = 14;
 function updateToys(dt) {
   treatSpin += dt;
   idleMeowT -= dt;
-  if (idleMeowT <= 0) { const me = AC_().traits.meowEvery; idleMeowT = me * (1 + Math.random() * 0.7); if (playing && cat.speed < 0.1 && captionT <= 0 && !nap.on && cat.state !== 'eat' && performance.now() > eatQuietUntil) { sfx.meow(); spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬'); const idleKey = nearDoor() ? 'doorAsk' : 'meow'; if (spokeAgo(activeId) >= TALK.cooldown && (nearDoor() || Math.random() < TALK.idleChance)) { const il = L(idleKey); noteSpoken(activeId, il, 'idle'); say(il); } } }
+  if (idleMeowT <= 0) { const me = AC_().traits.meowEvery; idleMeowT = me * (1 + Math.random() * 0.7); if (playing && cat.speed < 0.1 && captionT <= 0 && !nap.on && cat.state !== 'eat' && performance.now() > eatQuietUntil) { sfx.meow(); spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬'); } }
   for (const t of treats) {
     if (t.taken) continue;
     t.m.rotation.y += dt * 1.5;
@@ -2230,6 +2242,7 @@ function buildCloset() {
   for (const [id, ico] of HATS) { const b = document.createElement('button'); b.className = 'opt' + (save.hat === id ? ' sel' : ''); b.textContent = ico; b.onclick = () => { save.hat = id; persist(); applyLook(); buildCloset(); sfx.pop(); }; h.appendChild(b); }
   const f = document.getElementById('optFur'); f.innerHTML = '<span style="font-size:30px">🎨</span>';
   for (const [id, col] of FURS) { const b = document.createElement('button'); b.className = 'opt' + (save.fur === id ? ' sel' : ''); b.innerHTML = '<span class="swatch" style="background:' + col + '"></span>'; b.onclick = () => { save.fur = id; persist(); applyLook(); buildCloset(); sfx.pop(); }; f.appendChild(b); }
+  try { rwExtendCloset(); } catch (e) {}
 }
 function openCloset(from) { closetReturn = from; buildCloset(); document.getElementById('closet').classList.remove('hidden'); if (from === 'game') playing = false; }
 document.getElementById('btnCloset').onclick = () => openCloset('game');
@@ -2315,6 +2328,7 @@ function loop() {
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
   safe('acc', () => updateAccessories());
+  safe('rewards', () => rwTick(dt));
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
@@ -2772,7 +2786,7 @@ const ACTIVITIES = {
     return { kind: 'sniff', x: o.x + 0.35, z: o.z + 0.35, h: 0, dur: 2, pose: 'sniff' };
   },
   stretch(n) { return { kind: 'stretch', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 3.5, pose: 'idle2' }; },
-  meowAt(n) { return { kind: 'meowAt', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.4, pose: 'meow', fx: '💬', say: 'npcMeow' }; },
+  meowAt(n) { return { kind: 'meowAt', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.4, pose: 'meow', fx: '💬' }; },
 };
 function chooseTask(n) {
   if (W.isAway()) return tagalongTask(n);
@@ -2990,7 +3004,7 @@ function updateNpc(n, dt) {
     }
   }
   // idle meows (Luna a lot, Lexie almost never)
-  if (n.meowT <= 0) { n.meowT = n.cfg.traits.meowEvery * (0.7 + Math.random() * 0.6); if (n.phase !== 'go' && n.state !== 'nap') { npcMeow(n); if (Math.random() < 0.35 * TALK.npcFactor && spokeAgo(n.id) >= TALK.cooldown / TALK.npcFactor) npcSay(n, 'npcMeow'); } }
+  if (n.meowT <= 0) { n.meowT = n.cfg.traits.meowEvery * (0.7 + Math.random() * 0.6); if (n.phase !== 'go' && n.state !== 'nap') { npcMeow(n); } }
   // pick the clip
   if (!n.hop && n.phase === 'do') {
     const p = n.task.pose;
@@ -3032,7 +3046,7 @@ function boopNpc(n, fromClaw = false) {
   cat.yaw = Math.atan2(n.pos.x - cat.pos.x, n.pos.z - cat.pos.z);
   if (!fromClaw) sfx.meow(activeId);   // a claw swipe makes only the claw sound
   spawnHeart((n.pos.x + cat.pos.x) / 2, 1.1, (n.pos.z + cat.pos.z) / 2, '💞');
-  addProgress('play');
+  addProgress('play'); try { rwEvent('boop'); } catch (e) {}
   const shy = n.cfg.traits.personalSpace > 0;
   if (n.task && n.task.pose === 'sleep') { spawnHeart(n.pos.x, n.pos.y + 0.8, n.pos.z, '💤'); return; }
   n.task = { kind: 'boop', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.2, pose: shy ? 'idle' : 'cute' };
@@ -3150,7 +3164,7 @@ function updateHeadBubbles(dt) {
 // ---------- wheel data (data-driven: per-animal lines; later animals / multiplayer reuse it) ----------
 // type: 'say' (just talk), or a game action. say[id] = the line (must exist in that cat's voice clips).
 const CHAT_WHEEL = [
-  { id: 'talk', icon: '💬', label: 'Talk', ui: 'Chat', items: [
+  { id: 'talk', icon: '💬', label: 'Chat', ui: 'Chat', items: [
     { id: 'hi', icon: '👋', label: 'Hi!', say: { luna: 'Hi!', lexie: "Hi... I'm Lexie.", lavender: 'Hi, hi!' }, react: 'look' },
     { id: 'follow', icon: '🐾', label: 'Follow me!', type: 'follow', say: { luna: 'Follow me!', lexie: 'Follow me... please?', lavender: 'Follow me!' } },
     { id: 'stop', icon: '✋', label: 'Stop', type: 'stop', say: { luna: 'Stop! Stay right there.', lexie: "Okay... I'll stay here.", lavender: "Okay, okay, I'll stop!" } },
@@ -3283,7 +3297,7 @@ function buildWheelBubbles() {
   tabs.style.right = ''; tabs.style.left = '50%'; tabs.style.transform = 'translateX(-50%)'; tabs.style.top = 'calc(max(8px, env(safe-area-inset-top)) + 56px)';
 }
 function openWheel() {
-  wheelOpen = true; $('minimap').style.visibility = 'hidden'; $('wheel').classList.remove('hidden'); $('chatBtn').classList.add('open');
+  wheelOpen = true; captionT = 0; if ($('caption')) $('caption').classList.add('hidden'); $('minimap').style.visibility = 'hidden'; $('wheel').classList.remove('hidden'); $('chatBtn').classList.add('open');
   buildWheelTabs(); buildWheelBubbles();
 }
 function closeWheel() { wheelOpen = false; $('minimap').style.visibility = ''; $('wheel').classList.add('hidden'); $('chatBtn').classList.remove('open'); }
@@ -3632,11 +3646,23 @@ function updateFollowHud() {
   $('followBtn').classList.toggle('on', !!FOLLOW.sister);
 }
 let followBtnNpc = null;
+function catcherAlertActive() {
+  if (typeof CATCH === 'undefined') return false;
+  if (CATCH.held || CATCH.inCage) return true;
+  if (CATCH.list && CATCH.list.some(c => c.state === 'sneak' || c.state === 'grab' || c.state === 'exitVan' || c.state === 'carry' || c.state === 'npcChase' || c.state === 'npcCarry')) return true;
+  if (captionT > 0 && /catcher/i.test(($('caption') && $('caption').textContent) || '')) return true;
+  return false;
+}
 function updateFollowBtn() {
   const fb = $('followBtn');
-  if (FOLLOW.sister) { followBtnNpc = FOLLOW.sister; }
-  else followBtnNpc = TAG.on || RACE.on ? null : nearestAnySister(2.6);
-  const show = !!followBtnNpc && playing && !wheelOpen;
+  const alertOn = catcherAlertActive();
+  if (alertOn) { followBtnNpc = null; }
+  else if (FOLLOW.sister) { followBtnNpc = FOLLOW.sister; }
+  else {
+    const near = TAG.on || RACE.on ? null : nearestAnySister(2.6);
+    followBtnNpc = (near && near.cfg && near.cfg.kind === 'cat') ? near : null;
+  }
+  const show = !!followBtnNpc && playing && !wheelOpen && !alertOn;
   fb.classList.toggle('hidden', !show);
   if (show && fb.dataset.pic !== followBtnNpc.cfg.pic) { fb.dataset.pic = followBtnNpc.cfg.pic; fb.querySelector('.fbPic').innerHTML = '<img alt="" src="' + followBtnNpc.cfg.pic + '">'; }
 }
@@ -5058,7 +5084,7 @@ clawSwipe = function () {
   if (cat.caught || cat.ride || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage))) return;
   if (SWIPE.t > 0.12) return;   // ignore mashing mid-swipe
   wakeUp();
-  SWIPE.dur = 0.42; SWIPE.t = SWIPE.dur; SWIPE.hitDone = false;
+  SWIPE.dur = 0.42; SWIPE.t = SWIPE.dur; SWIPE.hitDone = false; try { rwEvent('claw'); } catch (e) {}
   const atk = cat.actions && cat.actions.attack;
   SWIPE.clip = !!atk;
   if (atk) { try { atk.reset(); atk.setLoop(THREE.LoopOnce); atk.clampWhenFinished = true; atk.play(); if (cat.current && cat.current !== atk) atk.crossFadeFrom(cat.current, 0.08, false); cat.current = atk; SWIPE.dur = Math.min(0.65, Math.max(0.42, atk.getClip().duration)); SWIPE.t = SWIPE.dur; } catch (e) { SWIPE.clip = false; } }
@@ -5513,6 +5539,7 @@ function dqEnsure() {
   save.daily = { day: todayKey(), list, bonus: false }; persist(); return save.daily;
 }
 function dq(id, n = 1) {
+  try { if (id === 'rescue') rwEvent('escape', n); else if (id !== 'fish') rwEvent(id, n); } catch (e) {}
   if (typeof MP !== 'undefined' && MP && MP.enabled && ['fish', 'treasure', 'rescue'].includes(id)) MP.addClanQuestProgress(id, n);
   const D = dqEnsure(); const q = D.list.find(x => x.id === id && !x.done); if (!q) return;
   q.n = Math.min(q.goal, q.n + n);
@@ -6208,7 +6235,7 @@ function wiggleTap() {
   try { tone(540 + CATCH.wig * 360, 0.07, 'triangle', 0.08, 110); } catch (e) {}
   spawnHeart(cat.pos.x, cat.pos.y + 0.7, cat.pos.z, '🐾');
   chip('🐾 <span class="wig"><i style="width:' + Math.round(CATCH.wig * 100) + '%"></i></span>');
-  if (CATCH.wig >= 1) freeCat('wiggle');
+  if (CATCH.wig >= 1) { freeCat('wiggle'); try { rwEvent('escape'); } catch (e) {} }
 }
 
 function hasEscapeKey() { return playerLevel() >= ESCAPE_KEY_LVL; }
@@ -6729,7 +6756,7 @@ const ROAM_SPOTS = [
   [122.1, -30], [122.1, -50], [122.1, -68], [112, -80.1],
 ];
 const ROAM = { list: [], sisters: [], made: false, loading: false };
-function roamSafe(x, z) { return W.inHome(x, z) || inTreehouseKeepOut(x, z) || !!W.inBuilding(x, z); }
+function roamSafe(x, z) { return W.inHome(x, z) || inTreehouseKeepOut(x, z) || inSafeCorner(x, z) || !!W.inBuilding(x, z); }
 // buildings block roaming animals, except the Animal Control Center (rescued animals must be able to walk back out)
 function roamOtherBuilding(x, z) { const b = W.inBuilding(x, z); if (!b) return false; const ac = W.animalControl && W.animalControl.b; return b !== ac; }
 function inAnimalControl(x, z) { const ac = W.animalControl; return !!ac && Math.abs(x - ac.x) < ac.w / 2 + 0.3 && z < ac.z + ac.d / 2 + 0.3 && z > ac.z - ac.d / 2 - 0.3; }
@@ -7543,3 +7570,13 @@ function purrvaleWelcome() {
   t.addEventListener('pointerdown', () => { try { ac(); } catch (e) {} purrvaleWelcome(); }, true);
   t.addEventListener('click', () => purrvaleWelcome(), true);
 }
+
+// ---------- Rewards: Meadow Master (eat all grass), Play rewards, 7-day Daily Login ----------
+initRewards({
+  THREE, scene, cat, save, persist, tone, accessories, interact, place, N: n => N(n), W,
+  TH, inTreehouse, inTreehouseKeepOut, inSafeCorner, blocked, groundY,
+  isPlaying: () => started && playing, napOn: () => nap.on,
+  sparkle: (x, y, z, e) => spawnHeart(x, y, z, e),
+  updateCoins: () => { const c = $('coinCount'); if (c) c.textContent = '🪙 ' + (save.coins || 0); const p = $('psCoinN'); if (p) p.textContent = save.coins || 0; },
+  applyLook, buildCloset: () => buildCloset(), sfxPop: () => sfx.pop(),
+}).catch(e => console.warn('[rewards]', e));

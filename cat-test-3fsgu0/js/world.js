@@ -82,7 +82,7 @@ export function createWorld(ctx) {
 
 
   // ------------------------------------------------------------------ voxel structures
-  const VC = 0.1, STEP = 0.32, BODY = 0.46;
+  const VC = 0.1, STEP = 0.38, BODY = 0.56;
   function voxelize(root) {
     root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root);
@@ -116,12 +116,18 @@ export function createWorld(ctx) {
     for (const s of W.structs) { const B = s.V.box; if (x > B.min.x - 0.6 && x < B.max.x + 0.6 && z > B.min.z - 0.6 && z < B.max.z + 0.6) return s; }
     return null;
   }
-  // highest surface under (x,z) that is at most "up" above the feet
+  // highest walkable surface under (x,z) that is at most "up" above the feet
+  // Requires at least 3 open air voxels (0.3 m) above the surface so vertical walls & wooden pillars
+  // are never mistaken for floors (fixes mid-air pillar-climbing / floating glitch).
   function vGround(V, x, z, y, up) {
     const i = Math.floor((x - V.x0) / VC), k = Math.floor((z - V.z0) / VC);
     let j = Math.floor((y + up - V.y0) / VC);
     if (j >= V.ny) j = V.ny - 1;
-    for (; j >= 0; j--) if (vSolid(V, i, j, k)) return V.y0 + (j + 1) * VC;
+    for (; j >= 0; j--) {
+      if (vSolid(V, i, j, k) && !vSolid(V, i, j + 1, k) && !vSolid(V, i, j + 2, k) && !vSolid(V, i, j + 3, k)) {
+        return V.y0 + (j + 1) * VC;
+      }
+    }
     return 0;
   }
   function vBand(V, x, z, y0, y1, r) {
