@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218b';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218b';
+import { createWorld } from './world.js?v=20261218c';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218c';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -207,7 +207,7 @@ async function plantVariant(name, idx) {
   const b = new THREE.Box3().setFromObject(wrap);
   const c = b.getCenter(new THREE.Vector3());
   m.position.x -= c.x; m.position.z -= c.z; m.position.y -= b.min.y;
-  wrap.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; if (n.material) { n.material = n.material.clone(); n.material.side = THREE.DoubleSide; if ('alphaTest' in n.material) { n.material.alphaTest = Math.max(n.material.alphaTest, 0.4); } } } });
+  wrap.traverse(n => { if (n.isMesh) { n.castShadow = false; n.receiveShadow = true; if (n.material) { n.material = n.material.clone(); n.material.side = THREE.DoubleSide; if ('alphaTest' in n.material) { n.material.alphaTest = Math.max(n.material.alphaTest, 0.4); } } } });
   return wrap;
 }
 async function putPlant(name, idx, x, z, scale, ry = 0) {
@@ -2068,7 +2068,7 @@ function updateToys(dt) {
   }
   // hearts
   for (const h of hearts) { h.t += dt; h.sp.position.y += dt * (h.rise || 0.8); h.sp.material.opacity = Math.max(0, 1 - h.t / 1.4); }
-  hearts = hearts.filter(h => { if (h.t > 1.4) { scene.remove(h.sp); return false; } return true; });
+  hearts = hearts.filter(h => { if (h.t > 1.4) { scene.remove(h.sp); if (h.sp.material.map) h.sp.material.map.dispose(); h.sp.material.dispose(); return false; } return true; });
 }
 function knockCup(c) {
   c.state = 'falling';
@@ -3824,7 +3824,7 @@ function updateSocial(dt) {
 // MENUS: startup splash -> loading -> title -> cat picker -> game; pause, settings, parents
 // ===========================================================================
 const TIPS = [
-  { ico: '🕹️', text: 'Move your cat with the paw joystick, or tap anywhere to walk.' },
+  { ico: '🕹️', text: 'Move your cat with the paw joystick.' },
   { ico: '⬆️', text: 'Tap the jump button to hop onto the couch or the cat tree.' },
   { ico: '💬', text: 'Tap the chat bubble to say hi to your sisters.' },
   { ico: '⭐', text: 'Find toys and treats to earn shiny stars.' },
@@ -3839,7 +3839,7 @@ const UI_VOICE = {
   'Are you sure?': 'are-you-sure.mp3', 'Yes': 'yes.mp3', 'No': 'no.mp3', 'Done': 'done.mp3', 'Tag!': 'tag.mp3', 'Stop': 'stop.mp3', 'Follow': 'follow.mp3',
   'Chat': 'chat.mp3', 'Hi!': 'hi.mp3', 'Follow me!': 'follow-me.mp3', "Let's play!": 'let-s-play.mp3', 'Feed me!': 'feed-me.mp3', 'Yay!': 'yay.mp3',
   'Nap time': 'nap-time.mp3', 'Over here!': 'over-here.mp3', 'Love you': 'love-you.mp3',  // narrator lines recorded later (tutorial, How to Play, picker, houses, map places, sky/weather, music, hide and seek)
-  "Move with the paw joystick, or tap the ground to walk.": "move-with-the-paw-joystick-or-tap-the-ground-to.mp3", "Tap the jump button to hop up high.": "tap-the-jump-button-to-hop-up-high.mp3", "Tap the claw button to pounce and play.": "tap-the-claw-button-to-pounce-and-play.mp3", "Tap the chat bubble to talk with your sisters.": "tap-the-chat-bubble-to-talk-with-your-sisters.mp3",
+  "Move with the paw joystick, or tap the ground to walk.": "move-with-the-paw-joystick-or-tap-the-ground-to.mp3", "Move with the paw joystick.": "move-with-the-paw-joystick.mp3", "Tap the jump button to hop up high.": "tap-the-jump-button-to-hop-up-high.mp3", "Tap the claw button to pounce and play.": "tap-the-claw-button-to-pounce-and-play.mp3", "Tap the chat bubble to talk with your sisters.": "tap-the-chat-bubble-to-talk-with-your-sisters.mp3",
   "Do your quest to earn coins.": "do-your-quest-to-earn-coins.mp3", "Tap pause, then the map, to visit new places.": "tap-pause-then-the-map-to-visit-new-places.mp3", "Map": "map.mp3", "Pick Your Cat": "pick-your-cat.mp3",
   "Your Cat": "your-cat.mp3", "Pick Your House": "pick-your-house.mp3", "Boy": "boy.mp3", "Girl": "girl.mp3",
   "Type a name": "type-a-name.mp3", "Skip": "skip.mp3", "Next": "next.mp3", "Claw": "claw.mp3",
@@ -4431,7 +4431,7 @@ doAction = function (a) { if (a === 'claw') return clawSwipe(); return _doAction
 
 // ---------- How to Play tutorial ----------
 const TUTORIAL = [
-  { pic: '🕹️', text: 'Move with the paw joystick, or tap the ground to walk.', target: '#joy' },
+  { pic: '🕹️', text: 'Move with the paw joystick.', target: '#joy' },
   { pic: '⬆️', text: 'Tap the jump button to hop up high.', target: '#actions [data-act=jump]' },
   { pic: '🐾', text: 'Tap the claw button to pounce and play.', target: '#clawBtn' },
   { pic: '💬', text: 'Tap the chat bubble to talk with your sisters.', target: '#chatBtn' },
@@ -5012,7 +5012,7 @@ clawSwipe = function () {
   save.energy = Math.max(0, save.energy - 1);
 };
 function updateSwipe(dt) {
-  for (let i = SWIPE.arcs.length - 1; i >= 0; i--) { const a = SWIPE.arcs[i]; a.t += dt; const k = a.t / 0.32; a.g.rotation.y = cat.yaw + 0.9 - k * 1.8; a.g.traverse(o => { if (o.material) o.material.opacity = Math.max(0, 0.9 * (1 - k)); }); a.g.scale.setScalar(1 + k * 0.35); if (k >= 1) { scene.remove(a.g); SWIPE.arcs.splice(i, 1); } }
+  for (let i = SWIPE.arcs.length - 1; i >= 0; i--) { const a = SWIPE.arcs[i]; a.t += dt; const k = a.t / 0.32; a.g.rotation.y = cat.yaw + 0.9 - k * 1.8; a.g.traverse(o => { if (o.material) o.material.opacity = Math.max(0, 0.9 * (1 - k)); }); a.g.scale.setScalar(1 + k * 0.35); if (k >= 1) { scene.remove(a.g); a.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); SWIPE.arcs.splice(i, 1); } }
   window.__SWIPE = SWIPE;
   if (cat.caught || cat.ride || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage))) {
     SWIPE.t = 0; SWIPE.clip = false;
