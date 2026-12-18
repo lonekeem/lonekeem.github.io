@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218q';
-import { createCatcherNav } from './nav.js?v=20261218q';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218q';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218q';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218q';
+import { createWorld } from './world.js?v=20261218t';
+import { createCatcherNav } from './nav.js?v=20261218t';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218t';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218t';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218t';
+import { createNpcLife } from './npc_life.js?v=20261218t';
+let npcLife = null;
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1432,6 +1434,7 @@ function doAction(a) {
   if (a === 'meow') {
     cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.4 : 0.6;   // Act Cute while meowing
     sfx.meow(); try { rwEvent('meow'); } catch (e) {}
+    try { if (npcLife) npcLife.onPlayerEvent('meow'); } catch (e) {}
     spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬');
     const nb = nearestNpc(1.1);
     if (nb && !(nearDoor() && interact.door.target === 0)) { boopNpc(nb); return; }
@@ -1457,6 +1460,7 @@ function wakeUp() { if (nap.on) stopNap(); }
 function startZoomiesBurst() {
   if (!playing) return;
   cat.zoomT = 3.0; sfx.zoom();
+  try { if (npcLife) npcLife.onPlayerEvent('zoomies'); } catch (e) {}
   spawnHeart(cat.pos.x, 1.0, cat.pos.z, '💨');
   if (!zoomActive && !save.goals.zoomies) startZoomies();
 }
@@ -2844,16 +2848,24 @@ const ACTIVITIES = {
   },
   stretch(n) { return { kind: 'stretch', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 3.5, pose: 'idle2' }; },
   meowAt(n) { return { kind: 'meowAt', x: n.pos.x, z: n.pos.z, h: n.pos.y, here: true, dur: 2.4, pose: 'meow', fx: '💬' }; },
+  eatBowl(n) { return npcLife ? npcLife.makeEatTask(n) : null; },
+  yarnPlay(n) { return npcLife ? npcLife.makeYarnPlayTask(n) : null; },
+  groom(n) { return npcLife ? npcLife.makeGroomTask(n) : null; },
 };
 function chooseTask(n) {
-  if (W.isAway()) return tagalongTask(n);
+  if (W.isAway()) return npcLife ? npcLife.chooseOutdoorTask(n) : tagalongTask(n);
   const w = n.cfg.weights;
   const outside = !npcInside(n);
+  const di = typeof dayInfo === 'function' ? dayInfo() : { night: 0, dusk: 0 };
   const entries = [];
   for (const [k, f] of Object.entries(ACTIVITIES)) {
     let wt = w[k] || 0;
+    if (k === 'eatBowl') wt = n.id === 'lexie' ? 1.1 : 0.85;
+    else if (k === 'yarnPlay') wt = n.id === 'lavender' ? 1.5 : n.id === 'luna' ? 1.25 : 0.7;
+    else if (k === 'groom') wt = n.id === 'lexie' ? 1.25 : 0.8;
     if (wt <= 0) continue;
-    if (outside && !['wander', 'outside', 'sniff', 'stretch', 'meowAt', 'zoomies'].includes(k)) wt *= 0.15;   // mostly stay out a while, then come back in
+    if (k === 'nap' && (di.night > 0.35 || di.dusk > 0.4)) wt *= (n.id === 'lexie' ? 2.1 : 1.5);
+    if (outside && !['wander', 'outside', 'sniff', 'stretch', 'meowAt', 'zoomies', 'groom'].includes(k)) wt *= 0.15;   // mostly stay out a while, then come back in
     if (k === 'outside' && outside) wt *= 0.6;
     if (n.lastKind === k) wt *= 0.35;   // variety
     entries.push([k, wt]);
@@ -3218,22 +3230,39 @@ const idOf = a => (a === cat ? activeId : a.id);
 
 // ---------- head picture bubbles ----------
 const headBubbles = [];
-function headBubble(a, icon, label = '', secs = SOCIAL.bubbleTime) {
-  const el = document.createElement('div'); el.className = 'hbub';
-  el.innerHTML = '<span>' + icon + '</span>' + (label ? '<small>' + label + '</small>' : '');
-  $('headBubbles').appendChild(el);
+function headBubble(a, icon, label = '', secs = SOCIAL.bubbleTime, opts = {}) {
+  const host = $('headBubbles'); if (!host) return;
   for (let i = headBubbles.length - 1; i >= 0; i--) if (headBubbles[i].a === a) { headBubbles[i].el.remove(); headBubbles.splice(i, 1); }
-  headBubbles.push({ a, el, t: secs });
+  // Keep screen uncluttered: cap at 6 active bubbles, evicting oldest ambient NPC bubble first
+  if (headBubbles.length >= 6) {
+    const idx = headBubbles.findIndex(b => b.kind === 'npc');
+    const drop = idx >= 0 ? idx : 0;
+    headBubbles[drop].el.remove(); headBubbles.splice(drop, 1);
+  }
+  const el = document.createElement('div');
+  el.className = opts.kind === 'npc' ? 'hbub npc' : 'hbub';
+  el.style.display = 'none';
+  el.innerHTML = '<span>' + icon + '</span>' + (label ? '<small>' + label + '</small>' : '');
+  host.appendChild(el);
+  headBubbles.push({ a, el, t: secs, yOff: opts.yOff || null, maxDist: opts.maxDist || 26, kind: opts.kind || 'chat' });
 }
 const _hv = new THREE.Vector3();
 function updateHeadBubbles(dt) {
   for (let i = headBubbles.length - 1; i >= 0; i--) {
     const b = headBubbles[i]; b.t -= dt;
     if (b.t <= 0) { b.el.remove(); headBubbles.splice(i, 1); continue; }
-    _hv.set(b.a.pos.x, b.a.pos.y + 1.25, b.a.pos.z).project(camera);
+    let ax, ay, az;
+    if (b.a && b.a.pos) { ax = b.a.pos.x; ay = b.a.pos.y + (b.yOff || 1.25); az = b.a.pos.z; }
+    else if (b.a && b.a.x != null && b.a.z != null) { ax = b.a.x; ay = groundY(b.a.x, b.a.z) + (b.yOff || (b.a.P ? 2.15 : 0.95)); az = b.a.z; }
+    else { b.el.remove(); headBubbles.splice(i, 1); continue; }
+    const distCam = Math.hypot(ax - camera.position.x, az - camera.position.z);
+    if (distCam > b.maxDist) { b.el.style.display = 'none'; continue; }
+    _hv.set(ax, ay, az).project(camera);
     const x = (_hv.x + 1) / 2 * window.innerWidth, y = (1 - _hv.y) / 2 * window.innerHeight;
+    const offscreen = _hv.z > 1 || x < -40 || x > window.innerWidth + 40 || y < 10 || y > window.innerHeight + 20;
     b.el.style.left = x + 'px'; b.el.style.top = y + 'px';
-    b.el.style.display = _hv.z > 1 ? 'none' : '';
+    b.el.style.display = offscreen ? 'none' : '';
+    b.el.style.opacity = b.t < 0.35 ? String(Math.max(0, b.t / 0.35)) : '1';
   }
 }
 
@@ -5955,6 +5984,7 @@ function makeParkVisitors() {
 }
 function updateParkVisitors(dt) {
   if (!PARKV.made) return;
+  if (npcLife) { npcLife.updateParkVisitors(dt); return; }
   const away = W.isAway();
   for (const v of PARKV.list) {
     v.P.root.visible = away; if (!away) continue;
@@ -7606,6 +7636,7 @@ function updateActs(dt) {
   try { updateParkVisitors(dt); } catch (e) { console.warn(e); }
   try { updateDecor(dt); } catch (e) { console.warn(e); }
   try { updateCatchers(dt); } catch (e) { console.warn(e); }
+  try { if (npcLife) npcLife.update(dt); } catch (e) { console.warn(e); }
 }
 const _uca = updateCourseAssist;
 updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
@@ -7621,6 +7652,16 @@ updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
   if (save.treasure) { Object.assign(TREASURE, save.treasure, { on: true, digs: 0 }); W.places.push({ id: 'treasure', icon: '❌', label: 'Treasure hunt', x: TREASURE.pinX, z: TREASURE.pinZ, area: W.areaOf(TREASURE.pinX, TREASURE.pinZ) }); }
   else setTimeout(treasureNew, 1500);
   if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Animal Control', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3.2, area: 'town' });
+  npcLife = createNpcLife({
+    THREE,
+    getCat: () => cat,
+    getNpcs: () => npcs,
+    W, ROAM, PARKV, CRIT, ACTIVITIES, yarn, interact,
+    headBubble, spawnHeart, dayInfo, groundY, freeAt,
+    npcBlocked, npcInside, roamSafe, roamPickSpot, nearestChaserTo,
+    finishTask, startTask, tagalongTask, playAnimOn, personAnim, personUpdate,
+    mumble, socialBusy,
+  });
 })();
 function countBodies() {
   const counts = {};
@@ -7631,7 +7672,7 @@ function countBodies() {
   for (const r of ROAM.list) if (r.ag && r.ag.root && r.ag.root.parent === scene && r.ag.root.visible) add(r.key);
   return { counts, activeId, npcIds: npcs.map(n => ({ id: n.id, acHeld: !!n.acHeld, x: +n.pos.x.toFixed(1), z: +n.pos.z.toFixed(1) })), cagedPlayer: CATCH.inCage ? CATCH.inCage.i : null, captives: (HIDE.cages || []).filter(k => k.captive).map(k => ({ i: k.i, id: k.captive })), sisterRoam: ROAM.sisters.map(s => ({ id: s.n && s.n.id, state: s.state, cage: s.cage ? s.cage.i : null })) };
 }
-window.__acts = { catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { get npcLife() { return npcLife; }, catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;
