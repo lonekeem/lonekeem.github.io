@@ -72,8 +72,9 @@ export function createWorld(ctx) {
       const L = hash.get(hk(i + di, k + dk)); if (!L) continue;
       for (const c of L) if ((c.wall || y < c.h) && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
     }
-    for (const c of circles) if (y < (c.h ?? 0.5) && Math.hypot(x - c.x, z - c.z) < c.r + r) return c;
+    for (const c of circles) if (!c.water && y < (c.h ?? 0.5) && Math.hypot(x - c.x, z - c.z) < c.r + r) return c;
     for (const e of ellipses) {
+      if (e.water) continue;   // water: cats & catchers can splash/swim in
       const dx = (x - e.cx) / (e.rx + r), dz = (z - e.cz) / (e.rz + r);
       if (dx * dx + dz * dz < 1 && !(e.holes || []).some(h => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1)) return e;
     }
@@ -165,6 +166,17 @@ export function createWorld(ctx) {
     return 1;
   };
   W.ceilingAt = function (x, z, y) { const s = structAt(x, z); return !!s && vBand(s.V, x, z, y + 0.36, y + 0.52, 0.12); };
+  // Water zones (pond, lake, town fountain). Returns null on dry land / on the lake dock.
+  W.waterAt = function (x, z) {
+    if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.1) return { kind: 'pond', y: 0.0, surface: 0.04 };
+    const dx = (x - LAKE.cx) / (LAKE.rx - 0.3), dz = (z - LAKE.cz) / (LAKE.rz - 0.3);
+    if (dx * dx + dz * dz < 1) {
+      const dz0 = LAKE.cz + LAKE.rz + 1.5, dz1 = LAKE.cz + 4;
+      if (!(x > LAKE.cx - 1.2 && x < LAKE.cx + 1.2 && z > dz1 && z < dz0 + 1)) return { kind: 'lake', y: 0.0, surface: 0.04 };
+    }
+    if (Math.hypot(x - TOWN.cx, z - TOWN.cz) < 2.35) return { kind: 'fountain', y: 0.6, surface: 0.6 };
+    return null;
+  };
   W.blockAt = function (x, z, y, r = 0.3) {
     if (x < BOUNDS.x0 + r || x > BOUNDS.x1 - r || z < BOUNDS.z0 + r || z > BOUNDS.z1 - r) return true;
     if (hashHit(x, z, y, r)) return true;
@@ -1023,7 +1035,7 @@ export function createWorld(ctx) {
     tbox(g, dx, 0.1, (dz0 + dz1) / 2, 2.4, 0.15, dz0 - dz1, plank, 1);
     for (let z = dz1 + 0.3; z < dz0; z += 2) for (const s of [-1, 1]) tbox(g, dx + s * 1.1, -0.4, z, 0.16, 0.6, 0.16, woodM(), 1);
     topC(dx - 1.2, dx + 1.2, dz1, dz0, 0.25, 'dock');
-    ellipses.push({ cx: LAKE.cx, cz: LAKE.cz, rx: LAKE.rx - 0.3, rz: LAKE.rz - 0.3, holes: [{ x0: dx - 1.2, x1: dx + 1.2, z0: dz1, z1: dz0 + 1 }] });
+    ellipses.push({ water: true, cx: LAKE.cx, cz: LAKE.cz, rx: LAKE.rx - 0.3, rz: LAKE.rz - 0.3, holes: [{ x0: dx - 1.2, x1: dx + 1.2, z0: dz1, z1: dz0 + 1 }] });
     // dock end: things that can roll into... no, they stop at the edge (kid-safe: nothing is lost)
     benchP(g, dx, dz1 + 1.2, Math.PI);
     hideBox(g, dx + 0.6, dz1 + 3.0);
@@ -1330,7 +1342,7 @@ export function createWorld(ctx) {
     const w = new THREE.Mesh(new THREE.CircleGeometry(POND.r, 40), new THREE.MeshStandardMaterial({ color: '#4fb3e8', roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 }));
     w.rotation.x = -Math.PI / 2; w.position.set(POND.x, 0.02, POND.z); parent.add(w); W.pondWater = w;
     const rim = new THREE.Mesh(new THREE.TorusGeometry(POND.r + 0.15, 0.28, 8, 40), mat('#b8b2a6')); rim.rotation.x = -Math.PI / 2; rim.position.set(POND.x, 0.05, POND.z); parent.add(rim);
-    circles.push({ x: POND.x, z: POND.z, r: POND.r - 0.1, h: 9 });
+    circles.push({ x: POND.x, z: POND.z, r: POND.r - 0.1, h: 9, water: true });   // pond water: walkable (splash/swim)
     for (let i = 0; i < 6; i++) {
       const lily = new THREE.Mesh(new THREE.CircleGeometry(0.4 + rnd() * 0.2, 16, 0.3, Math.PI * 1.8), mat('#5fae55'));
       lily.rotation.x = -Math.PI / 2; const a = rnd() * 6.28, rr = rnd() * (POND.r - 1); lily.position.set(POND.x + Math.cos(a) * rr, 0.04, POND.z + Math.sin(a) * rr); parent.add(lily);

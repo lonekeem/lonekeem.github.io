@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218q';
-import { createCatcherNav } from './nav.js?v=20261218q';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218q';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218q';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218q';
+import { createWorld } from './world.js?v=20261218ws';
+import { createCatcherNav } from './nav.js?v=20261218ws';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218ws';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218ws';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218ws';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1651,15 +1651,19 @@ function keyAxis() {
   return { x, y };
 }
 function groundHeight(x, z, y = cat.pos.y) {
+  const fw = W.waterAt && y < 0.75 && y > -0.2 ? W.waterAt(x, z) : null;
   // highest top surface at or just above the feet (so stacked shelves work)
   let h = 0;
   for (const c of colliders) if (c.top && c.h <= y + (cat.grounded ? 0.05 : 0.2) && c.h <= ((!cat.grounded && cat.landOn != null) ? cat.landOn + 0.05 : 1e9) && x > c.x0 - 0.05 && x < c.x1 + 0.05 && z > c.z0 - 0.05 && z < c.z1 + 0.05) h = Math.max(h, c.h);
   if (W.inStruct(x, z)) h = Math.max(h, W.groundAt(x, z, y, !cat.grounded && cat.vy < 0.5));
+  if (fw && fw.kind === 'fountain') h = Math.max(h, 0.6);
   return h;
 }
+const fountainWalkIn = c => c.kind === 'fountain';   // town fountain: cats & catchers can step in and splash
 function blocked(x, z, y) {
   const r = cat.radius;
   for (const c of colliders) {
+    if (fountainWalkIn(c)) continue;
     if (c.door && interact.door.open > 0.35) continue;
     if (c.top && y >= c.h - (cat.grounded ? 0.05 : 0.12)) continue;       // standing on it (walking only smooths bumps under 5 cm)
     if (c.top && !cat.grounded && cat.landOn != null && c.h <= cat.landOn + 0.08) continue;   // climbing onto the chosen platform
@@ -1680,6 +1684,7 @@ const COLLIDE = {
 };
 function solidAt(x, z, y, r, who) {
   for (const c of colliders) {
+    if (fountainWalkIn(c)) continue;
     if (c.door && (interact.door.open > 0.6 || who !== cat)) continue;
     if (c.top && y >= c.h - 0.12) continue;
     if (!c.top && y >= c.h && !c.wall && !c.door) continue;
@@ -1948,6 +1953,7 @@ function updateCat(dt) {
   if (runHeldT < 0) runHeldT += dt;
   if (cat.zoomT > 0 && mag > 0.05) speed = 5.4 * spd;
   if (cat.state === 'scratch' || cat.state === 'eat' || cat.state === 'meow') speed *= 0.2;
+  if (W.waterAt && cat.grounded && W.waterAt(cat.pos.x, cat.pos.z)) speed *= 0.82;   // gentle wading speed in water
 
   // jump assist: glide toward the furniture top while in the air
   cat.assist = null; cat.glide = null;
@@ -2381,6 +2387,7 @@ function loop() {
     safe('life', () => updateLife(dt));
   }
   safe('door', () => updateDoor(dt));
+  if (playing) safe('water', () => updateWater(dt));
   safe('camera', () => updateCamera(dt));
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
@@ -2738,6 +2745,7 @@ const _nv = new THREE.Vector3();
 function npcBlocked(n, x, z) {
   const r = 0.26;
   for (const c of colliders) {
+    if (c.kind === 'fountain') continue;
     if (c.door) continue;                      // AI cats slip through the doorway when it is open (they only go out when it is)
     if (c.top && n.pos.y >= c.h - 0.12) continue;
     if (!c.top && n.pos.y >= c.h) continue;
@@ -6637,6 +6645,7 @@ function catcherPushOut(c, allowAC = false) {
 }
 // Helper: move a catcher smoothly toward (tx, tz) while ALWAYS obeying solid walls and steering around corners
 function stepCatcherToward(c, tx, tz, sp, dt, allowAC = false) {
+  if (W.waterAt && W.waterAt(c.x, c.z)) sp *= 0.82;   // catchers wade a little slower too
   const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
   if (d < 0.05) return 0;
   const wantYaw = Math.atan2(dx, dz);
@@ -8150,3 +8159,132 @@ initRewards({
   updateCoins: () => { const c = $('coinCount'); if (c) c.textContent = '🪙 ' + (save.coins || 0); const p = $('psCoinN'); if (p) p.textContent = save.coins || 0; },
   applyLook, buildCloset: () => buildCloset(), sfxPop: () => sfx.pop(),
 }).catch(e => console.warn('[rewards]', e));
+
+// ===================== WATER: cats (player + NPC pets) and Animal Catchers can splash & swim (pond, lake, town fountain) =====================
+// Visual only for the bob/sink: x/z positions are NEVER changed here, so idle cats stay perfectly still (0 drift) on land and in water.
+const WATER = { t: 0, rings: [], drops: [], ringGeo: null, dropGeo: null, ringMat: null, dropMat: null, tracked: new Map(), playerIn: null, sfxT: 0, splashes: 0, sounds: 0 };
+function waterInitFx() {
+  if (WATER.ringGeo) return;
+  WATER.ringGeo = new THREE.RingGeometry(0.72, 1.0, 28);
+  WATER.dropGeo = new THREE.SphereGeometry(0.055, 6, 5);
+  WATER.ringMat = new THREE.MeshBasicMaterial({ color: '#e8f8ff', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+  WATER.dropMat = new THREE.MeshBasicMaterial({ color: '#bfeaff', transparent: true, opacity: 0.9, depthWrite: false });
+}
+// gentle procedural splash through the shared Web Audio context (AudioBuffer noise burst) - iOS Safari safe, respects the Sounds mute
+function waterSplashSound(vol = 0.16) {
+  if (!save.sound) return;
+  try {
+    const a = ac(); if (!a) return;
+    const len = Math.floor(a.sampleRate * 0.32), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < len; i++) { const t = i / len; const n = Math.random() * 2 - 1; lp += (n - lp) * 0.35; const blip = Math.sin(i / a.sampleRate * 2 * Math.PI * (700 + 900 * t)) * 0.25 * Math.exp(-t * 9); d[i] = (lp * 0.9 + blip) * Math.pow(1 - t, 2.4); }
+    const src = a.createBufferSource(); src.buffer = buf;
+    const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.7;
+    const g = a.createGain(); g.gain.value = vol;
+    src.connect(f).connect(g).connect(a.destination); src.start();
+    WATER.sounds++;
+  } catch (e) {}
+}
+function waterSplashFx(x, z, surfY, big = true, sound = true) {
+  waterInitFx();
+  const n = big ? 2 : 1;
+  for (let k = 0; k < n; k++) {
+    const m = new THREE.Mesh(WATER.ringGeo, WATER.ringMat.clone());
+    m.rotation.x = -Math.PI / 2; m.position.set(x, surfY + 0.015 + k * 0.004, z); m.scale.setScalar(0.18 + k * 0.05); m.renderOrder = 3;
+    scene.add(m); WATER.rings.push({ m, t: -k * 0.12, life: 0.85, max: big ? 0.95 : 0.6 });
+  }
+  const nd = big ? 7 : 4;
+  for (let i = 0; i < nd; i++) {
+    const d = new THREE.Mesh(WATER.dropGeo, WATER.dropMat);
+    const a = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 0.9;
+    d.position.set(x, surfY + 0.05, z); scene.add(d);
+    WATER.drops.push({ m: d, vx: Math.cos(a) * sp, vz: Math.sin(a) * sp, vy: 1.6 + Math.random() * 1.2, t: 0, surf: surfY });
+  }
+  if (big) { try { spawnHeart(x, surfY + 0.7, z, '💦'); } catch (e) {} }
+  if (sound) waterSplashSound(big ? 0.18 : 0.09);
+  WATER.splashes++;
+}
+function waterUpdateFx(dt) {
+  for (let i = WATER.rings.length - 1; i >= 0; i--) {
+    const r = WATER.rings[i]; r.t += dt;
+    if (r.t < 0) { r.m.visible = false; continue; }
+    r.m.visible = true;
+    const k = r.t / r.life;
+    if (k >= 1) { scene.remove(r.m); r.m.material.dispose(); WATER.rings.splice(i, 1); continue; }
+    r.m.scale.setScalar(0.18 + k * r.max); r.m.material.opacity = 0.8 * (1 - k);
+  }
+  for (let i = WATER.drops.length - 1; i >= 0; i--) {
+    const d = WATER.drops[i]; d.t += dt;
+    d.vy -= 7 * dt; d.m.position.x += d.vx * dt; d.m.position.z += d.vz * dt; d.m.position.y += d.vy * dt;
+    if (d.t > 1.2 || (d.vy < 0 && d.m.position.y <= d.surf)) { scene.remove(d.m); WATER.drops.splice(i, 1); }
+  }
+}
+// one tracked body: detect enter/exit + movement splashes
+function waterTrack(key, x, z, moved, w, surfY, allowSound) {
+  const prev = WATER.tracked.get(key);
+  const inside = !!w;
+  if (inside && (!prev || !prev.inside)) { waterSplashFx(x, z, surfY, true, allowSound); WATER.tracked.set(key, { inside, x, z, acc: 0 }); return true; }
+  if (!inside && prev && prev.inside) { waterSplashFx(prev.x, prev.z, prev.surf ?? surfY, false, allowSound); }
+  if (inside) {
+    const acc = (prev ? prev.acc : 0) + moved;
+    if (acc > 0.75) { waterSplashFx(x, z, surfY, false, allowSound && WATER.sfxT <= 0); if (allowSound) WATER.sfxT = 0.25; WATER.tracked.set(key, { inside, x, z, acc: 0, surf: surfY }); return true; }
+    WATER.tracked.set(key, { inside, x, z, acc, surf: surfY });
+  } else WATER.tracked.set(key, { inside, x, z, acc: 0 });
+  return inside;
+}
+function waterSinkFor(w) { return w.kind === 'fountain' ? 0.07 : 0.15; }
+function updateWater(dt) {
+  if (!W.waterAt) return;
+  WATER.t += dt; WATER.sfxT -= dt;
+  waterUpdateFx(dt);
+  const bob = Math.sin(WATER.t * 3.2) * 0.03;
+  // ---- player cat ----
+  if (cat.root) {
+    const w = W.waterAt(cat.pos.x, cat.pos.z);
+    const px = WATER.tracked.get('player');
+    const moved = px ? Math.hypot(cat.pos.x - px.x, cat.pos.z - px.z) : 0;
+    const inW = !!(w && cat.grounded && Math.abs(cat.pos.y - w.y) < 0.25);
+    waterTrack('player', cat.pos.x, cat.pos.z, moved > 3 ? 0 : moved, inW ? w : null, w ? w.surface : 0.04, true);
+    WATER.playerIn = inW ? w.kind : null;
+    cat.inWater = inW;
+    if (inW) cat.root.position.y = cat.pos.y - waterSinkFor(w) + bob;   // wading: lower only the visual mesh
+  }
+  // ---- NPC pet cats (sisters etc.) ----
+  for (const n of npcs) {
+    if (!n.root || !n.pos) continue;
+    const w = W.waterAt(n.pos.x, n.pos.z);
+    if (w && w.kind === 'fountain' && n.pos.y < 0.3) n.pos.y = 0.6;          // step up into the basin
+    else if ((!w || w.kind !== 'fountain') && Math.abs(n.pos.y - 0.6) < 0.001 && n._waterFtn) n.pos.y = 0;
+    n._waterFtn = !!(w && w.kind === 'fountain');
+    const key = 'npc:' + (n.id || npcs.indexOf(n));
+    const prev = WATER.tracked.get(key);
+    const moved = prev ? Math.hypot(n.pos.x - prev.x, n.pos.z - prev.z) : 0;
+    const inW = !!(w && Math.abs(n.pos.y - w.y) < 0.25 && !(n.acHeld));
+    waterTrack(key, n.pos.x, n.pos.z, moved > 3 ? 0 : moved, inW ? w : null, w ? w.surface : 0.04, false);
+    n.inWater = inW;
+    if (inW && n.root.visible) n.root.position.y = n.pos.y - waterSinkFor(w) + Math.sin(WATER.t * 3.2 + 1.3) * 0.03;
+    else if (n.root.position.y !== n.pos.y && !inW) n.root.position.y = n.pos.y;
+  }
+  // ---- Animal Catchers ----
+  if (typeof CATCH !== 'undefined' && CATCH.list) {
+    CATCH.list.forEach((c, i) => {
+      if (!c.P || !c.P.root) return;
+      const w = W.waterAt(c.x, c.z);
+      const key = 'catcher:' + i + ':' + (c.role || '');
+      const prev = WATER.tracked.get(key);
+      const moved = prev ? Math.hypot(c.x - prev.x, c.z - prev.z) : 0;
+      waterTrack(key, c.x, c.z, moved > 3 ? 0 : moved, w, w ? w.surface : 0.04, false);
+      c.inWater = !!w;
+      if (w && c.P.root.visible) {
+        const base = w.kind === 'fountain' ? 0.6 : groundY(c.x, c.z);
+        c.P.root.position.y = base - (w.kind === 'fountain' ? 0.1 : 0.22) + Math.sin(WATER.t * 3.0 + i) * 0.025;
+      }
+    });
+  }
+}
+window.__water = {
+  state: () => ({ playerIn: WATER.playerIn, inWater: !!cat.inWater, rings: WATER.rings.length, drops: WATER.drops.length, splashes: WATER.splashes, sounds: WATER.sounds, rootY: cat.root ? +cat.root.position.y.toFixed(3) : null, posY: +cat.pos.y.toFixed(3) }),
+  waterAt: (x, z) => W.waterAt ? W.waterAt(x, z) : null,
+  catchers: () => (CATCH.list || []).map(c => ({ x: +c.x.toFixed(2), z: +c.z.toFixed(2), y: +c.P.root.position.y.toFixed(3), inWater: !!c.inWater, state: c.state, visible: c.P.root.visible })),
+  npcs: () => npcs.map(n => ({ id: n.id, x: +n.pos.x.toFixed(2), z: +n.pos.z.toFixed(2), y: +n.pos.y.toFixed(2), inWater: !!n.inWater })),
+};
