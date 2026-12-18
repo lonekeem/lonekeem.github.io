@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218g';
-import { FR, buildFamilyRooms, clearFamilyDoorways, updateFamilyDoors, inSistersHouse, inWingArea } from './familyrooms.js?v=20261218g';
-import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218g';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218g';
+import { createWorld } from './world.js?v=20261218h';
+import { FR, buildFamilyRooms, clearFamilyDoorways, updateFamilyDoors, inSistersHouse, inWingArea } from './familyrooms.js?v=20261218h';
+import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218h';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218h';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1105,7 +1105,14 @@ function actionMaySpeak(id) {
   return spokeAgo(id) >= cd && Math.random() < chance;
 }
 // an action happened: sometimes say a short reaction, otherwise a short meow sound or nothing
+const EAT_KEYS = new Set(['grass', 'treat', 'bowl']);
+let eatQuietUntil = 0;   // no idle meow for a few seconds after eating (grass leaves the cat in the 'sniff' pose)   // eating: only the eating sound, never a meow
 function sayAction(key, id = activeId) {
+  if (EAT_KEYS.has(key)) {
+    eatQuietUntil = performance.now() + 4000;
+    if (actionMaySpeak(id)) { const text = L(key, id); if (text) { noteSpoken(id, text, 'action'); say(text, id); return true; } }
+    return false;
+  }
   if (!actionMaySpeak(id)) {
     if (Math.random() < TALK.meowSoundChance && captionT <= 0) sfx.meow(id, isRoamer(id) ? 0.6 : 0.8);
     return false;
@@ -1150,13 +1157,14 @@ function animalSound(id, kind = 'meow') {
   const cfg = ANIMALS[id] || {};
   const list = cfg.sounds && cfg.sounds.length ? cfg.sounds : ['meow', 'meow', 'purr', 'chirp'];
   const k = kind === 'auto' ? list[Math.floor(Math.random() * list.length)] : kind;
-  if (k === 'purr') { for (let i = 0; i < 6; i++) tone(90 + (i % 2) * 12, 0.09, 'sawtooth', 0.05, 0, i * 0.08); }
+  if (k === 'purr') { try { catSfxPlay('purr', { vol: 0.7 }); } catch (e) {} }
   else if (k === 'chirp') { tone(900, 0.12, 'sine', 0.12, 500); }
   else if (k === 'bark') { tone(260, 0.08, 'square', 0.07, -120); tone(230, 0.1, 'square', 0.06, -90, 0.13); }
   else if (k === 'pant') { for (let i = 0; i < 4; i++) tone(700, 0.06, 'sawtooth', 0.025, -200, i * 0.12); }
   else sfx.meow(id, 0.9);
   return k;
 }
+function isPurrWordLine(text) { return /^\s*purr\b/i.test(String(text || '')); }
 const SOUND_ICON = { meow: '💬', purr: '💗', chirp: '🎵', bark: '🐶', pant: '💨' };
 function say(text, who = activeId) {
   const cfg = ANIMALS[who] || AC_();
@@ -1176,6 +1184,7 @@ function say(text, who = activeId) {
   if (cfg.pic) { const im = document.createElement('img'); im.src = cfg.pic; im.className = 'capPic'; im.alt = ''; cap.appendChild(im); }
   cap.appendChild(document.createTextNode((cfg.voice && cfg.voice.captions && cfg.voice.captions[text]) || text));
   cap.classList.remove('hidden'); captionT = 3.0;
+  if (isPurrWordLine(text)) { try { catSfxPlay('purr', { vol: 0.8, rate: CATSFX_PITCH[who] || 1 }); } catch (e) {} return; }   // a cat purrs for real instead of saying the word "purr"
   if (!save.voice || !save.sound) return;
   const v = cfg.voice || {};
   try { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } } catch (e) {}
@@ -1206,14 +1215,62 @@ function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0, delay = 0) {
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.05);
 }
+// ---------- real recorded cat sounds (ElevenLabs SFX): claw swipes, real meows, real purrs ----------
+// Played through the shared Web Audio context (decodeAudioData -> AudioBufferSourceNode) so they layer over
+// the single <audio> music track on iOS Safari, follow the Sounds (SFX) mute, and stay audible over music.
+const CATSFX = {
+  base: 'assets/audio/sfx/',
+  claw: ['claw-swipe-1.mp3', 'claw-swipe-2.mp3'],
+  meow: ['cat-meow-1.mp3', 'cat-meow-2.mp3', 'cat-meow-3.mp3', 'cat-meow-4.mp3', 'cat-meow-5.mp3'],
+  purr: ['cat-purr-1.mp3', 'cat-purr-2.mp3', 'cat-purr-3.mp3'],
+  buf: {}, loading: null, last: {}, log: [],
+};
+// natural per-cat pitch so each sister sounds a little different
+const CATSFX_PITCH = { luna: 1.0, lexie: 1.07, lavender: 1.12 };
+function catSfxLoad() {
+  const a = ac(); if (!a) return Promise.resolve();
+  if (CATSFX.loading) return CATSFX.loading;
+  const all = [...CATSFX.claw, ...CATSFX.meow, ...CATSFX.purr];
+  CATSFX.loading = Promise.all(all.map(async f => {
+    try {
+      const r = await fetch(CATSFX.base + f + '?v=20261218h'); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const ab = await r.arrayBuffer();
+      CATSFX.buf[f] = await new Promise((res, rej) => { const p = a.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    } catch (e) { CATSFX.failed = (CATSFX.failed || 0) + 1; }
+  }));
+  return CATSFX.loading;
+}
+function catSfxPick(kind) {
+  const list = CATSFX[kind]; let i = Math.floor(Math.random() * list.length);
+  if (list.length > 1 && i === CATSFX.last[kind]) i = (i + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+  CATSFX.last[kind] = i; return list[i];
+}
+// returns the source node (or null). If the clip isn't decoded yet, loads it and plays once ready (unless stale).
+function catSfxPlay(kind, { vol = 1, rate = 1, loop = false, file = null, onStart = null } = {}) {
+  if (!save.sound) return null;
+  const a = ac(); if (!a) return null;
+  const f = file || catSfxPick(kind);
+  const buf = CATSFX.buf[f];
+  if (!buf) {
+    const t0 = performance.now();
+    catSfxLoad().then(() => { if (CATSFX.buf[f] && performance.now() - t0 < 1500) catSfxPlay(kind, { vol, rate, loop, file: f, onStart }); });
+    return null;
+  }
+  const src = a.createBufferSource(); src.buffer = buf; src.loop = loop;
+  src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+  const g = a.createGain(); g.gain.value = vol;
+  src.connect(g).connect(a.destination); src.start();
+  src._gain = g;
+  CATSFX.log.push({ kind, file: f, t: +(performance.now() / 1000).toFixed(2), loop }); if (CATSFX.log.length > 60) CATSFX.log.shift();
+  if (onStart) try { onStart(src); } catch (e) {}
+  return src;
+}
+window.__CATSFX = CATSFX;
+setTimeout(() => { try { catSfxLoad(); } catch (e) {} }, 1500);
 const sfx = {
-  meow(id = activeId, vol = 1) {
-    const v = ((ANIMALS[id] || AC_()).voice || {});
-    if (v.meows && v.meows.length && save.sound) {
-      try { if (VQ.busy()) return; const au = VQ.play(v.clipBase + v.meows[Math.floor(Math.random() * v.meows.length)], 'cat'); au.volume = Math.min(1, 0.9 * vol); return; } catch (e) {}   // one voice at a time: a meow never talks over anyone
-    }
-    const m = ((ANIMALS[id] || AC_()).voice || {}).meow || { hz: 620, slide: 260, dur: 0.38, vol: 0.16 }; tone(m.hz, m.dur, 'triangle', m.vol * vol, m.slide); tone(m.hz * 1.42, m.dur * 0.8, 'sine', m.vol * 0.3 * vol, m.slide * 0.8, 0.05); },
-  purr() { tone(180, 0.2, 'sine', 0.08); },
+  meow(id = activeId, vol = 1) {   // real recorded cat meow (never a synth tone)
+    try { catSfxPlay('meow', { vol: Math.min(1, 0.8 * vol), rate: CATSFX_PITCH[id] || 1.0 }); } catch (e) {} },
+  purr(vol = 1) { try { catSfxPlay('purr', { vol: Math.min(1, 0.75 * vol) }); } catch (e) {} },   // real cat purr
   pop() { tone(700, 0.12, 'sine', 0.18, 500); },
   clink() { tone(1400, 0.15, 'triangle', 0.12, -600); tone(500, 0.2, 'sine', 0.1, -200, 0.08); },
   boing(vol = 1) { tone(300, 0.25, 'sine', 0.14 * vol, 400); },
@@ -2092,7 +2149,7 @@ let idleMeowT = 14;
 function updateToys(dt) {
   treatSpin += dt;
   idleMeowT -= dt;
-  if (idleMeowT <= 0) { const me = AC_().traits.meowEvery; idleMeowT = me * (1 + Math.random() * 0.7); if (playing && cat.speed < 0.1 && captionT <= 0 && !nap.on) { sfx.meow(); spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬'); const idleKey = nearDoor() ? 'doorAsk' : 'meow'; if (spokeAgo(activeId) >= TALK.cooldown && (nearDoor() || Math.random() < TALK.idleChance)) { const il = L(idleKey); noteSpoken(activeId, il, 'idle'); say(il); } } }
+  if (idleMeowT <= 0) { const me = AC_().traits.meowEvery; idleMeowT = me * (1 + Math.random() * 0.7); if (playing && cat.speed < 0.1 && captionT <= 0 && !nap.on && cat.state !== 'eat' && performance.now() > eatQuietUntil) { sfx.meow(); spawnHeart(cat.pos.x, 1.2, cat.pos.z, '💬'); const idleKey = nearDoor() ? 'doorAsk' : 'meow'; if (spokeAgo(activeId) >= TALK.cooldown && (nearDoor() || Math.random() < TALK.idleChance)) { const il = L(idleKey); noteSpoken(activeId, il, 'idle'); say(il); } } }
   for (const t of treats) {
     if (t.taken) continue;
     t.m.rotation.y += dt * 1.5;
@@ -2478,22 +2535,21 @@ function stopNap() {
 }
 function startPurr() {
   stopPurr();
-  const c = ac(); if (!c || !save.sound) return;
-  const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 27;
-  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
-  const g = c.createGain(); g.gain.value = 0.0;
-  const lfo = c.createOscillator(); lfo.frequency.value = 0.45;
-  const lfoG = c.createGain(); lfoG.gain.value = 0.035;
-  lfo.connect(lfoG).connect(g.gain);
-  osc.connect(lp).connect(g).connect(c.destination);
-  osc.start(); lfo.start();
-  g.gain.setTargetAtTime(0.05, c.currentTime, 0.4);
-  nap.purr = { osc, lfo, g };
+  if (!save.sound) return;
+  const tok = {}; nap.purrTok = tok;
+  const begin = (src) => {
+    if (nap.purrTok !== tok || !nap.on) { try { src.stop(); } catch (e) {} return; }
+    const g = src._gain; try { const c = ac(); g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.setTargetAtTime(0.6, c.currentTime, 0.3); } catch (e) {}
+    nap.purr = { src, g };
+  };
+  const src = catSfxPlay('purr', { vol: 0.0001, loop: true, onStart: begin });
+  if (src) begin(src);
 }
 function stopPurr() {
+  nap.purrTok = null;
   if (!nap.purr) return;
-  const { osc, lfo, g } = nap.purr; nap.purr = null;
-  try { const c = ac(); g.gain.setTargetAtTime(0, c.currentTime, 0.15); setTimeout(() => { try { osc.stop(); lfo.stop(); } catch (e) {} }, 600); } catch (e) {}
+  const { src, g } = nap.purr; nap.purr = null;
+  try { const c = ac(); g.gain.setTargetAtTime(0, c.currentTime, 0.15); setTimeout(() => { try { src.stop(); } catch (e) {} }, 600); } catch (e) {}
 }
 function updateNap(dt) {
   if (!nap.on) return;
@@ -3052,10 +3108,10 @@ function nearestNpc(maxD = 1.1) {
   for (const n of npcs) { const d = dist2(n.pos.x, n.pos.z, cat.pos.x, cat.pos.z); if (d < bd && Math.abs(n.pos.y - cat.pos.y) < 0.5) { bd = d; best = n; } }
   return best;
 }
-function boopNpc(n) {
+function boopNpc(n, fromClaw = false) {
   cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.0 : 0.6;
   cat.yaw = Math.atan2(n.pos.x - cat.pos.x, n.pos.z - cat.pos.z);
-  sfx.meow(activeId);
+  if (!fromClaw) sfx.meow(activeId);   // a claw swipe makes only the claw sound
   spawnHeart((n.pos.x + cat.pos.x) / 2, 1.1, (n.pos.z + cat.pos.z) / 2, '💞');
   addProgress('play');
   const shy = n.cfg.traits.personalSpace > 0;
@@ -3064,9 +3120,9 @@ function boopNpc(n) {
   n.phase = 'do'; n.t = 2.2; n.didSay = true;
   n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);
   npcTalkT = 0; captionT = 0;
-  noteSpoken(n.id, L('npcBoop', n.id), 'boop'); say(L('npcBoop', n.id), n.id);
+  if (!fromClaw) { noteSpoken(n.id, L('npcBoop', n.id), 'boop'); say(L('npcBoop', n.id), n.id); }   // claw swipe: only the claw sound, no boop line / meow / purr reply
   if (shy) setTimeout(() => { if (n.task && n.task.kind === 'boop') { finishTask(n); startTask(n, ACTIVITIES.wander(n)); } }, 1200);
-  else sfx.meow(n.id, 0.6);
+  else if (!fromClaw) sfx.meow(n.id, 0.6);
 }
 // ---- cats interact with each other: greetings, playful chase / follow, nap buddies ----
 const BUDDY = { greetDist: 1.0, greetEvery: 25, playChance: 0.35, napBuddyChance: 0.45 };
@@ -3336,7 +3392,8 @@ function sayWheel(id) {
   if (type === 'followsis' && FOLLOW.sister) { stopFollowSister(); return 'followsis-stop'; }
   if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendChat(id);
   const line = wheelLine(it);
-  if (!canTalk(activeId)) { say('', activeId); headBubble(cat, it.icon, ''); }
+  if (it.id === 'purr' && !canTalk(activeId)) { try { catSfxPlay('purr', { vol: 0.85 }); } catch (e) {} headBubble(cat, '💗', it.label); }   // talking cats purr via say() below
+  else if (!canTalk(activeId)) { say('', activeId); headBubble(cat, it.icon, ''); }
   else if (line) catSay(cat, line, it.icon, it.label); else headBubble(cat, it.icon, it.label);
   // wheel lines always play; reset everyone's talk timer so nobody talks over the line
   for (const a of [activeId, ...npcs.map(n => n.id)]) lastSpoke[a] = performance.now();
@@ -5042,13 +5099,8 @@ function swipeArc() {
   g.rotation.y = cat.yaw; scene.add(g); SWIPE.arcs.push({ g, t: 0 });
 }
 function swipeSound() {
-  try { if (!save.sound) return; const c = ac(); if (!c) return; const t = c.currentTime;
-    const n = c.createBuffer(1, Math.floor(c.sampleRate * 0.22), c.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
-    const src = c.createBufferSource(); src.buffer = n; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.2); f.Q.value = 1.2;
-    const gn = c.createGain(); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(isCalm() ? 0.12 : 0.28, t + 0.03); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    src.connect(f); f.connect(gn); gn.connect(c.destination); src.start(t); src.stop(t + 0.24);
-    tone(520, 0.12, 'triangle', 0.06, 260, 0.02);
-  } catch (e) {}
+  // claw = ONLY the real claw swipe sound (no meow, no tone, no vocal)
+  try { catSfxPlay('claw', { vol: (typeof isCalm === 'function' && isCalm()) ? 0.6 : 0.95 }); } catch (e) {}
 }
 function inFront(x, z, reach, cone = 0.2) {
   const dx = x - cat.pos.x, dz = z - cat.pos.z, d = Math.hypot(dx, dz);
@@ -5079,7 +5131,7 @@ function clawHit() {
     }
   } catch (e) {}
   // sisters nearby: playful boop, no hurting
-  try { const nb = npcs.find(n => inFront(n.pos.x, n.pos.z, 1.4)); if (nb && !TAG.on) { boopNpc(nb); hits++; } } catch (e) {}
+  try { const nb = npcs.find(n => inFront(n.pos.x, n.pos.z, 1.4)); if (nb && !TAG.on) { boopNpc(nb, true); hits++; } } catch (e) {}
   return hits;
 }
 clawSwipe = function () {
