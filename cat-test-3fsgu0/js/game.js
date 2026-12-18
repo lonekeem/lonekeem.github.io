@@ -5,7 +5,6 @@ import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
 import { createWorld } from './world.js?v=20261218g';
-import { FR, buildFamilyRooms, clearFamilyDoorways, updateFamilyDoors, inSistersHouse, inWingArea } from './familyrooms.js?v=20261218g';
 import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218g';
 import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218g';
 
@@ -153,7 +152,7 @@ function addColBox(b, shrink = 0, top = false) { colliders.push({ x0: b.min.x + 
 const walls = { back: [], front: [], left: [], right: [] };
 const interact = {};                // named points of interest
 // the open world (street, park, town, woods, Cat Town); see js/world.js
-const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, get camera() { return camera; }, soundOn: () => save.sound !== false, inHouse: () => inSistersHouse(cat.pos.x, cat.pos.z) });
+const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, get camera() { return camera; }, soundOn: () => save.sound !== false, inHouse: () => cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5 });
 
 function canvasTexture(draw, w = 256, h = 256) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -1717,47 +1716,8 @@ function separateCats() {
 
 // ---- hard house boundary: a cat inside a house can only leave through an OPEN doorway ----
 const _houseSide = new WeakMap(), _bldgSide = new WeakMap();
-// Expanded sisters' house (living room + Maya's Room, Jayden's Room, Mom's Office): a cat inside can only
-// leave through the OPEN front door into the middle of the yard; nobody gets in through the outer walls.
-const _famPrev = new WeakMap();
-function houseClampFamily(a, r) {
-  const x = a.pos.x, z = a.pos.z;
-  const near = z > ZB - 1.2 && z < FR.FZ + 1.2 && x > FR.ML - 1.2 && x < FR.RR + 1.2;
-  if (!near) { _houseSide.delete(a); _famPrev.delete(a); return; }
-  let side = _houseSide.get(a);
-  const insideNow = inSistersHouse(x, z);
-  if (side === undefined) side = insideNow ? 'in' : 'out';
-  const doorOpen = interact.door && interact.door.open > 0.35;
-  const inYardGap = x > FR.MR + r * 0.5 && x < FR.RL - r * 0.5;
-  const prev = _famPrev.get(a);
-  if (side === 'in') {
-    if (!insideNow) {
-      const viaFront = doorOpen && Math.abs(x) < 0.95 && inYardGap && z >= ZF - 0.3 && (!prev || prev.z < ZF + 1.2);
-      if (viaFront) { if (z > ZF + 0.6) side = 'out'; }
-      else if (prev && inSistersHouse(prev.x, prev.z)) { a.pos.x = prev.x; a.pos.z = prev.z; }
-      else a.pos.z = Math.min(z, ZF - r - 0.05);
-    }
-  } else {
-    if (insideNow) {
-      const viaDoor = doorOpen && Math.abs(x) < 0.95 && z > ZF - 0.6 && (!prev || prev.z > ZF - 0.2);
-      if (viaDoor) side = 'in';
-      else if (prev && !inSistersHouse(prev.x, prev.z)) { a.pos.x = prev.x; a.pos.z = prev.z; }
-      else {
-        // pushed/landed inside through a wall: put back outside the nearest outer wall
-        const m = r + 0.05;
-        const opts = [[z - ZB, 'z', ZB - m], [x + HX, 'x', -HX - m], [HX - x, 'x', HX + m]];
-        if (z > ZF - 0.5) opts.push([z - ZF, 'z', ZF + m]);
-        opts.sort((p, q) => p[0] - q[0]);
-        const o = opts[0]; if (o[1] === 'x') a.pos.x = o[2]; else a.pos.z = o[2];
-      }
-    }
-  }
-  _houseSide.set(a, side);
-  _famPrev.set(a, { x: a.pos.x, z: a.pos.z });
-}
 function houseClampOne(a, r) {
   if (!a || !a.pos || a.ride) return;
-  if (FR.built) return houseClampFamily(a, r);
   const x = a.pos.x, z = a.pos.z, m = r + 0.02;
   // main home room: x -HX..HX, z ZB..ZF, front door at x 0
   if (z > ZB - 1.2 && z < ZF + 1.2 && x > -HX - 1.2 && x < HX + 1.2) {
@@ -1985,7 +1945,7 @@ function updateCamera(dt, snap = false) {
   if (STUDIO.on) { studioCamera(); return; }
   if (window.__camOverride) { const o = window.__camOverride; camera.position.set(o.pos[0], o.pos[1], o.pos[2]); camera.lookAt(o.look[0], o.look[1], o.look[2]); if (skyDome) skyDome.position.copy(camera.position); return; }
   const portrait = window.innerWidth < window.innerHeight;
-  const inside = inSistersHouse(cat.pos.x, cat.pos.z);
+  const inside = cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5;
   const inYard = cat.pos.z >= ZF - 0.2 && Math.abs(cat.pos.x) < YX && cat.pos.z < YF;
   let dist = portrait ? 5.6 : 5.0, height = portrait ? 3.9 : 3.3;
   if (W.inStruct(cat.pos.x, cat.pos.z)) {
@@ -2002,44 +1962,8 @@ function updateCamera(dt, snap = false) {
   const ox = Math.sin(camOrbit) * dist, oz = Math.cos(camOrbit) * dist;
   let want = new THREE.Vector3(cat.pos.x + ox, cat.pos.y + height, cat.pos.z + oz);
   camOutside = inside && want.z > ZF - 0.3;
-  if (inside && !inWingArea(cat.pos.x, cat.pos.z)) want.x = THREE.MathUtils.clamp(want.x, -HX + 0.6, HX - 0.6);
-  else if (inside) want.x = THREE.MathUtils.clamp(want.x, FR.ML + 0.5, FR.RR - 0.5);
+  if (inside) want.x = THREE.MathUtils.clamp(want.x, -HX + 0.6, HX - 0.6);
   else if (inYard) want.z = Math.min(want.z, YF - 0.6);
-  // sisters' house: keep the camera inside the room the cat is in, so the new wing walls never block the view
-  if (FR.built && inside) {
-    if (inWingArea(cat.pos.x, cat.pos.z)) {
-      // stay inside the room the cat is in; if the usual spot behind the cat would leave it, swing the camera
-      // around to the side of the cat that has the most room, so the view never looks over or through a wall
-      const left = cat.pos.x < 0;
-      const rx0 = left ? FR.ML : FR.RL, rx1 = left ? FR.MR : FR.RR;
-      const rz0 = left ? ZF : (cat.pos.z < FR.JZ ? ZF : FR.JZ), rz1 = left ? FR.FZ : (cat.pos.z < FR.JZ ? FR.JZ : FR.FZ);
-      const m = 0.4;
-      const inRoom = (x, z) => x >= rx0 + m && x <= rx1 - m && z >= rz0 + m && z <= rz1 - m;
-      if (!inRoom(want.x, want.z)) {
-        let best = null, bestD = -1;
-        for (let i = 0; i < 24; i++) {
-          const a = camOrbit + i * Math.PI / 12;
-          const dx = Math.sin(a), dz = Math.cos(a);
-          let t = dist;
-          if (dx > 1e-6) t = Math.min(t, (rx1 - m - cat.pos.x) / dx); else if (dx < -1e-6) t = Math.min(t, (rx0 + m - cat.pos.x) / dx);
-          if (dz > 1e-6) t = Math.min(t, (rz1 - m - cat.pos.z) / dz); else if (dz < -1e-6) t = Math.min(t, (rz0 + m - cat.pos.z) / dz);
-          // prefer the usual direction, gently
-          const score = t - Math.abs(i > 12 ? 24 - i : i) * 0.06;
-          if (t > 0.8 && score > bestD) { bestD = score; best = [cat.pos.x + dx * t, cat.pos.z + dz * t, t]; }
-        }
-        if (best) { want.x = best[0]; want.z = best[1]; }
-        else { want.x = THREE.MathUtils.clamp(want.x, rx0 + m, rx1 - m); want.z = THREE.MathUtils.clamp(want.z, rz0 + m, rz1 - m); }
-      }
-      const hd = Math.hypot(want.x - cat.pos.x, want.z - cat.pos.z);
-      if (hd < dist) want.y = cat.pos.y + Math.max(1.7, height * (0.55 + 0.45 * hd / dist));
-    } else {
-      want.x = THREE.MathUtils.clamp(want.x, -HX + 0.45, HX - 0.45);
-      want.z = THREE.MathUtils.clamp(want.z, ZB + 0.45, ZF - 0.45);
-    }
-  } else if (FR.built && inYard && Math.abs(want.x) < FR.RL && want.z > ZF) {
-    // in the middle yard: don't park the camera inside a wing
-    want.x = THREE.MathUtils.clamp(want.x, FR.MR + 0.4, FR.RL - 0.4);
-  }
   camOutside = camera.position.z > ZF - 0.05;
   if (nap.on) want.lerp(new THREE.Vector3(cat.pos.x, cat.pos.y + 1.6, cat.pos.z + 3.2), 0.45);
   if (W.inStruct(cat.pos.x, cat.pos.z) && cat.pos.y > 0.8) {
@@ -2064,8 +1988,6 @@ function updateCamera(dt, snap = false) {
   raycaster.set(camera.position, dir); raycaster.far = len;
   const hitWalls = new Set(raycaster.intersectObjects([...walls.back, ...walls.front, ...walls.left, ...walls.right], true).map(h => { let o = h.object; while (o.parent && o.parent !== scene) o = o.parent; return o; }));
   for (const side of Object.values(walls)) for (const w of side) fadeObj(w, hitWalls.has(w) || (camOutside && side === walls.front), dt);
-  if (FR.walls.length) { const hitF = new Set(raycaster.intersectObjects(FR.walls, false).map(h => h.object)); for (const w of FR.walls) fadeObj(w, hitF.has(w), dt); }
-  for (const d of FR.doors) fadeObj(d.pivot, false, dt);
   if (interact.door) fadeObj(interact.door.pivot, camOutside && interact.door.open < 0.5, dt);
 }
 function camInCrown(x, y, z) {
@@ -2332,7 +2254,6 @@ function loop() {
     safe('life', () => updateLife(dt));
   }
   safe('door', () => updateDoor(dt));
-  safe('familyDoors', () => updateFamilyDoors(dt, [cat.pos, ...npcs.map(n => n.pos), ...((W.extraDoorActors && W.extraDoorActors()) || [])]));
   safe('camera', () => updateCamera(dt));
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
@@ -2378,10 +2299,8 @@ function fillNarrowGaps() {
 async function boot() {
   try {
     await Promise.all([buildWorld(), loadLuna()]);
-    try { buildFamilyRooms({ scene, colliders, walls, interact, TEX }); window.__FR = FR; } catch (e) { console.error('family rooms', e); }
     await buildToys();
     await buildExtras();
-    try { clearFamilyDoorways(colliders); } catch (e) { console.error('family doorways', e); }
     fillNarrowGaps();
     await W.build(); W.placeYarns();
     pickMouseTarget(false); mouse.x = mouse.tx; mouse.z = mouse.tz;
@@ -2417,11 +2336,10 @@ function setupNapSpots() {
   addNapSpot('sun', -2.0, ZB + 1.3, 0, 1.2);
   // soft cushion bed (slot for a future Meshy cat bed)
   const cush = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.16, 24), new THREE.MeshStandardMaterial({ color: '#f7b6cf', roughness: 0.95 }));
-  // moved left of the front door so it never blocks the new doorway into Jayden's Room
-  cush.position.set(-2.0, 0.08, 3.9); cush.receiveShadow = true; scene.add(cush);
+  cush.position.set(5.3, 0.08, 3.9); cush.receiveShadow = true; scene.add(cush);
   interact.cushion = cush;
-  colliders.push({ x0: -2.55, x1: -1.45, z0: 3.35, z1: 4.45, h: 0.16, top: true, kind: 'cushion' });
-  addNapSpot('cushion', -2.0, 3.9, 0.16, 1.2);
+  colliders.push({ x0: 4.75, x1: 5.85, z0: 3.35, z1: 4.45, h: 0.16, top: true, kind: 'cushion' });
+  addNapSpot('cushion', 5.3, 3.9, 0.16, 1.2);
 }
 function nearestNapSpot() {
   let best = null, bd = 1e9;
@@ -2702,7 +2620,7 @@ function npcBlocked(n, x, z) {
   if (W.blockAt(x, z, n.pos.y, r)) return true;
   return false;
 }
-function npcInside(n) { return (Math.abs(n.pos.x) < HX + 0.3 && n.pos.z > ZB - 0.3 && n.pos.z < ZF + 0.3) || inWingArea(n.pos.x, n.pos.z); }
+function npcInside(n) { return Math.abs(n.pos.x) < HX + 0.3 && n.pos.z > ZB - 0.3 && n.pos.z < ZF + 0.3; }
 function freeFloorPoint(inside = true, tries = 30) {
   const tmp = { pos: new THREE.Vector3() };
   for (let i = 0; i < tries; i++) {
@@ -4747,7 +4665,7 @@ function setWeather(k, now) { WX.kind = k; if (now) { for (const q of ['rain', '
 window.__setWeather = setWeather;
 window.__setDay = t => { DAY.t = t; updateSkyChip(); };
 function indoors() { return (W.inBuilding && W.inBuilding(cat.pos.x, cat.pos.z)) || (ctx_inHouse()); }
-function ctx_inHouse() { return inSistersHouse(cat.pos.x, cat.pos.z); }
+function ctx_inHouse() { return cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5; }
 function updateSkyChip() {
   const el = $('skyChip'); if (!el) return;
   const di = dayInfo();
