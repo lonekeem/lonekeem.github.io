@@ -4,6 +4,7 @@
 // on every floor, step up stairs and ramps, and are stopped by walls.
 
 import { mergeGeometries } from '../vendor/jsm/utils/BufferGeometryUtils.js';
+import { TH, buildGiantTreehouse, updateGiantTreehouse } from './treehouse.js?v=20261218g';
 export function createWorld(ctx) {
   const { THREE, scene } = ctx;
   const W = { ready: false, structs: [], coins: [], yarns: [], fish: [], pads: [], hoops: [], movers: [], slides: [], ride: null, course: { on: false, t: 0, best: null }, visited: {}, areaLoads: {} };
@@ -1480,9 +1481,12 @@ export function createWorld(ctx) {
     let p;
     if (id === 'cattown') p = (async () => {
       const g = groups.cattown;
-      const th = await placeBig(TREEHOUSE, g); onProgress && onProgress(0.5);
+      // giant treehouse: big cozy ground-level interior built in js/treehouse.js (replaces the old small raised tree house)
+      try { buildGiantTreehouse({ scene, W, getCat: ctx.getCat, soundOn: ctx.soundOn, camera: ctx.camera }); } catch (e) { console.warn('treehouse build failed', e); }
+      if (TH.root && TH.root.parent !== g) g.add(TH.root);   // cull with the rest of Cat Town when far away
+      W.treehouseBuilt = true; onProgress && onProgress(0.5);
       const ma = await placeBig(MANSION, g); onProgress && onProgress(0.9);
-      await furnishTreeHouse(th); placePendingYarns();
+      placePendingYarns();
       W.cattownLoaded = true;
     })();
     else if (id === 'park') p = (async () => {
@@ -1596,6 +1600,7 @@ export function createWorld(ctx) {
   W.update = function (dt, hooks) {
     const c = ctx.getCat(); const t = performance.now() / 1000;
     updateExtras(dt, c, hooks);
+    if (W.treehouseBuilt) { try { updateGiantTreehouse(dt, { getCat: ctx.getCat, soundOn: ctx.soundOn, camera: ctx.camera, sparkle: hooks && hooks.sparkle }); } catch (e) { console.warn('treehouse update', e); } }
     // stream areas when you walk close
     if (!W.cattownLoaded && Math.hypot(c.pos.x - CATTOWN.cx, c.pos.z - CATTOWN.cz) < 42) W.loadArea('cattown');
     if (!W.parkLoaded && Math.hypot(c.pos.x - TOWER.x, c.pos.z - TOWER.z) < 34) W.loadArea('park');
