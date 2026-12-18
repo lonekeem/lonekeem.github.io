@@ -12,7 +12,7 @@ export function createWorld(ctx) {
   // ------------------------------------------------------------------ layout (meters; -z is "up" on screen)
   // About 270 m x 184 m now (was 142 m x 84 m). After the Quiet's first two chapters are a 96 m x 366 m strip.
   const HOME = { x0: -9.6, x1: 9.6, z0: -5.6, z1: 15.6 };
-  const BOUNDS = { x0: -140, x1: 130, z0: -160, z1: 24 };
+  const BOUNDS = { x0: -140, x1: 136, z0: -160, z1: 24 };
   const ST = { z0: -16, z1: -10 };                 // street (asphalt), sidewalks either side
   const PARK = { x0: -18, x1: 18, z0: -54, z1: -20, cx: 0, cz: -36 };
   const ROW = { x0: 21, x1: 59, z0: -34, z1: -19, cx: 40, cz: -27 };       // houses you can walk into
@@ -178,6 +178,7 @@ export function createWorld(ctx) {
     if (x > TOWN.x0 - 2 && x < TOWN.x1 && z > TOWN.z0 && z < TOWN.z1 + 1) return 'town';
     if (x > MEADOW.x0 && x < MEADOW.x1 && z > MEADOW.z0 && z < MEADOW.z1) return 'meadow';
     if (z > ST.z0 - 1 && z < ST.z1 + 1) return 'street';
+    if ((x >= 122 && x <= 130 && z <= -10 && z >= -88) || (z >= -88 && z <= -80 && x >= 98 && x <= 130)) return 'street';
     return z < -100 ? 'lake' : 'meadow';
   };
 
@@ -770,10 +771,21 @@ export function createWorld(ctx) {
       const x1 = Math.min(BOUNDS.x1, x + 40), cx = (x + x1) / 2, L = x1 - x, gs = stChunk(cx);
       tplane(gs, cx, (ST.z0 + ST.z1) / 2, L, ST.z1 - ST.z0, M.asphalt(), 3, -0.012);
       for (let lx = x + 1; lx < x1; lx += 4) plane(gs, lx + 1, (ST.z0 + ST.z1) / 2, 2, 0.16, mat('#f7f1c9'), -0.006);
-      for (const sz of [ST.z1 + 0.9, ST.z0 - 0.9]) { tbox(gs, cx, -0.02, sz, L, 0.1, 1.8, M.side(), 1.2, false); tbox(gs, cx, -0.02, sz + (sz > ST.z1 ? -0.95 : 0.95), L, 0.14, 0.12, mat('#d8d4cc'), 1, false); }
+      // south sidewalk + curb (continuous)
+      { const sz = ST.z1 + 0.9; tbox(gs, cx, -0.02, sz, L, 0.1, 1.8, M.side(), 1.2, false); tbox(gs, cx, -0.02, sz - 0.95, L, 0.14, 0.12, mat('#d8d4cc'), 1, false); }
+      // north sidewalk + curb (leave a clean T-intersection gap at x = 122.6..129.4 for Animal Control Ave)
+      {
+        const sz = ST.z0 - 0.9, segs = [];
+        if (x1 <= 122.6 || x >= 129.4) segs.push([x, x1]);
+        else { if (x < 122.6) segs.push([x, 122.6]); if (x1 > 129.4) segs.push([129.4, x1]); }
+        for (const [a, b] of segs) {
+          const scx = (a + b) / 2, sL = b - a;
+          if (sL > 0.2) { tbox(gs, scx, -0.02, sz, sL, 0.1, 1.8, M.side(), 1.2, false); tbox(gs, scx, -0.02, sz + 0.95, sL, 0.14, 0.12, mat('#d8d4cc'), 1, false); }
+        }
+      }
     }
     for (let x = BOUNDS.x0 + 10; x <= BOUNDS.x1 - 6; x += 16) { lampPost(stChunk(x), x, ST.z1 + 1.2); }
-    for (let x = BOUNDS.x0 + 18; x <= BOUNDS.x1 - 6; x += 16) { if ([0, 27, 40, 53, 93].every(v => Math.abs(x - v) > 5)) lampPost(stChunk(x), x, ST.z0 - 1.2); }
+    for (let x = BOUNDS.x0 + 18; x <= BOUNDS.x1 - 6; x += 16) { if ([0, 27, 40, 53, 93, 126].every(v => Math.abs(x - v) > 5)) lampPost(stChunk(x), x, ST.z0 - 1.2); }
     // paths from the side gates of the yard to the street, crosswalks
     const gh = stChunk(0);
     for (const sx of [-1, 1]) { tplane(gh, sx * 11, 1, 2.2, 22, M.dirt(), 2, -0.006); tplane(gh, sx * 10, 10, 2.4, 2.2, M.dirt(), 2, -0.006); }
@@ -783,13 +795,13 @@ export function createWorld(ctx) {
     let ci = 0;
     for (const x of [-24, -38, -52, -66, -80, -94, -108, -122, 24, 38, 52, 66, 80, 94, 108, 122]) { const [c, r] = cols[ci++ % cols.length]; const gx = stChunk(x); house(gx, x, 2, 8, 7, 4.2 + (ci % 3) * 0.5, ci % 4 === 1 ? M.brick() : c, r, null, Math.PI); fence(gx, x - 5, -2.2, x - 1.2, -2.2); fence(gx, x + 1.2, -2.2, x + 5, -2.2); plantTrees('st', 'bush', [{ x: x - 3, z: -1.4, s: 0.8 }, { x: x + 3, z: -1.4, s: 0.8 }]); }
     // street trees along the far sidewalk
-    const st = []; for (let x = BOUNDS.x0 + 18; x < BOUNDS.x1 - 4; x += 16) if (Math.abs(x + 8) > 6 && Math.abs(x + 8 - 93) > 6 && Math.abs(x + 8 - 40) > 6) st.push({ x: x + 8, z: ST.z0 - 1.4, s: 0.8 });
+    const st = []; for (let x = BOUNDS.x0 + 18; x < BOUNDS.x1 - 4; x += 16) if (Math.abs(x + 8) > 6 && Math.abs(x + 8 - 93) > 6 && Math.abs(x + 8 - 40) > 6 && Math.abs(x + 8 - 126) > 6) st.push({ x: x + 8, z: ST.z0 - 1.4, s: 0.8 });
     plantTrees('st', 'tree', st);
     signPost(gh, -10.6, 12.2, '🗺️', 'Explore', 0);
     signPost(gh, 10.6, 12.2, '🗺️', 'Explore', 0);
 
-    buildPark(); buildRow(); { const ck = buildCottage(); startHouse('cottage', 'Cottage', '🌻', ck, ck.b, '#b88a3a'); } buildTown(); buildMeadow(); buildLake(); await buildWoods(); buildCamp(); buildCatTownLight(); buildTrails();
-    for (const id of Object.keys(groups)) if (/^(street_|row|town|meadow|lake|camp)/.test(id)) mergeStatic(groups[id]);
+    buildPark(); buildRow(); { const ck = buildCottage(); startHouse('cottage', 'Cottage', '🌻', ck, ck.b, '#b88a3a'); } buildTown(); buildAnimalControl(); buildMeadow(); buildLake(); await buildWoods(); buildCamp(); buildCatTownLight(); buildTrails();
+    for (const id of Object.keys(groups)) if (/^(street_|row|town|ac_road|meadow|lake|camp)/.test(id)) mergeStatic(groups[id]);
     W.mapCanvas();
     W.ready = true;
   };
@@ -881,6 +893,90 @@ export function createWorld(ctx) {
     ball(gt, TOWN.cx + 4, TOWN.cz + 4, '#ff5f7a', 0.2);
     signPost(gt, TOWN.cx - 4, -19.6, '⛲', 'Town', 0, '#fff0dc');
     coin(gt, TOWN.cx, TOWN.cz + 3.5, 0.5); coin(gt, TOWN.cx - 3, TOWN.cz + 3.5, 0.5); coin(gt, TOWN.cx + 3, TOWN.cz + 3.5, 0.5);
+  }
+
+  // ------------------------------------------------------------------ Animal Control Ave, North Road, Drop-Off Bay & Enterable Animal Control Center
+  function buildAnimalControl() {
+    const gr = grp('ac_road', 118, -55, 72);
+    const laneMat = mat('#f7f1c9');
+    const curbMat = mat('#d8d4cc');
+    const markMat = mat('#ffffff');
+    // Animal Control Ave: x = 123..129 (center 126, width 6m), from Main Street (z = -13) to z = -87
+    tplane(gr, 126, -50, 6, 74, M.asphalt(), 3, -0.011);
+    for (let z = -18; z >= -82; z -= 4) plane(gr, 126, z, 0.16, 2, laneMat, -0.005);
+    // West sidewalk + curb along Animal Control Ave (z = -80.1..-16.9)
+    tbox(gr, 122.1, -0.02, -48.5, 1.8, 0.1, 63.2, M.side(), 1.2, false);
+    tbox(gr, 123.05, -0.02, -48.5, 0.12, 0.14, 63.2, curbMat, 1, false);
+    // East sidewalk + curb along Animal Control Ave (z = -87.9..-16.9)
+    tbox(gr, 129.9, -0.02, -52.4, 1.8, 0.1, 71.0, M.side(), 1.2, false);
+    tbox(gr, 128.95, -0.02, -52.4, 0.12, 0.14, 71.0, curbMat, 1, false);
+    for (const lz of [-26, -44, -62, -80]) lampPost(gr, 130.2, lz);
+    lampPost(gr, 121.8, -75);
+
+    // North East-West Road: z = -87..-81 (center -84, width 6m), from x = 98 to x = 129
+    tplane(gr, 113.5, -84, 31, 6, M.asphalt(), 3, -0.011);
+    for (let x = 104; x <= 122; x += 4) plane(gr, x, -84, 2, 0.16, laneMat, -0.005);
+    // South sidewalk + curb along North Road (x = 98..122.5)
+    tbox(gr, 110.25, -0.02, -80.1, 24.5, 0.1, 1.8, M.side(), 1.2, false);
+    tbox(gr, 110.25, -0.02, -81.05, 24.5, 0.14, 0.12, curbMat, 1, false);
+    // North sidewalk + curb split around the drop-off bay apron (x = 105..119)
+    tbox(gr, 101.5, -0.02, -87.9, 7.0, 0.1, 1.8, M.side(), 1.2, false);
+    tbox(gr, 101.5, -0.02, -86.95, 7.0, 0.14, 0.12, curbMat, 1, false);
+    tbox(gr, 124.5, -0.02, -87.9, 11.0, 0.1, 1.8, M.side(), 1.2, false);
+    tbox(gr, 124.5, -0.02, -86.95, 11.0, 0.14, 0.12, curbMat, 1, false);
+    lampPost(gr, 104.2, -87.8);
+    lampPost(gr, 119.8, -87.8);
+
+    // Paved Drop-Off Bay / Driveway Apron right in front of the Animal Control Center (x = 105..119, z = -89..-87)
+    tplane(gr, 112, -88.0, 14.0, 2.2, M.side(), 2, -0.007);
+    // Painted drop-off bay lines on asphalt in front of the front door (x = 108..116, z = -86.6)
+    plane(gr, 112, -86.6, 8.0, 0.14, laneMat, -0.004);
+    plane(gr, 108, -85.7, 0.14, 1.9, laneMat, -0.004);
+    plane(gr, 116, -85.7, 0.14, 1.9, laneMat, -0.004);
+    // Marked asphalt parking spot for the static backup van at (101.5, -84)
+    plane(gr, 101.5, -82.5, 5.2, 0.12, markMat, -0.004);
+    plane(gr, 101.5, -85.5, 5.2, 0.12, markMat, -0.004);
+    plane(gr, 98.9, -84.0, 0.12, 3.0, markMat, -0.004);
+
+    // Enterable Animal Control Center building (w = 14, d = 10, h = 4.2, door facing +z at x = 112, z = -89)
+    const gac = grp('ac_center', 112, -94, 34);
+    const r = building(gac, {
+      x: 112, z: -94, w: 14, d: 10, h: 4.2,
+      wall: M.plaster('#e8eef5'), roof: M.roofGrey('#5b7da8'), roofColor: '#5b7da8',
+      floor: M.tiles(), inner: '#f7fbff', door: '#4a76a8', shutter: '#5b7da8',
+      label: 'Animal Control Center'
+    });
+    // Exterior "Animal Control Center" sign mounted on the front wall (fades cleanly when inside)
+    const signTex = canvasTex(512, 96, (c, w, h) => {
+      c.fillStyle = '#3b5f8a'; c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(5, 5, w - 10, h - 10);
+      c.fillStyle = '#ffffff'; c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('🐾 ANIMAL CONTROL CENTER', w / 2, h / 2 + 2);
+    });
+    const signMesh = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.05, 0.12), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 }));
+    signMesh.position.set(112, 3.35, -89 + 0.08);
+    r.b.sides.front.add(signMesh);
+
+    // Friendly check-in counter in front-right corner (wide >= 4.5m open center aisle from door z=-89 to kennels z=-97.6)
+    const deskX = 116.5, deskZ = -91.3, deskW = 2.6, deskD = 0.85, deskH = 0.98;
+    const deskM = mat('#dce6f2', { rough: 0.55 }), topM = mat('#5b7da8', { rough: 0.45 });
+    tbox(r.g, deskX, 0, deskZ, deskW, deskH - 0.08, deskD, deskM, 1);
+    tbox(r.g, deskX, deskH - 0.08, deskZ, deskW + 0.12, 0.08, deskD + 0.12, topM, 1);
+    topC(deskX - deskW / 2, deskX + deskW / 2, deskZ - deskD / 2, deskZ + deskD / 2, deskH, 'acDesk');
+
+    // Store layout + placeholder slots for upcoming Meshy interior props (reception desk, checkup table, supply shelf)
+    W.animalControl = {
+      b: r.b, R: r.R, g: r.g, x: 112, z: -94, w: 14, d: 10,
+      door: { x: 112, z: -89 },
+      dropOff: { x: 112, z: -84 },
+      vanPark: { x: 101.5, z: -84 },
+      guardSpot: { x: 116.2, z: -92.5 },
+      propSlots: {
+        reception: { x: 116.5, z: -91.3 },
+        checkupTable: { x: 106.8, z: -92.2 },
+        supplyShelf: { x: 117.6, z: -95.0 },
+      },
+    };
   }
 
   // ------------------------------------------------------------------ meadow (flowers, bushes, rocks) and the lake with a dock
@@ -1072,6 +1168,17 @@ export function createWorld(ctx) {
     g.fillStyle = '#eeeae2'; g.fillRect(0, Z(ST.z0 - 1.8), w, S(ST.z1 - ST.z0 + 3.6));
     g.fillStyle = '#6d6f78'; g.fillRect(0, Z(ST.z0), w, S(ST.z1 - ST.z0));
     g.fillStyle = '#f7f1c9'; for (let x = BOUNDS.x0; x < BOUNDS.x1; x += 4) g.fillRect(X(x), Z((ST.z0 + ST.z1) / 2) - 2, S(2), 4);
+    // Animal Control Ave (x = 123..129, z = -87..-13), North Road (x = 98..129, z = -87..-81) & Drop-Off Bay
+    g.fillStyle = '#eeeae2';
+    g.fillRect(X(121.2), Z(-88.8), S(9.6), S(74));
+    g.fillRect(X(98), Z(-88.8), S(32.8), S(9.6));
+    g.fillRect(X(105), Z(-89.2), S(14), S(2.6));
+    g.fillStyle = '#6d6f78';
+    g.fillRect(X(123), Z(-87), S(6), S(74));
+    g.fillRect(X(98), Z(-87), S(31), S(6));
+    g.fillStyle = '#f7f1c9';
+    for (let z = -82; z <= -18; z += 4) g.fillRect(X(126) - 2, Z(z), 4, S(2));
+    for (let x = 104; x <= 122; x += 4) g.fillRect(X(x), Z(-84) - 2, S(2), 4);
     // town plaza + fountain
     rr(TOWN.cx - 20, TOWN.cx + 20, -60, -19, '#f3dcc0', 14);
     g.fillStyle = '#7cc8f0'; g.beginPath(); g.arc(X(TOWN.cx), Z(TOWN.cz), S(2.6), 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke();
@@ -1148,6 +1255,7 @@ export function createWorld(ctx) {
     for (const b of W.buildings) {
       const near = Math.hypot(c.pos.x - b.door.x, c.pos.z - b.door.z) < 40; if (!near) continue;
       let want = 0; for (const a of actors) if (Math.hypot(a.pos.x - b.door.x, a.pos.z - b.door.z) < 2.6) want = 1;
+      if (!want && W.extraDoorActors) for (const a of W.extraDoorActors()) if (Math.hypot(a.x - b.door.x, a.z - b.door.z) < 2.8) { want = 1; break; }
       if (want && b.open < 0.05 && hooks.fx) hooks.fx('door', { x: b.door.x, z: b.door.z, y: 1 });
       if (b.forceOpen) want = 1;
       b.open += (want - b.open) * Math.min(1, dt * 4.5); const e = b.open * b.open * (3 - 2 * b.open); b.pivot.rotation.y = -1.75 * e;
@@ -1461,7 +1569,19 @@ export function createWorld(ctx) {
     let x = p.x, z = p.z; const y = W.groundAt(x, z, 0.1);
     c.pos.set(x, y, z); c.vy = 0; c.grounded = true; c.yaw = Math.PI;
     let i = 0;
-    for (const n of ctx.getNpcs()) { if (!n.model) continue; const a = Math.PI * (0.6 + 0.4 * i++); const nx = x + Math.sin(a) * 1.3, nz = z + Math.cos(a) * 1.3; n.pos.set(nx, W.groundAt(nx, nz, 0.1), nz); n.hop = null; if (n.task) { n.task = null; n.phase = 'think'; n.t = 0.6; } }
+    for (const n of ctx.getNpcs()) {
+      if (!n.model) continue;
+      let placed = false;
+      const baseA = Math.PI * (0.55 + 0.9 * i++);
+      for (let k = 0; k < 10 && !placed; k++) {
+        const a = baseA + k * 0.6, r = 1.9 + (k % 2) * 0.5;
+        const nx = x + Math.sin(a) * r, nz = z + Math.cos(a) * r, ny = W.groundAt(nx, nz, 0.1);
+        if (!W.blockAt(nx, nz, ny, 0.35)) { n.pos.set(nx, ny, nz); placed = true; }
+      }
+      if (!placed) { const nx = x + Math.sin(baseA) * 1.8, nz = z + Math.cos(baseA) * 1.8; n.pos.set(nx, W.groundAt(nx, nz, 0.1), nz); }
+      if (n.root) n.root.position.copy(n.pos);
+      n.hop = null; if (n.task) { n.task = null; n.phase = 'think'; n.t = 0.6; }
+    }
     W.visited[p.area] = true;
   };
 
