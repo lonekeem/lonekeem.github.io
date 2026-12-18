@@ -5563,6 +5563,7 @@ const ACT_MODELS = {
   police_female: { glb: 'models/police_female.glb', height: 1.72, clips: HUMAN_CLIPS, color: '#1f3557' },   // friendly Town Police Officer (plaza / park patrol)
   police_male: { glb: 'models/police_male.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#1f3557' },       // friendly Town Police Officer (Main Street / shops patrol)
   park_visitor_1: { glb: 'models/park_visitor_1.glb', height: 1.68, clips: HUMAN_CLIPS, color: '#c98fb0' }, // realistic Meshy park visitor #1 (replaces the old blue park kid)
+  park_visitor_2: { glb: 'models/park_visitor_2.glb', height: 1.62, clips: HUMAN_CLIPS, color: '#f3a6c8' }, // stylized Meshy park visitor #2 (pink hoodie; replaces the old pink park kid)
   baker: { glb: null, height: 1.7, clips: HUMAN_CLIPS, color: '#fffaf0', hat: '#ffffff' },
   kid: { glb: null, height: 1.15, clips: HUMAN_CLIPS, color: '#7ec8e3', hat: null },
   carrier: { glb: 'models/carrier.glb', size: [0.95, 0.62, 0.62], color: '#8fb6d8' },
@@ -5873,8 +5874,7 @@ const FOLK = { made: false, baker: null, kids: [], police: [], treats: [], baker
 function makeFolk() {
   if (FOLK.made) return; FOLK.made = true;
   const b = makePerson('baker'); b.root.position.set(102.6, 0, -58.6); b.root.rotation.y = 0; b.x = 102.6; b.z = -58.6; FOLK.baker = b;
-  for (const [x, z, c] of [[7, -33, '#ffb3c7']]) {   // the old blue park kid (-6, -31) is now realistic Park Person #1 (see PARKV)
-  ACT_MODELS.kid.color = c; const k = makePerson('kid'); k.hx = x; k.hz = z; k.x = x; k.z = z; k.tx = x; k.tz = z; k.petT = 0; k.root.position.set(x, 0, z); FOLK.kids.push(k); }
+  // the old park kids are now realistic/Meshy park visitors: blue kid (-6, -31) -> Park Person #1, pink kid (7, -33) -> Park Person #2 (see PARKV)
   // friendly Town Police Officers patrolling town (never cage pets; gentle mumble only)
   const policeDefs = [
     { slot: 'police_female', route: [[84, -42], [84, -50], [93, -53], [102, -50], [102, -42], [93, -38]] },
@@ -5959,6 +5959,11 @@ function makeParkVisitors() {
   const P = makePerson('park_visitor_1'); P.keep = true;
   const [sx, sz] = route[0]; P.root.position.set(sx, groundY(sx, sz), sz);
   PARKV.list.push({ P, route, wp: 1, x: sx, z: sz, yaw: 0, wait: 1.5, waveT: 0, greetCd: 0, pauseT: 0 });
+  // Park Person #2 (pink hoodie): strolls the grass beside the obstacle course on the east side of the park
+  const route2 = [[7, -33], [9.6, -31.4], [10.4, -34.2], [8.2, -36.2], [6.2, -34.8], [7, -33]];
+  const P2 = makePerson('park_visitor_2'); P2.keep = true;
+  const [sx2, sz2] = route2[0]; P2.root.position.set(sx2, groundY(sx2, sz2), sz2);
+  PARKV.list.push({ P: P2, route: route2, wp: 1, x: sx2, z: sz2, yaw: 0, wait: 0.8, waveT: 0, greetCd: 0, pauseT: 0 });
 }
 function updateParkVisitors(dt) {
   if (!PARKV.made) return;
