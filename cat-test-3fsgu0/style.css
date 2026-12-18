@@ -665,9 +665,10 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #actHud .wig i { display: block; height: 100%; background: linear-gradient(90deg, #ffd23f, #6fdc6f); border-radius: 9px; transition: width .1s; }
 #actHud .hpw i { background: linear-gradient(90deg, #ff8a5c, #6fdc6f); }
 #actHud .dots { letter-spacing: 2px; animation: tutBob 1s ease-in-out infinite; }
-#actTap { position: absolute; left: 50%; bottom: calc(max(14px, var(--sab)) + 150px); transform: translateX(-50%); width: 104px; height: 104px; border-radius: 50%; border: 6px solid #fff; background: radial-gradient(circle at 35% 30%, #fff6a8, #ffb84d); box-shadow: 0 0 0 4px #ff8a5c, 0 8px 0 #0003; font-size: 52px; z-index: 7; animation: tapPulse .7s ease-in-out infinite; touch-action: manipulation; }
-@keyframes tapPulse { 0%,100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.08); } }
-@media (max-height: 430px) { #actTap { bottom: calc(max(10px, var(--sab)) + 18px); left: auto; right: 250px; transform: none; width: 86px; height: 86px; font-size: 42px; animation: none; } #actHud { top: calc(max(6px, var(--sat)) + 58px); font-size: 20px; } }
+#actTap { position: absolute; left: auto; right: 106px; bottom: calc(max(18px, var(--sab)) + 118px); transform: none; width: 72px; height: 72px; border-radius: 50%; border: 4px solid #fff; background: radial-gradient(circle at 35% 30%, #fff6a8, #ffb84d); box-shadow: 0 0 0 4px #ff8a5c, 0 8px 0 #0003; font-size: 32px; z-index: 7; animation: tapPulse .7s ease-in-out infinite; touch-action: manipulation; display: flex; align-items: center; justify-content: center; line-height: 1; cursor: pointer; }
+#actTap.hidden { display: none !important; }
+@keyframes tapPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@media (max-height: 430px) { #actTap { left: auto; right: 106px; bottom: calc(max(12px, var(--sab)) + 108px); transform: none; width: 64px; height: 64px; font-size: 28px; animation: none; } #actHud { top: calc(max(6px, var(--sat)) + 58px); font-size: 20px; } }
 #btnDaily.dot::after { content: ''; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #ff5a7a; border: 2px solid #fff; }
 #btnDaily, #btnDecor { position: relative; }
 #actPanel { z-index: 30; background: #2a1f3a66; }
@@ -692,12 +693,12 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 .pick.rescue .silhP { filter: brightness(0) opacity(.35); }
 .pick.rescued::after { content: '🚐'; position: absolute; top: 4px; left: 6px; font-size: 18px; }
 
-@media (max-height: 430px) { #actTap { right: auto !important; left: 50% !important; transform: translateX(-50%) !important; bottom: calc(max(10px, var(--sab)) + 104px) !important; } }
+@media (max-height: 430px) { #actTap { left: auto !important; right: 106px !important; bottom: calc(max(12px, var(--sab)) + 108px) !important; transform: none !important; width: 64px; height: 64px; font-size: 28px; } }
 
 @media (max-width: 600px) and (min-height: 600px) {
   #actions .act[data-act=meow] { right: 142px !important; bottom: 92px !important; }
   #joy { width: 128px !important; height: 128px !important; left: 12px !important; }
-  #actTap { bottom: calc(max(14px, var(--sab)) + 250px) !important; }
+  #actTap { left: auto !important; right: 86px !important; bottom: calc(max(10px, var(--sab)) + 232px) !important; transform: none !important; width: 66px; height: 66px; font-size: 30px; }
   #decoBar { bottom: calc(max(14px, var(--sab)) + 250px) !important; }
 }
 
