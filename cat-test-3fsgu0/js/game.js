@@ -7859,6 +7859,7 @@ function updateActs(dt) {
   try { updateCatchers(dt); } catch (e) { console.warn(e); }
   try { if (npcLife) npcLife.update(dt); } catch (e) { console.warn(e); }
   try { acsFrame(dt); } catch (e) { console.warn('world sync', e); }
+  safe('cagePolish', () => updateCagePolish());
 }
 const _uca = updateCourseAssist;
 updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
@@ -9201,3 +9202,189 @@ try {
     getCatchPlayer: () => catchPlayer, setCatchPlayer: f => { catchPlayer = f; },
   });
 } catch (e) { console.warn('[police]', e); }
+// ===================== CAGE POLISH: catchers hold the carrier with both hands, captured cats sit neatly inside =====================
+// Kid-safe cozy look: soft cushion in the carrier and in every Animal Control cage. Cats are scaled to fit, feet resting on the
+// cushion, facing out of the front grille/door, gently looking around. Original scale is restored the moment they are freed.
+const CAGE_POLISH = { touched: new Map(), t0: performance.now() };
+const CARRIER_FLOOR = 0.075;
+const CARRIER_INNER = { x: 0.80, y: 0.47, z: 0.50 };
+function polishPad(w, h, d, color) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.95 })); m.receiveShadow = true; return m; }
+function dressCarrier(cr) {
+  if (!cr || cr.userData.polished) return;
+  cr.userData.polished = true;
+  const pad = polishPad(0.84, 0.035, 0.52, '#ffd6e6'); pad.position.set(0, CARRIER_FLOOR - 0.0175, 0); cr.add(pad);
+  const rim = polishPad(0.86, 0.012, 0.54, '#fff1c9'); rim.position.set(0, CARRIER_FLOOR - 0.036, 0); cr.add(rim);
+}
+function dressCage(k) {
+  if (!k || !k.obj || k.obj.userData.polished) return;
+  k.obj.userData.polished = true;
+  const bed = polishPad(0.9, 0.035, 0.9, '#ffe0ec'); bed.position.set(0, 0.06 + 0.0175, 0); k.obj.add(bed);
+  const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), new THREE.MeshStandardMaterial({ color: '#fff4d6', roughness: 0.95 })); pillow.scale.set(1.4, 0.45, 1); pillow.position.set(0, 0.1, -0.3); k.obj.add(pillow);
+}
+const CAGE_FLOOR_TOP = 0.035 + 0.06 + 0.035;
+function polishLocalBox(root) {
+  if (root.userData.polishBox) return root.userData.polishBox;
+  const sx = root.scale.x || 1, sy = root.scale.y || 1, sz = root.scale.z || 1;
+  root.scale.set(1, 1, 1); root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  root.traverse(n => {
+    if ((!n.isMesh && !n.isSkinnedMesh) || !n.geometry || !n.geometry.attributes.position) return;
+    if (n.isSprite) return;
+    const pos = n.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 2500));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i);
+      if (n.isSkinnedMesh && n.skeleton) { n.skeleton.update(); n.applyBoneTransform(i, v); }
+      v.applyMatrix4(n.matrixWorld).applyMatrix4(inv); box.expandByPoint(v);
+    }
+  });
+  root.scale.set(sx, sy, sz); root.updateMatrixWorld(true);
+  if (box.isEmpty()) return null;
+  root.userData.polishBox = box;
+  return box;
+}
+function polishRemember(root) {
+  if (!CAGE_POLISH.touched.has(root)) CAGE_POLISH.touched.set(root, { scale: root.scale.clone() });
+}
+function polishPlaceInside(root, cx, cz, floorY, yaw, fit, alongX) {
+  if (!root) return;
+  const box = polishLocalBox(root); if (!box) return;
+  polishRemember(root);
+  const size = box.getSize(new THREE.Vector3());
+  const len = Math.max(0.05, size.z), wid = Math.max(0.05, size.x), hgt = Math.max(0.05, size.y);
+  const s = Math.min(1, fit.y / hgt, (alongX ? fit.x : fit.z) / len, (alongX ? fit.z : fit.x) / wid) * 0.94;
+  root.scale.setScalar(CAGE_POLISH.touched.get(root).scale.x * s);
+  root.rotation.y = yaw;
+  root.updateMatrixWorld(true);
+  const bx = (box.min.x + box.max.x) / 2 * root.scale.x, bz = (box.min.z + box.max.z) / 2 * root.scale.z;
+  const ox = bx * Math.cos(yaw) + bz * Math.sin(yaw), oz = -bx * Math.sin(yaw) + bz * Math.cos(yaw);
+  root.position.set(cx - ox, floorY - box.min.y * root.scale.y, cz - oz);
+  polishCuteLook(root);
+}
+function polishCuteLook(root) {
+  const t = (performance.now() - CAGE_POLISH.t0) / 1000 + (root.id % 7);
+  let head = null;
+  root.traverse(n => { if (!head && n.isBone && /^(head|mixamorigHead)$/i.test(n.name)) head = n; });
+  if (!head) return;
+  const u = head.userData;
+  // if the animation clip did not rewrite this bone since last frame, go back to its base pose first (never accumulate)
+  if (u.cpOut && head.quaternion.equals(u.cpOut) && u.cpBase) head.quaternion.copy(u.cpBase);
+  u.cpBase = head.quaternion.clone();
+  head.rotation.y += Math.sin(t * 0.9) * 0.28; head.rotation.z += Math.sin(t * 1.7) * 0.06;
+  u.cpOut = head.quaternion.clone();
+}
+function polishRestoreAll(keep) {
+  for (const [root, o] of CAGE_POLISH.touched) {
+    if (keep.has(root)) continue;
+    root.scale.copy(o.scale);
+    CAGE_POLISH.touched.delete(root);
+  }
+}
+function carrierGrilleYaw(cr) {
+  const q = new THREE.Quaternion(); cr.getWorldQuaternion(q);
+  const d = new THREE.Vector3(-1, 0, 0).applyQuaternion(q);
+  return Math.atan2(d.x, d.z);
+}
+function carrierHeldUp(c) { return c.carrier && c.carrier.position.y > 0.4; }
+function polishCarrySway(c) {
+  const cr = c.carrier; if (!cr) return;
+  dressCarrier(cr);
+  if (!carrierHeldUp(c)) { cr.rotation.x = 0; return; }
+  const moving = (c._polishLX !== undefined) && Math.hypot(c.x - c._polishLX, c.z - c._polishLZ) > 0.002;
+  c._polishLX = c.x; c._polishLZ = c.z;
+  const t = performance.now() / 1000;
+  const amp = moving ? 1 : 0.35;
+  cr.rotation.z = Math.sin(t * 7.2) * 0.035 * amp;
+  cr.rotation.x = Math.sin(t * 3.6) * 0.02 * amp;
+  cr.position.y += Math.abs(Math.sin(t * 7.2)) * 0.018 * amp;
+}
+const _pqA = new THREE.Quaternion(), _pqB = new THREE.Quaternion(), _pvA = new THREE.Vector3(), _pvB = new THREE.Vector3();
+function polishAimBone(bone, child, target) {
+  if (!bone || !child || !bone.parent) return;
+  bone.updateWorldMatrix(true, true);
+  bone.getWorldPosition(_pvA); child.getWorldPosition(_pvB);
+  const cur = _pvB.sub(_pvA); if (cur.lengthSq() < 1e-8) return; cur.normalize();
+  const want = target.clone().sub(_pvA); if (want.lengthSq() < 1e-8) return; want.normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(cur, want);
+  bone.getWorldQuaternion(_pqA); bone.parent.getWorldQuaternion(_pqB);
+  bone.quaternion.copy(_pqB.invert().multiply(q.multiply(_pqA)));
+  bone.updateWorldMatrix(false, true);
+}
+function polishCarryArms(c) {
+  const P = c.P; if (!P || !P.model || !carrierHeldUp(c) || !c.carrier.parent) return;
+  const m = P.model;
+  const cr = c.carrier; cr.updateWorldMatrix(true, false);
+  // which carrier end (+x / -x) is on the catcher's left side?
+  const eP = cr.localToWorld(new THREE.Vector3(0.47, 0.34, 0)), eN = cr.localToWorld(new THREE.Vector3(-0.47, 0.34, 0));
+  const la = m.getObjectByName('mixamorigLeftArm'), ra = m.getObjectByName('mixamorigRightArm');
+  let leftSign = 1;
+  if (la && ra) { const lp = la.getWorldPosition(new THREE.Vector3()), rp = ra.getWorldPosition(new THREE.Vector3()); leftSign = lp.distanceTo(eP) + rp.distanceTo(eN) <= lp.distanceTo(eN) + rp.distanceTo(eP) ? 1 : -1; }
+  for (const side of ['Left', 'Right']) {
+    const arm = m.getObjectByName('mixamorig' + side + 'Arm'), fore = m.getObjectByName('mixamorig' + side + 'ForeArm'), hand = m.getObjectByName('mixamorig' + side + 'Hand');
+    if (!arm || !fore || !hand) continue;
+    const sgn = (side === 'Left' ? 1 : -1) * leftSign;
+    const grip = cr.localToWorld(new THREE.Vector3(sgn * 0.47, 0.34, 0.0));
+    const elbowHint = cr.localToWorld(new THREE.Vector3(sgn * 0.62, 0.18, -0.12));
+    polishAimBone(arm, fore, elbowHint);
+    polishAimBone(fore, hand, grip);
+  }
+}
+function polishAnimalRoot(a) { return a.sister ? (a.n && a.n.root) : (a.ag && a.ag.root); }
+function updateCagePolish() {
+  const keep = new Set();
+  try {
+    if (HIDE && HIDE.cages) for (const k of HIDE.cages) dressCage(k);
+    for (const c of CATCH.list) {
+      if (!c.carrier) { c._polishLX = undefined; continue; }
+      polishCarrySway(c);
+      polishCarryArms(c);
+    }
+    const inVan = R => R && R.phase === 'drive';
+    if (cat.root && (CATCH.held || CATCH.inCage)) {
+      if (CATCH.held && CATCH.held.carrier && !inVan(CATCH.ride)) {
+        const cr = CATCH.held.carrier;
+        const floor = cr.localToWorld(new THREE.Vector3(0, CARRIER_FLOOR, 0));
+        polishPlaceInside(cat.root, floor.x, floor.z, floor.y, carrierGrilleYaw(cr), CARRIER_INNER, true);
+        cat.pos.copy(cat.root.position); cat.yaw = cat.root.rotation.y;
+        keep.add(cat.root);
+      } else if (CATCH.inCage && !CATCH.held) {
+        const k = CATCH.inCage;
+        polishPlaceInside(cat.root, k.x, k.z + 0.02, CAGE_FLOOR_TOP, 0, { x: 0.92, y: 0.86, z: 0.9 }, false);
+        cat.pos.copy(cat.root.position); cat.yaw = 0;
+        keep.add(cat.root);
+      }
+    }
+    if (typeof ROAM !== 'undefined' && ROAM.list) {
+      const all = ROAM.list.concat(typeof sisterAnimals === 'function' ? sisterAnimals() : []);
+      for (const a of all) {
+        const root = polishAnimalRoot(a); if (!root) continue;
+        if (a.state === 'carried') {
+          const c = a.by; if (!c || !c.carrier || inVan(c.npcRide) || !root.visible) continue;
+          const cr = c.carrier, floor = cr.localToWorld(new THREE.Vector3(0, CARRIER_FLOOR, 0));
+          polishPlaceInside(root, floor.x, floor.z, floor.y, carrierGrilleYaw(cr), CARRIER_INNER, true);
+          if (a.sister && a.n) a.n.pos.copy(root.position); else { a.x = root.position.x; a.z = root.position.z; }
+          keep.add(root);
+        } else if (a.state === 'caged' && a.cage) {
+          polishPlaceInside(root, a.cage.x, a.cage.z + 0.02, CAGE_FLOOR_TOP, 0, { x: 0.92, y: 0.86, z: 0.9 }, false);
+          if (a.sister && a.n) a.n.pos.copy(root.position);
+          keep.add(root);
+        }
+      }
+    }
+    if (HIDE && HIDE.cages) for (const k of HIDE.cages) {
+      const p = k.pet; if (!p || !p.root || !p.root.parent || p.free > 0) continue;
+      polishPlaceInside(p.root, k.x, k.z + 0.02, CAGE_FLOOR_TOP, 0, { x: 0.92, y: 0.86, z: 0.9 }, false);
+      keep.add(p.root);
+    }
+    try {
+      if (typeof MP !== 'undefined' && MP && MP.remotes) for (const r of MP.remotes.values()) {
+        if (r.cageIdx >= 0 && r.root && HIDE && HIDE.cages && HIDE.cages[r.cageIdx]) {
+          const k = HIDE.cages[r.cageIdx];
+          polishPlaceInside(r.root, k.x, k.z + 0.02, CAGE_FLOOR_TOP, 0, { x: 0.92, y: 0.86, z: 0.9 }, false);
+          keep.add(r.root);
+        }
+      }
+    } catch (e) {}
+  } catch (e) { window.__cagePolishErr = String(e && e.stack || e); }
+  polishRestoreAll(keep);
+}
