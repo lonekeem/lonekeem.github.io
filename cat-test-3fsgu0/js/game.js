@@ -839,6 +839,7 @@ function attachBody(a, body) {
   a.model = body.model; a.mixer = body.mixer; a.actions = body.actions; a.bones = body.bones; a.material = body.material;
   a.baseScale = body.cfg.scale; a.current = null;
   a.root.add(a.model);
+  if (a === cat && typeof SWIPE !== 'undefined') { SWIPE.t = 0; SWIPE.clip = false; SWIPE.dur = 0.42; SWIPE.legs = null; }
   playAnimOn(a, 'idle', 0);
 }
 async function loadPlayer(id) {
@@ -1886,14 +1887,16 @@ function updateCat(dt) {
   }
   if (cat.getUpT > 0) cat.getUpT -= dt;
   if (anim === 'getup' && !cat.actions.getup) anim = 'idle';
-  playAnim(anim, anim === 'sleep' ? 0.35 : 0.18);
+  if (!(typeof SWIPE !== 'undefined' && SWIPE.t > 0 && SWIPE.clip && cat.actions.attack)) {
+    playAnim(anim, anim === 'sleep' ? 0.35 : 0.18);
+  }
   if (cat.pendingGetUp) { cat.pendingGetUp = false; if (cat.current === cat.actions.getup) cat.actions.getup.time = cat.actions.getup.getClip().duration; }
   if (cat.actions.walk) cat.actions.walk.timeScale = 1.4;
   if (cat.actions.run) cat.actions.run.timeScale = 1.2;
   // cute squash for meow / scratch
   if (cat.model) {
     const t = performance.now() / 1000;
-    let sx = 1, sy = 1, sz = 1, rx = 0, py = 0;
+    let sx = 1, sy = 1, sz = 1, rx = 0, py = 0, pz = 0;
     if (cat.state === 'scratch') rx = Math.sin(t * 18) * 0.06;
     if (cat.state === 'eat') rx = 0.25 + Math.sin(t * 10) * 0.05;
     if (cat.state === 'meow') py = Math.sin(t * 12) * 0.02;
@@ -1905,12 +1908,19 @@ function updateCat(dt) {
       else { sy = 1.06; sz = 1.05; rx = 0.28; }
     } else if (cat.landT > 0) { const k = cat.landT / 0.16; sy = 1 - 0.22 * k; sx = 1 + 0.1 * k; sz = 1 + 0.08 * k; }
     if (cat.state === 'nap' && !cat.actions.sleep) { sy = 0.62; sx = 1.12; sz = 0.95; rx = 0; py = 0.0 + Math.sin(t * 1.6) * 0.012; }
+    if (typeof SWIPE !== 'undefined' && SWIPE.t > 0 && !SWIPE.clip) {
+      const sk = 1 - Math.max(0, SWIPE.t) / Math.max(0.1, SWIPE.dur);
+      const sw = Math.sin(Math.min(1, sk) * Math.PI);
+      rx -= 0.14 * sw;
+      pz = 0.08 * sw;
+    }
     const k = Math.min(1, dt * 18);
     cat.model.scale.x += (cat.baseScale * sx - cat.model.scale.x) * k;
     cat.model.scale.y += (cat.baseScale * sy - cat.model.scale.y) * k;
     cat.model.scale.z += (cat.baseScale * sz - cat.model.scale.z) * k;
     cat.model.rotation.x = rx;
     cat.model.position.y = py;
+    cat.model.position.z = pz;
     if (cat.actions.idle) cat.actions.idle.timeScale = cat.state === 'nap' ? 0.25 : 1;
   }
 
@@ -4983,29 +4993,38 @@ function clawHit() {
 }
 clawSwipe = function () {
   if (!playing || nap.on) return;
+  if (cat.caught || cat.ride || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage))) return;
   if (SWIPE.t > 0.12) return;   // ignore mashing mid-swipe
   wakeUp();
-  SWIPE.t = SWIPE.dur; SWIPE.hitDone = false;
+  SWIPE.dur = 0.42; SWIPE.t = SWIPE.dur; SWIPE.hitDone = false;
   const atk = cat.actions && cat.actions.attack;
   SWIPE.clip = !!atk;
-  if (atk) { try { atk.reset(); atk.setLoop(THREE.LoopOnce); atk.clampWhenFinished = true; atk.play(); if (cat.current && cat.current !== atk) atk.crossFadeFrom(cat.current, 0.08, false); cat.current = atk; SWIPE.dur = Math.min(1.2, Math.max(0.42, atk.getClip().duration)); SWIPE.t = SWIPE.dur; } catch (e) {} }
+  if (atk) { try { atk.reset(); atk.setLoop(THREE.LoopOnce); atk.clampWhenFinished = true; atk.play(); if (cat.current && cat.current !== atk) atk.crossFadeFrom(cat.current, 0.08, false); cat.current = atk; SWIPE.dur = Math.min(0.65, Math.max(0.42, atk.getClip().duration)); SWIPE.t = SWIPE.dur; } catch (e) { SWIPE.clip = false; } }
   swipeSound(); swipeArc();
   save.energy = Math.max(0, save.energy - 1);
 };
 function updateSwipe(dt) {
   for (let i = SWIPE.arcs.length - 1; i >= 0; i--) { const a = SWIPE.arcs[i]; a.t += dt; const k = a.t / 0.32; a.g.rotation.y = cat.yaw + 0.9 - k * 1.8; a.g.traverse(o => { if (o.material) o.material.opacity = Math.max(0, 0.9 * (1 - k)); }); a.g.scale.setScalar(1 + k * 0.35); if (k >= 1) { scene.remove(a.g); SWIPE.arcs.splice(i, 1); } }
-  window.__SWIPE = SWIPE; if (SWIPE.t <= 0) return;
-  SWIPE.t -= dt;
-  const k = 1 - Math.max(0, SWIPE.t) / SWIPE.dur;   // 0..1 through the swipe
+  window.__SWIPE = SWIPE;
+  if (cat.caught || cat.ride || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage))) {
+    SWIPE.t = 0; SWIPE.clip = false;
+    if (cat.model) { cat.model.position.z = 0; cat.model.rotation.x = 0; }
+    return;
+  }
+  if (SWIPE.t <= 0) { SWIPE.t = 0; SWIPE.clip = false; return; }
+  SWIPE.t = Math.max(0, SWIPE.t - dt);
+  const k = 1 - SWIPE.t / Math.max(0.1, SWIPE.dur);   // 0..1 through the swipe
   if (!SWIPE.hitDone && k >= 0.35) { SWIPE.hitDone = true; clawHit(); }
-  if (SWIPE.clip) { if (SWIPE.t <= 0 && cat.current === cat.actions.attack) { cat.current = null; } return; }
-  // procedural: front legs swing forward and across, body leans in a little, feet stay on the ground
-  const legs = SWIPE.legs && SWIPE.legs.a === cat ? SWIPE.legs : (SWIPE.legs = Object.assign(frontLegBones(cat), { a: cat }));
+  if (SWIPE.clip) {
+    if (SWIPE.t <= 0) { SWIPE.clip = false; if (cat.actions && cat.current === cat.actions.attack) cat.current = null; }
+    return;
+  }
+  // procedural: front legs swing forward and across (body lean & bounded lunge are applied cleanly in updateCat, never accumulated)
+  const legs = SWIPE.legs && SWIPE.legs.m === cat.model ? SWIPE.legs : (SWIPE.legs = Object.assign(frontLegBones(cat), { m: cat.model }));
   const swing = Math.sin(Math.min(1, k) * Math.PI);           // out and back
   const across = Math.sin(Math.min(1, k) * Math.PI * 1.0);
   const setLeg = (arr, dir) => { if (!arr.length) return; const top = arr[0]; top.rotation.x += -2.0 * swing; top.rotation.z += dir * 0.55 * across * swing; if (arr[1]) arr[1].rotation.x += 0.5 * swing; };
   setLeg(legs.R, 1); if (k > 0.5) setLeg(legs.L, -1);
-  if (cat.model) { cat.model.rotation.x -= 0.12 * swing; cat.model.position.z += 0.06 * swing; }
 }
 
 // ---------- easier obstacle course: checkpoints, glowing paw guide, Help button, jump forgiveness ----------
@@ -6514,8 +6533,9 @@ function holdCat(dt) {
   }
   cat.vy = 0; cat.grounded = true; cat.speed = 0; cat.actSpeed = 0;
   if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  if (typeof SWIPE !== 'undefined') { SWIPE.t = 0; SWIPE.clip = false; }
   try { playAnim('idle'); } catch (e) {}
-  if (cat.model) cat.model.rotation.z *= 0.85;
+  if (cat.model) { cat.model.position.set(0, 0, 0); cat.model.rotation.x = 0; cat.model.rotation.z *= 0.85; }
 }
 
 // ---------- hooks into the game ----------
