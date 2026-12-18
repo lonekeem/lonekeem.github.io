@@ -1068,3 +1068,29 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
   #apMoves .apIco { font-size: 24px; }
   #apToast { top: 56px; font-size: 14px; }
 }
+
+/* ---- Playable Animal Catcher mode ---- */
+.pick.pcPick { background: linear-gradient(180deg, #fff4c2, #ffd36b); border-color: #f0a830; }
+.pick.pcPick .pcPickIco { font-size: 52px; line-height: 1; position: relative; display: block; margin-top: 6px; }
+.pick.pcPick .pcPickIco small { position: absolute; right: -14px; bottom: -6px; font-size: 28px; }
+.pick.pcPick .pname { font-size: 14px; margin-top: 8px; font-weight: 800; color: #5a3a00; }
+#pcBar { position: absolute; right: 14px; bottom: 118px; display: flex; flex-direction: column-reverse; gap: 10px; align-items: flex-end; z-index: 30; pointer-events: none; }
+#pcBar.hidden { display: none; }
+.pcBtn { pointer-events: auto; min-width: 84px; height: 84px; border-radius: 24px; border: 4px solid #fff; background: #ffd23f; box-shadow: 0 5px 0 #c98a12, 0 8px 16px #0003; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: inherit; color: #4a2c00; font-weight: 800; touch-action: none; padding: 4px 8px; }
+.pcBtn.hidden { display: none; }
+.pcBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #c98a12; }
+.pcBtn .pcIco { font-size: 34px; line-height: 1; }
+.pcBtn .pcLbl { font-size: 13px; margin-top: 2px; white-space: nowrap; }
+.pcBtn.net { background: #ff9ecb; box-shadow: 0 5px 0 #c5558f, 0 8px 16px #0003; }
+.pcBtn.veh, .pcBtn.out { background: #8fd0ff; box-shadow: 0 5px 0 #3f86c9, 0 8px 16px #0003; }
+.pcBtn.load { background: #b9f0a5; box-shadow: 0 5px 0 #62b34a, 0 8px 16px #0003; }
+#pcWiggle { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 31; min-width: 120px; height: 92px; border-radius: 26px; border: 4px solid #fff; background: #ffb3d1; box-shadow: 0 5px 0 #c5558f; font-size: 18px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#pcWiggle.hidden { display: none; }
+#pcWiggle .pcIco, #pcWiggle span:first-child { font-size: 36px; }
+#pcBanner { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 29; background: rgba(255,255,255,0.92); border: 3px solid #ffd23f; border-radius: 18px; padding: 6px 14px; font-weight: 800; color: #4a2c55; font-size: 15px; pointer-events: none; max-width: 80vw; text-align: center; }
+#pcBanner.hidden { display: none; }
+@media (orientation: landscape) and (max-height: 520px) {
+  #pcBar { right: 10px; bottom: 96px; flex-direction: row-reverse; }
+  .pcBtn { min-width: 72px; height: 72px; }
+  .pcBtn .pcIco { font-size: 28px; }
+}
