@@ -4,15 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218pol';
-import { createCatcherNav } from './nav.js?v=20261218pol';
-import { createLights } from './lights.js?v=20261218pol';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218pol';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218pol';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218pol';
-import { initActionPack } from './action_pack.js?v=20261218pol';
-import { createNpcLife } from './npc_life.js?v=20261218pol';
-import { initPolice } from './police.js?v=20261218pol';
+import { createWorld } from './world.js?v=20261218pc';
+import { createCatcherNav } from './nav.js?v=20261218pc';
+import { createLights } from './lights.js?v=20261218pc';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218pc';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218pc';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218pc';
+import { initActionPack } from './action_pack.js?v=20261218pc';
+import { createNpcLife } from './npc_life.js?v=20261218pc';
+import { initPolice } from './police.js?v=20261218pc';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218pc';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -2418,6 +2419,7 @@ function loop() {
   if (ACTION_PACK) safe('actionPack', () => ACTION_PACK.update(dt));
   safe('acc', () => updateAccessories());
   safe('rewards', () => rwTick(dt));
+  safe('pcatch', () => { if (window.__pc) window.__pc.update(dt); });
   safe('police', () => { if (window.__pol) window.__pol.update(dt); });
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
@@ -6357,7 +6359,8 @@ function makeHideout() {
     vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
     v.remove(vph); v.add(vm); v.userData.loaded = true;
   }).catch(() => {});
-  if (W.addSolid) W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);
+  if (W.addSolid) HIDE.vanSolid = W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);   // kept so the playable catcher can drive this van
+  HIDE.vanSolidH = 2.2;
   HIDE.van = v;
 
   // 15 separate kennel cages in 3 rows of 5 inside the (deeper) enterable Animal Control Center: every cat/animal gets its OWN cage.
@@ -7485,6 +7488,7 @@ function updateRoamers(dt) {
     if (a.ag && a.ag.mixer) a.ag.mixer.update(dt);
     if (a.key === activeId && a.state !== 'caged' && a.state !== 'carried') { if (a.ag && a.ag.root) a.ag.root.visible = false; continue; }
     if (a.state === 'caged') { if (a.cage) { a.ag.root.position.set(a.cage.x, 0.09, a.cage.z); } animalAnim(a, 'idle'); continue; }
+    if (a.state === 'pcHeld' || a.state === 'pcCargo') { animalAnim(a, 'idle'); continue; }   // held by a playable Animal Catcher player
     if (a.state === 'carried') {
       const c = a.by;
       if (c) {
@@ -7529,6 +7533,7 @@ function updateRoamers(dt) {
     if (a.immuneT > 0) a.immuneT -= dt;
     const n = a.n;
     if (a.state === 'caged') { if (a.cage && n) { n.pos.set(a.cage.x, 0.09, a.cage.z); if (n.root) n.root.position.copy(n.pos); } continue; }
+    if (a.state === 'pcHeld' || a.state === 'pcCargo') continue;
     if (a.state === 'carried') { const c = a.by; if (c && n) { if (c.npcRide && c.npcRide.phase === 'drive') { n.pos.set(VAN_PATROL.x, 1.0, VAN_PATROL.z); if (n.root) { n.root.position.copy(n.pos); n.root.visible = false; } } else { const x = c.x + Math.sin(c.yaw) * 0.85, z = c.z + Math.cos(c.yaw) * 0.85; n.pos.set(x, groundY(x, z) + 0.55, z); if (n.root) n.root.position.copy(n.pos); } } continue; }
     if (!n) continue;
     a.x = n.pos.x; a.z = n.pos.z;
@@ -8117,6 +8122,9 @@ const MP = createMultiplayer({
     updateMpHud();
   },
   onClanUi: () => { if (!$('clanModal').classList.contains('hidden')) renderClanModal(); updateMpHud(); },
+  getExtraState: () => (window.__pc && window.__pc.extraState) ? window.__pc.extraState() : null,
+  onRemoteState: (r, p) => { if (window.__pc && window.__pc.onRemoteState) window.__pc.onRemoteState(r, p); },
+  onEvent: (ev, p) => { if (window.__pc && window.__pc.onEvent) window.__pc.onEvent(ev, p); },
 });
 window.__mp = MP;
 // Title screen may already be showing: start lobby presence so live online counts appear before joining
@@ -9187,6 +9195,21 @@ function acsFinishRemoteInCage(c, cage) {
     ACS.caught[pid] = { by: null, cage: cage.i, ph: 'cage' };
   }
 }
+
+// ---- Playable Animal Catcher mode ----
+try {
+  initPlayableCatcher({
+    THREE, scene, camera, cat, W, input, keyAxis, chip, spawnHeart, sfx, save, persist, tone, accessories, collarGroup,
+    makePerson, personAnim, actGlb, labelSprite, napSpots, stopNap, catName, setPlaying: v => { playing = v; }, napOn: () => nap.on, makeHideout, HIDE, CATCH, allPreyAnimals, animalCatchable, setAnimalPos, animalVisible,
+    freeCage, cageHasAnimal, worldCoin,
+    get MP() { return MP; },
+    started: () => started, playing: () => playing, myName: () => mpSanitizeName(catName()),
+    getBuildPicker: () => buildPicker, setBuildPicker: f => { buildPicker = f; },
+    getChoosePlayer: () => choosePlayer, setChoosePlayer: f => { choosePlayer = f; },
+    getUpdateCat: () => updateCat, setUpdateCat: f => { updateCat = f; },
+    getCatchPlayer: () => catchPlayer, setCatchPlayer: f => { catchPlayer = f; },
+  });
+} catch (e) { console.warn('[playable catcher]', e); }
 
 // ---- Purrvale Pet Police: Police Station, Jail Cell, Police Car, Playable Police Officer (GFA-46) ----
 try {
