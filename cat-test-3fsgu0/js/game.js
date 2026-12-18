@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218d';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218d';
+import { createWorld } from './world.js?v=20261218e';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218e';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -5327,6 +5327,7 @@ const ACT_MODELS = {
   catcher_patrol2: { glb: 'models/catcher2.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#c9b38a' },      // 2nd male pet catcher patrolling town & driving the van
   police_female: { glb: 'models/police_female.glb', height: 1.72, clips: HUMAN_CLIPS, color: '#1f3557' },   // friendly Town Police Officer (plaza / park patrol)
   police_male: { glb: 'models/police_male.glb', height: 1.80, clips: HUMAN_CLIPS, color: '#1f3557' },       // friendly Town Police Officer (Main Street / shops patrol)
+  park_visitor_1: { glb: 'models/park_visitor_1.glb', height: 1.68, clips: HUMAN_CLIPS, color: '#c98fb0' }, // realistic Meshy park visitor #1 (replaces the old blue park kid)
   baker: { glb: null, height: 1.7, clips: HUMAN_CLIPS, color: '#fffaf0', hat: '#ffffff' },
   kid: { glb: null, height: 1.15, clips: HUMAN_CLIPS, color: '#7ec8e3', hat: null },
   carrier: { glb: 'models/carrier.glb', size: [0.95, 0.62, 0.62], color: '#8fb6d8' },
@@ -5636,7 +5637,8 @@ const FOLK = { made: false, baker: null, kids: [], police: [], treats: [], baker
 function makeFolk() {
   if (FOLK.made) return; FOLK.made = true;
   const b = makePerson('baker'); b.root.position.set(102.6, 0, -58.6); b.root.rotation.y = 0; b.x = 102.6; b.z = -58.6; FOLK.baker = b;
-  for (const [x, z, c] of [[-6, -31, '#7ec8e3'], [7, -33, '#ffb3c7']]) { ACT_MODELS.kid.color = c; const k = makePerson('kid'); k.hx = x; k.hz = z; k.x = x; k.z = z; k.tx = x; k.tz = z; k.petT = 0; k.root.position.set(x, 0, z); FOLK.kids.push(k); }
+  for (const [x, z, c] of [[7, -33, '#ffb3c7']]) {   // the old blue park kid (-6, -31) is now realistic Park Person #1 (see PARKV)
+  ACT_MODELS.kid.color = c; const k = makePerson('kid'); k.hx = x; k.hz = z; k.x = x; k.z = z; k.tx = x; k.tz = z; k.petT = 0; k.root.position.set(x, 0, z); FOLK.kids.push(k); }
   // friendly Town Police Officers patrolling town (never cage pets; gentle mumble only)
   const policeDefs = [
     { slot: 'police_female', route: [[84, -42], [84, -50], [93, -53], [102, -50], [102, -42], [93, -38]] },
@@ -5709,6 +5711,58 @@ function updateFolk(dt) {
     }
     o.P.root.position.set(o.x, 0, o.z); o.P.root.rotation.y = o.yaw;
     personAnim(o.P, moving ? 'walk' : 'idle'); personUpdate(o.P, dt, moving);
+  }
+}
+
+// ---------- Park Person #1: realistic Meshy visitor strolling the park walkway by the pond (people only mumble) ----------
+const PARKV = { made: false, list: [] };
+function makeParkVisitors() {
+  if (PARKV.made) return; PARKV.made = true;
+  // loop along the east-west park walkway (z = -27) and the path down toward the pond
+  const route = [[-6, -27.2], [-1.5, -27.2], [-6, -27.2], [-9, -27.6], [-9, -31.6], [-9, -27.6]];
+  const P = makePerson('park_visitor_1'); P.keep = true;
+  const [sx, sz] = route[0]; P.root.position.set(sx, groundY(sx, sz), sz);
+  PARKV.list.push({ P, route, wp: 1, x: sx, z: sz, yaw: 0, wait: 1.5, waveT: 0, greetCd: 0, pauseT: 0 });
+}
+function updateParkVisitors(dt) {
+  if (!PARKV.made) return;
+  const away = W.isAway();
+  for (const v of PARKV.list) {
+    v.P.root.visible = away; if (!away) continue;
+    v.greetCd -= dt;
+    const dc = Math.hypot(cat.pos.x - v.x, cat.pos.z - v.z);
+    let moving = false, waving = false;
+    if (v.waveT <= 0 && dc < 3.6 && v.greetCd <= 0 && !cat.caught) {
+      v.waveT = 2.6; v.greetCd = 16; v.pauseT = 0;
+      mumble(0.05); spawnHeart(v.x, 2.0, v.z, '👋');
+    }
+    if (v.waveT > 0) {
+      v.waveT -= dt; waving = true;
+      v.yaw = Math.atan2(cat.pos.x - v.x, cat.pos.z - v.z);
+    } else if (v.pauseT > 0) {
+      v.pauseT -= dt;
+      if (dc < 5) v.yaw = Math.atan2(cat.pos.x - v.x, cat.pos.z - v.z);
+    } else if (v.wait > 0) {
+      v.wait -= dt;
+    } else {
+      const [tx, tz] = v.route[v.wp];
+      const dx = tx - v.x, dz = tz - v.z, dd = Math.hypot(dx, dz);
+      if (dd < 0.4) { v.wp = (v.wp + 1) % v.route.length; v.wait = 2.2 + Math.random() * 1.8; }
+      else {
+        const sp = 1.05;
+        const nx = v.x + dx / dd * sp * dt, nz = v.z + dz / dd * sp * dt;
+        v.yaw = Math.atan2(dx, dz);
+        if (freeAt(nx, nz, 0.35) && Math.hypot(nx - cat.pos.x, nz - cat.pos.z) > 0.75) { v.x = nx; v.z = nz; moving = true; }
+        else { v.wait = 1.0; }
+      }
+    }
+    v.P.root.position.set(v.x, groundY(v.x, v.z), v.z);
+    let dy = v.yaw - v.P.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    v.P.root.rotation.y += dy * Math.min(1, dt * 6);
+    const w = v.P.actions.wave;
+    if (w && !w.userData_once) { w.setLoop(THREE.LoopOnce, 1); w.clampWhenFinished = true; w.userData_once = true; }
+    personAnim(v.P, waving ? 'wave' : moving ? 'walk' : 'idle');
+    personUpdate(v.P, dt, moving);
   }
 }
 
@@ -6574,13 +6628,14 @@ const _unstuck = unstuck;
 unstuck = function (...a) { if ((a[0] === cat || a[0] === undefined) && (cat.caught || CATCH.inCage)) return; return _unstuck(...a); };
 function updateActs(dt) {
   if (!started) return;
-  try { makeFolk(); makeCritters(); if (!HIDE.made && W.isAway()) makeHideout(); } catch (e) { console.warn(e); }
+  try { makeFolk(); makeParkVisitors(); makeCritters(); if (!HIDE.made && W.isAway()) makeHideout(); } catch (e) { console.warn(e); }
   if (!playing) return;
   try { updateFishing(dt); } catch (e) { console.warn(e); }
   try { updateCritters(dt); } catch (e) { console.warn(e); }
   try { updateTreasure(dt); } catch (e) { console.warn(e); }
   try { updateCourseRace(dt); } catch (e) { console.warn(e); }
   try { updateFolk(dt); } catch (e) { console.warn(e); }
+  try { updateParkVisitors(dt); } catch (e) { console.warn(e); }
   try { updateDecor(dt); } catch (e) { console.warn(e); }
   try { updateCatchers(dt); } catch (e) { console.warn(e); }
 }
@@ -6599,7 +6654,7 @@ updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
   else setTimeout(treasureNew, 1500);
   if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Animal Control', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3.2, area: 'town' });
 })();
-window.__acts = { FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;

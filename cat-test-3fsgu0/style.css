@@ -847,7 +847,7 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 
 /* ===================== Purrvale illustrated valley background (title + loading) ===================== */
 #title, #loading:not(.inGame) {
-  background: #8fd0ff url("assets/ui/purrvale-bg.webp?v=20261218d") center center / cover no-repeat !important;
+  background: #8fd0ff url("assets/ui/purrvale-bg.webp?v=20261218e") center center / cover no-repeat !important;
 }
 #loading:not(.inGame) .ldBokeh { display: none; }
 /* soft frosted-glass title card so the lush valley shows all around it */
