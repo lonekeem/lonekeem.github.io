@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#bfe3f5">
 <title>Cat House (working title)</title>
-<link rel="stylesheet" href="style.css?v=20261217h">
+<link rel="stylesheet" href="style.css?v=20261217i">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
@@ -200,7 +200,7 @@
     <p class="sub">working title</p>
     <div class="titleBtns">
       <button id="btnTitlePlay" class="picBtn bigPlay" aria-label="play alone"><span class="pbIco">🐱</span><span class="pbLbl">Play Alone</span></button>
-      <button id="btnTitleMp" class="picBtn bigPlay mpPlay" aria-label="play together"><span class="pbIco">🌍</span><span class="pbLbl">Play Together</span></button>
+      <button id="btnTitleMp" class="picBtn bigPlay mpPlay" aria-label="play together"><span class="pbIco">🌍</span><span class="pbLbl">Play Together</span><span class="mpOnlineBadge" id="mpTitleOnline">🟢 Open</span></button>
     </div>
   </div>
 </div>
@@ -209,8 +209,12 @@
 <div id="mpLobby" class="screen hidden">
   <div class="card cozyCard mpCard">
     <h2>🌍 Play Together</h2>
-    <button id="btnMpPublic" class="picBtn mpBigGo" aria-label="public world"><span class="pbIco">🌍</span><span class="pbLbl">Public World</span></button>
-    <div class="mpCodeBox">
+    <div class="mpOnlineTotal" id="mpOnlineTotal">🟢 Public Worlds · Open</div>
+    <button id="btnMpQuick" class="mpQuickBtn" aria-label="quick join"><span class="mqIco">⚡</span><span class="mqTxt"><b>Quick Join</b><small id="mpQuickSub">World 1 · 0 / 30</small></span><span class="mqTap">1 tap</span></button>
+    <div class="mpWorldsHead">🌍 Public Worlds</div>
+    <div class="mpWorldList" id="mpWorldList"></div>
+    <button id="btnMpFriendToggle" class="cozyPill mpFriendToggle" aria-label="friend code">🔑 Friend Code ▾</button>
+    <div class="mpCodeBox hidden" id="mpCodeBox">
       <div class="mpCodeHead">🔑 Picture Friend Code</div>
       <div class="mpCodeSlots" id="mpCodeSlots"><span>❓</span><span>❓</span><span>❓</span><span>❓</span></div>
       <div class="mpCodePad" id="mpCodePad"></div>
@@ -221,6 +225,30 @@
       </div>
     </div>
     <div class="row"><button id="btnMpBack" class="picBtn small" aria-label="back"><span class="pbIco">↩️</span><span class="pbLbl">Back</span></button></div>
+  </div>
+</div>
+
+<!-- In-game room switcher (live counts, switch worlds, Friend Code) -->
+<div id="mpRoomsModal" class="screen hidden">
+  <div class="card cozyCard mpCard">
+    <h2>🌍 Public Worlds</h2>
+    <div class="mpOnlineTotal" id="mpRoomsHere"></div>
+    <div class="mpWorldList" id="mpRoomsList"></div>
+    <button id="btnMpRoomsFriend" class="cozyPill mpFriendToggle" aria-label="friend code">🔑 Friend Code ▾</button>
+    <div class="mpCodeBox hidden" id="mpRoomsCodeBox">
+      <div class="mpCodeHead">🔑 Picture Friend Code</div>
+      <div class="mpCodeSlots" id="mpRoomsCodeSlots"><span>❓</span><span>❓</span><span>❓</span><span>❓</span></div>
+      <div class="mpCodePad" id="mpRoomsCodePad"></div>
+      <div class="mpCodeActs">
+        <button id="btnMpRoomsMakeCode" class="cozyPill" aria-label="make friend code">🎲 Make Code</button>
+        <button id="btnMpRoomsClearCode" class="cozyPill" aria-label="clear code">🧹</button>
+        <button id="btnMpRoomsJoinCode" class="cozyPill go" aria-label="join with pictures" disabled>✅ Join</button>
+      </div>
+    </div>
+    <div class="row">
+      <button id="btnMpRoomsClan" class="picBtn small" aria-label="clans"><span class="pbIco">🛡️</span><span class="pbLbl">Clans</span></button>
+      <button id="btnMpRoomsClose" class="picBtn small" aria-label="done"><span class="pbIco">✅</span><span class="pbLbl">Done</span></button>
+    </div>
   </div>
 </div>
 
@@ -286,6 +314,6 @@
   <div id="wheelBubbles"></div>
 </div>
 
-<script type="module" src="js/game.js?v=20261217h"></script>
+<script type="module" src="js/game.js?v=20261217i"></script>
 </body>
 </html>

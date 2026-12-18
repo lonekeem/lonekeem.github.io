@@ -28,8 +28,11 @@ export const CLAN_QUESTS = [
   { id: 'rescue', ico: '🔓', label: 'Rescue a Friend', goal: 1, reward: 40 },
 ];
 
-const MAX_ROOM_PLAYERS = 20;
-const SEND_INTERVAL = 0.085; // ~12 Hz
+const MAX_ROOM_PLAYERS = 30;
+export const MAX_PUBLIC_ROOMS = 99; // pub-1 .. pub-99 (automatic overflow rooms)
+const SEND_MOVE_INTERVAL = 0.13;  // ~7.5 Hz while moving (smooth on phones with 30 players)
+const SEND_IDLE_INTERVAL = 1.5;  // slow heartbeat while standing still
+const LOBBY_TOPIC = 'realtime:cat-game-mp:lobby';
 const STALE_SEC = 10;
 
 // Per-species neck bone fit parameters so the 3D Clan Collar/Scarf sits cleanly on the real neck bone
@@ -212,6 +215,7 @@ export function createMultiplayer(hooks) {
   }
 
   function clearRemotes() {
+    MP.presence = {};
     for (const r of MP.remotes.values()) removeRemote(r);
     MP.remotes.clear();
     MP.knownClans.clear();
@@ -344,7 +348,21 @@ export function createMultiplayer(hooks) {
   function handleBroadcast(ev, payload) {
     if (!payload || payload.pid === MP.pid) return;
     if (ev === 'state') {
-      ensureRemote(payload);
+      const prev = MP.remotes.get(payload.pid);
+      const tnow = performance.now();
+      ensureRemote(payload).then(r => {
+        if (!r) return;
+        if (prev === r && r.rxAt) {
+          const gap = (tnow - r.rxAt) / 1000;
+          if (gap > 0.03 && gap < 0.6) {
+            r.vx = (r.tx - r.rx) / gap; r.vz = (r.tz - r.rz) / gap;
+            const sp = Math.hypot(r.vx, r.vz);
+            if (sp > 9) { r.vx *= 9 / sp; r.vz *= 9 / sp; }
+          } else { r.vx = 0; r.vz = 0; }
+          r.rx = r.tx; r.rz = r.tz;
+        } else { r.vx = 0; r.vz = 0; r.rx = r.tx; r.rz = r.tz; }
+        r.rxAt = tnow;
+      }).catch(() => {});
     } else if (ev === 'chat') {
       const r = MP.remotes.get(payload.pid);
       const it = hooks.findWheelItem(payload.itemId);
@@ -393,13 +411,18 @@ export function createMultiplayer(hooks) {
       }
     } else if (m.event === 'presence_state') {
       MP.presence = m.payload || {};
-      const count = Object.keys(MP.presence).length;
-      // Automatic room overflow for public rooms at ~20 players
-      if (!MP.roomCode && MP.roomId.startsWith('pub-') && count >= MAX_ROOM_PLAYERS && MP.pubIdx < 10) {
-        MP.pubIdx++;
-        MP.connect('pub-' + MP.pubIdx, null);
-        return;
+      // Automatic room overflow for public rooms: if 30 others were already here, move to the next open world
+      const others = Object.keys(MP.presence).filter(k => k !== MP.pid).length;
+      if (!MP.roomCode && MP.roomId.startsWith('pub-') && others >= MAX_ROOM_PLAYERS) {
+        const next = MP.nextOverflowRoom(MP.pubIdx);
+        if (next && next !== MP.roomId) {
+          MP.pubIdx = parseInt(next.slice(4), 10) || MP.pubIdx;
+          MP.connect(next, null);
+          if (hooks.onRoomChange) hooks.onRoomChange(MP.roomId);
+          return;
+        }
       }
+      syncLobbyTrack();
       if (hooks.onStatus) hooks.onStatus(MP.status);
     } else if (m.event === 'presence_diff') {
       const p = m.payload || {};
@@ -418,7 +441,162 @@ export function createMultiplayer(hooks) {
     }
   }
 
+  // ---- Lobby presence (live room counts BEFORE joining) : channel cat-game-mp:lobby ----
+  // Separate lightweight socket; players only track themselves while inside a public room pub-N.
+  const LB = { ws: null, joined: false, want: false, ref: 1, hb: null, reconn: null, delay: 1500, state: {}, trackedRoom: null };
+  MP.lobby = { counts: {}, total: 0, ready: false };
+
+  function lbSend(obj) {
+    if (LB.ws && LB.ws.readyState === 1) { try { LB.ws.send(JSON.stringify(obj)); } catch (e) {} }
+  }
+  function lbRef() { return 'L' + (LB.ref++); }
+
+  function lobbyCountsChanged() {
+    const counts = {};
+    let total = 0;
+    for (const k of Object.keys(LB.state)) {
+      const metas = (LB.state[k] && LB.state[k].metas) || [];
+      const m = metas[metas.length - 1];
+      const room = m && typeof m.room === 'string' ? m.room : null;
+      if (!room || !/^pub-\d{1,3}$/.test(room)) continue;
+      counts[room] = (counts[room] || 0) + 1;
+      total++;
+    }
+    MP.lobby = { counts, total, ready: LB.joined };
+    if (hooks.onLobby) hooks.onLobby(MP.lobby);
+  }
+
+  function syncLobbyTrack() {
+    if (!LB.joined) return;
+    const inPublic = MP.enabled && MP.connected && !MP.roomCode && /^pub-\d{1,3}$/.test(MP.roomId);
+    if (inPublic) {
+      if (LB.trackedRoom === MP.roomId) return;
+      LB.trackedRoom = MP.roomId;
+      lbSend({ topic: LOBBY_TOPIC, event: 'presence', payload: { type: 'presence', event: 'track', payload: { pid: MP.pid, room: MP.roomId } }, ref: lbRef() });
+    } else if (LB.trackedRoom) {
+      LB.trackedRoom = null;
+      lbSend({ topic: LOBBY_TOPIC, event: 'presence', payload: { type: 'presence', event: 'untrack', payload: {} }, ref: lbRef() });
+    }
+  }
+  function syncLobbyTrackSoon() { setTimeout(syncLobbyTrack, 0); }
+
+  function lbHandle(raw) {
+    let m; try { m = JSON.parse(raw); } catch (e) { return; }
+    if (m.event === 'phx_reply' && m.topic === LOBBY_TOPIC) {
+      if (m.payload && m.payload.status === 'ok' && !LB.joined) {
+        LB.joined = true; LB.delay = 1500; LB.trackedRoom = null;
+        syncLobbyTrack();
+      }
+    } else if (m.topic !== LOBBY_TOPIC) {
+      return;
+    } else if (m.event === 'presence_state') {
+      LB.state = m.payload || {};
+      lobbyCountsChanged();
+    } else if (m.event === 'presence_diff') {
+      const p = m.payload || {};
+      if (p.joins) Object.assign(LB.state, p.joins);
+      if (p.leaves) for (const k of Object.keys(p.leaves)) {
+        const cur = LB.state[k];
+        if (!cur) continue;
+        const gone = new Set(((p.leaves[k] && p.leaves[k].metas) || []).map(x => x.phx_ref));
+        const left = (cur.metas || []).filter(x => !gone.has(x.phx_ref));
+        if (left.length) cur.metas = left; else delete LB.state[k];
+      }
+      lobbyCountsChanged();
+    }
+  }
+
+  function lbClose() {
+    if (LB.hb) { clearInterval(LB.hb); LB.hb = null; }
+    if (LB.reconn) { clearTimeout(LB.reconn); LB.reconn = null; }
+    if (LB.ws) { try { LB.ws.onclose = null; LB.ws.onerror = null; LB.ws.onmessage = null; LB.ws.close(); } catch (e) {} LB.ws = null; }
+    LB.joined = false; LB.trackedRoom = null;
+  }
+
+  MP.watchLobby = function () {
+    LB.want = true;
+    if (LB.ws && (LB.ws.readyState === 0 || LB.ws.readyState === 1)) return;
+    lbClose();
+    try {
+      const ws = new WebSocket(SB_WS);
+      LB.ws = ws;
+      ws.onopen = () => {
+        lbSend({ topic: LOBBY_TOPIC, event: 'phx_join', payload: { config: { broadcast: { self: false, ack: false }, presence: { key: MP.pid } } }, ref: lbRef() });
+        LB.hb = setInterval(() => lbSend({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: lbRef() }), 25000);
+      };
+      ws.onmessage = e => lbHandle(e.data);
+      ws.onclose = () => {
+        LB.joined = false; LB.trackedRoom = null;
+        if (LB.hb) { clearInterval(LB.hb); LB.hb = null; }
+        if (!LB.want) return;
+        LB.reconn = setTimeout(() => { if (LB.want) { LB.ws = null; MP.watchLobby(); } }, LB.delay);
+        LB.delay = Math.min(15000, LB.delay * 1.5);
+      };
+    } catch (e) {}
+  };
+
+  MP.roomCount = function () {
+    const n = Object.keys(MP.presence || {}).length;
+    return Math.max(1, n, MP.remotes.size + 1);
+  };
+
+  MP.lobbyRoomCount = function (roomId) {
+    const lob = MP.lobby.counts[roomId] || 0;
+    if (MP.enabled && MP.connected && MP.roomId === roomId && !MP.roomCode) return Math.max(MP.roomCount(), lob);
+    return lob;
+  };
+
+  // Rooms shown in the picker: at least Worlds 1-3, every world that has players, and always one open world at the end
+  MP.publicRoomList = function () {
+    let maxN = 3;
+    for (const k of Object.keys(MP.lobby.counts)) {
+      const n = parseInt(k.slice(4), 10);
+      if (n > maxN && MP.lobby.counts[k] > 0) maxN = n;
+    }
+    if (MP.enabled && !MP.roomCode && MP.roomId.startsWith('pub-')) maxN = Math.max(maxN, MP.pubIdx);
+    const list = [];
+    for (let n = 1; n <= Math.min(MAX_PUBLIC_ROOMS, maxN); n++) {
+      const id = 'pub-' + n;
+      list.push({ id, n, count: Math.min(MAX_ROOM_PLAYERS, MP.lobbyRoomCount(id)) });
+    }
+    while (list.length && list[list.length - 1].count >= MAX_ROOM_PLAYERS && list.length < MAX_PUBLIC_ROOMS) {
+      const n = list.length + 1;
+      list.push({ id: 'pub-' + n, n, count: Math.min(MAX_ROOM_PLAYERS, MP.lobbyRoomCount('pub-' + n)) });
+    }
+    return list;
+  };
+
+  // Quick Join: most active open world (under 30), or World 1 if all are empty; never a full world
+  MP.bestPublicRoom = function () {
+    const list = MP.publicRoomList();
+    let best = null;
+    for (const r of list) {
+      if (r.count > 0 && r.count < MAX_ROOM_PLAYERS && (!best || r.count > best.count)) best = r;
+    }
+    if (best) return best;
+    for (const r of list) if (r.count < MAX_ROOM_PLAYERS) return r;
+    const n = Math.min(MAX_PUBLIC_ROOMS, list.length + 1);
+    return { id: 'pub-' + n, n, count: 0 };
+  };
+
+  MP.nextOverflowRoom = function (fromIdx) {
+    for (let n = fromIdx + 1; n <= MAX_PUBLIC_ROOMS; n++) {
+      if (MP.lobbyRoomCount('pub-' + n) < MAX_ROOM_PLAYERS) return 'pub-' + n;
+    }
+    for (let n = 1; n < fromIdx; n++) if (MP.lobbyRoomCount('pub-' + n) < MAX_ROOM_PLAYERS) return 'pub-' + n;
+    return null;
+  };
+
+  MP.publicWorldName = function (roomId = MP.roomId) {
+    const m = /^pub-(\d+)$/.exec(roomId || '');
+    return m ? 'World ' + m[1] : '';
+  };
+
+  MP.maxRoomPlayers = MAX_ROOM_PLAYERS;
+
   function disconnectWs() {
+    syncLobbyTrackSoon();
+
     if (MP.hbTimer) { clearInterval(MP.hbTimer); MP.hbTimer = null; }
     if (MP.reconnTimer) { clearTimeout(MP.reconnTimer); MP.reconnTimer = null; }
     if (MP.ws) {
@@ -433,6 +611,8 @@ export function createMultiplayer(hooks) {
     clearRemotes();
     MP.enabled = true;
     MP.roomId = roomId || 'pub-1';
+    if (/^pub-\d+$/.test(MP.roomId)) MP.pubIdx = parseInt(MP.roomId.slice(4), 10) || 1;
+    MP.presence = {};
     MP.roomCode = codeArr ? codeArr.slice(0, 4) : null;
     setStatus('connecting');
     try {
@@ -470,6 +650,7 @@ export function createMultiplayer(hooks) {
   MP.disconnect = function () {
     MP.enabled = false;
     disconnectWs();
+    syncLobbyTrackSoon();
     clearRemotes();
     if (MP.localScarf && MP.localScarf.parent) MP.localScarf.parent.remove(MP.localScarf);
     MP.localScarf = null;
@@ -603,11 +784,22 @@ export function createMultiplayer(hooks) {
     // Update local player's fitted 3D Clan Collar / Scarf
     MP.localScarf = updateClanScarf(cat, MP.localScarf, MP.clan ? MP.clan.color : null);
 
-    // Broadcast local state at ~12 Hz
-    MP.sendT -= dt;
-    if (MP.sendT <= 0) {
-      MP.sendT = SEND_INTERVAL;
-      MP.sendStateNow();
+    // Broadcast local state at ~7.5 Hz while moving, slow heartbeat while still (keeps 30-player rooms light)
+    // Wall-clock timing (not frame dt) so heartbeats keep real-time pace even when a phone renders slowly
+    const wallNow = performance.now();
+    if (wallNow >= (MP.sendNextAt || 0)) {
+      MP.sendNextAt = wallNow + SEND_MOVE_INTERVAL * 1000;
+      if (cat && cat.pos) {
+        const an = hooks.getAnim() || 'idle';
+        const moved = !MP._lastSent || Math.abs(cat.pos.x - MP._lastSent.x) > 0.01 || Math.abs(cat.pos.y - MP._lastSent.y) > 0.01 ||
+          Math.abs(cat.pos.z - MP._lastSent.z) > 0.01 || Math.abs(cat.yaw - MP._lastSent.yaw) > 0.01 || an !== MP._lastSent.an ||
+          hooks.getCageIdx() !== MP._lastSent.cg || hooks.getActiveId() !== MP._lastSent.a;
+        if (moved || wallNow - (MP.lastSentAt || 0) >= SEND_IDLE_INTERVAL * 1000) {
+          MP._lastSent = { x: cat.pos.x, y: cat.pos.y, z: cat.pos.z, yaw: cat.yaw, an, cg: hooks.getCageIdx(), a: hooks.getActiveId() };
+          MP.lastSentAt = wallNow;
+          MP.sendStateNow();
+        }
+      }
     }
 
     const now = performance.now();
@@ -627,10 +819,15 @@ export function createMultiplayer(hooks) {
         r.pos.set(cg.x, 0.06, cg.z);
         r.yaw = 0;
       } else {
-        const f = Math.min(1, dt * 12);
-        r.pos.x += (r.tx - r.pos.x) * f;
+        // dead reckoning: extrapolate a little past the last packet (max ~0.3 s) so motion stays smooth between updates
+        const age = Math.min(0.3, Math.max(0, (now - (r.rxAt || now)) / 1000 - SEND_MOVE_INTERVAL));
+        const gx = r.tx + (r.vx || 0) * age, gz = r.tz + (r.vz || 0) * age;
+        const jump = Math.hypot(gx - r.pos.x, gz - r.pos.z) > 6; // teleport / respawn: snap
+        const f = jump ? 1 : Math.min(1, dt * 10);
+        r.tx2 = gx; r.tz2 = gz;
+        r.pos.x += (gx - r.pos.x) * f;
         r.pos.y += (r.ty - r.pos.y) * f;
-        r.pos.z += (r.tz - r.pos.z) * f;
+        r.pos.z += (gz - r.pos.z) * f;
         let da = r.tyaw - r.yaw;
         while (da > Math.PI) da -= Math.PI * 2;
         while (da < -Math.PI) da += Math.PI * 2;
