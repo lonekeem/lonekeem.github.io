@@ -1305,6 +1305,8 @@ export function createWorld(ctx) {
     plantTrees('park', 'tree', t);
     // flowers
     const fl = []; for (let i = 0; i < 30; i++) fl.push({ x: -16 + rnd() * 32, z: -21 - rnd() * 4, s: 1 + rnd() * 0.6, ry: rnd() * 6 });
+    // tidy-up: nudge any flower that landed on the stone entrance walkway (x -3.5..-0.5) onto the grass beside it
+    for (const f of fl) { if (f.x > -3.9 && f.x < -0.1 && f.z > -26.0) f.x = f.x < -2 ? -4.5 : 0.5; }
     instance(gp, ctx.N('flower_purpleB'), fl.slice(0, 15), 2.2, 0); instance(gp, ctx.N('flower_yellowB'), fl.slice(15), 2.2, 0);
     signPost(gp, -4, -20.6, '🌳', 'Park', 0, '#e6ffd6');
     buildCourse(gp);
