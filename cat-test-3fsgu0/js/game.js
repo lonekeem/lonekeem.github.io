@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218r';
-import { createCatcherNav } from './nav.js?v=20261218r';
-import { createLights } from './lights.js?v=20261218r';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218r';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218r';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218r';
-import { initActionPack } from './action_pack.js?v=20261218x';
-import { createNpcLife } from './npc_life.js?v=20261218v';
+import { createWorld } from './world.js?v=20261218all';
+import { createCatcherNav } from './nav.js?v=20261218all';
+import { createLights } from './lights.js?v=20261218all';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218all';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218all';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218all';
+import { initActionPack } from './action_pack.js?v=20261218all';
+import { createNpcLife } from './npc_life.js?v=20261218all';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
