@@ -237,7 +237,9 @@ export function initActionPack(api) {
 
   // ------------------------------------------------------------------ 1) flick
   function canAct() { return playing() && !cat.caught && !cat.ride && !(api.busy && api.busy()); }
+  const humanRole = () => { try { return !!(window.__humanRoleOn && window.__humanRoleOn()); } catch (e) { return false; } };
   function flick() {
+    if (humanRole()) return false;   // Animal Catcher / Police Officer: no cat Action Pack moves
     if (!canAct() || A.cd.flick > 0) return false;
     A.cd.flick = 0.7;
     const [fx, fz] = fwd();
@@ -502,6 +504,7 @@ export function initActionPack(api) {
   // ------------------------------------------------------------------ 3) super moves + trails
   const NEED = { pounce: 1, spin: 2, wave: 3 };
   function superMove(kind) {
+    if (humanRole()) return false;   // Animal Catcher / Police Officer: no cat Action Pack moves
     if (!canAct()) return false;
     const lv = level();
     if (lv < NEED[kind]) { toast('🔒 ' + ({ spin: 'Spin Swat', wave: 'Super Purr-Wave' }[kind] || 'Move') + ' unlocks at Level ' + NEED[kind] + '! (now Lv ' + lv + ')', 2); sfx('pop'); return false; }
@@ -574,6 +577,7 @@ export function initActionPack(api) {
     { name: 'Star', cols: ['#ffd23f', '#fff3a0'], lv: 3, ico: '⭐' },
   ];
   function cycleTrail() {
+    if (humanRole()) return false;   // Animal Catcher / Police Officer: no cat Action Pack moves
     const lv = level();
     if (!A.trailOn) { A.trailOn = true; }
     else {
@@ -673,6 +677,7 @@ export function initActionPack(api) {
   }
   function squadMembers() { return sisterNpcs().concat(extraPets()); }
   function toggleSquad(force) {
+    if (humanRole()) return false;   // Animal Catcher / Police Officer: no cat Action Pack moves
     if (!playing()) return;
     A.squad = force !== undefined ? force : !A.squad;
     if (A.squad) {

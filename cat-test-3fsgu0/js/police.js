@@ -420,11 +420,29 @@ export function initPolice(G) {
     POL.person = P; P.root.visible = false;
     return P;
   }
+  // Police Officers ALWAYS start right outside the Purrvale Police Station front doors, next to the Police Car.
+  function spawnAtStation(reason) {
+    buildStation(); buildCar();
+    if (POL.driving) { try { hopOut(); } catch (e) { POL.driving = false; } }
+    if (POL.sitting) POL.sitting = null;
+    const blocked = (x, z) => { try { return !!W.blockAt(x, z, 0.2, 0.4); } catch (e) { return false; } };
+    const cands = [[PS.x, PS.zN - 2.6], [PS.x - 2.2, PS.zN - 2.6], [PS.x + 1.6, PS.zN - 3.2], [PARK.x - 2.6, PARK.z], [PS.x, PS.zN - 4.2]];
+    let spot = null;
+    for (const [x, z] of cands) { if (blocked(x, z)) continue; if (POL.car && Math.hypot(POL.car.x - x, POL.car.z - z) < 2.2) continue; spot = [x, z]; break; }
+    if (!spot) spot = [PS.x, PS.zN - 2.6];
+    cat.pos.set(spot[0], 0, spot[1]); cat.yaw = 0; cat.vy = 0; cat.grounded = true; cat.speed = 0; cat.ride = null;
+    if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+    try { if (G.updateCamera) G.updateCamera(0, true); } catch (e) {}
+    note('spawn station ' + (reason || ''));
+    return spot;
+  }
+  POL.spawnAtStation = spawnAtStation;
   function applyRole() {
     if (!G.started()) return;
     buildStation(); buildCar();
     if (POL.want && !POL.on) {
       POL.on = true; ensurePerson();
+      spawnAtStation('role');
       say('👮 You are a Purrvale Pet Police Officer! Drive the Police Car 🚓 and give naughty catchers a friendly Time-Out!');
       note('role on');
     } else if (!POL.want && POL.on) {

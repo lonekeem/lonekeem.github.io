@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218pc';
-import { createCatcherNav } from './nav.js?v=20261218pc';
-import { createLights } from './lights.js?v=20261218pc';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218pc';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218pc';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218pc';
-import { initActionPack } from './action_pack.js?v=20261218pc';
-import { createNpcLife } from './npc_life.js?v=20261218pc';
-import { initPolice } from './police.js?v=20261218pc';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218pc';
+import { createWorld } from './world.js?v=20261218cf';
+import { createCatcherNav } from './nav.js?v=20261218cf';
+import { createLights } from './lights.js?v=20261218cf';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cf';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cf';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cf';
+import { initActionPack } from './action_pack.js?v=20261218cf';
+import { createNpcLife } from './npc_life.js?v=20261218cf';
+import { initPolice } from './police.js?v=20261218cf';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218cf';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1173,7 +1173,11 @@ function animalSound(id, kind = 'meow') {
 }
 function isPurrWordLine(text) { return /^\s*purr\b/i.test(String(text || '')); }
 const SOUND_ICON = { meow: '💬', purr: '💗', chirp: '🎵', bark: '🐶', pant: '💨' };
+// ---- Human roles (playable Animal Catcher / Police Officer): the player is a person, not a pet ----
+function humanRoleOn() { try { return !!((window.__pc && window.__pc.on) || (window.__pol && window.__pol.on)); } catch (e) { return false; } }
+window.__humanRoleOn = humanRoleOn;
 function say(text, who = activeId) {
+  if (who === activeId && humanRoleOn()) return;   // no cat voice lines / captions for a Catcher or Police Officer
   const cfg = ANIMALS[who] || AC_();
   if (!canTalk(who)) {
     const cap = document.getElementById('caption');
@@ -1276,6 +1280,7 @@ window.__CATSFX = CATSFX;
 setTimeout(() => { try { catSfxLoad(); } catch (e) {} }, 1500);
 const sfx = {
   meow(id = activeId, vol = 1) {   // real recorded cat meow (never a synth tone)
+    if (id === activeId && humanRoleOn()) return;
     try { catSfxPlay('meow', { vol: Math.min(1, 0.8 * vol), rate: CATSFX_PITCH[id] || 1.0 }); } catch (e) {} },
   purr(vol = 1) { try { catSfxPlay('purr', { vol: Math.min(1, 0.75 * vol) }); } catch (e) {} },   // real cat purr
   pop() { tone(700, 0.12, 'sine', 0.18, 500); },
@@ -1434,6 +1439,16 @@ function nearGrass() { return interact.grass && interact.grass.find(g => dist2(c
 function doAction(a) {
   if (!playing) return;
   ac();
+  if (humanRoleOn()) {
+    // Catcher / Police: only human movement (jump) and world interactions (doors, props). No meow / claw / pet actions.
+    if (a === 'meow' || a === 'claw' || a === 'zoomies') return;
+    if (a === 'action') {
+      const k = CTX_STABLE.kind;
+      if (k === 'door') { if (interact.door && interact.door.target === 0) { interact.door.target = 1; try { sfx.door(); } catch (e) {} } return; }
+      if (k === 'world') { try { doWorldThing(CTX_STABLE.obj); } catch (e) {} }
+      return;
+    }
+  }
   if (a === 'meow') {
     cat.state = 'meow'; cat.stateT = cat.actions.cute ? 2.4 : 0.6;   // Act Cute while meowing
     sfx.meow(); try { rwEvent('meow'); } catch (e) {}
@@ -1601,7 +1616,7 @@ function updateContext(dt = 0.016) {
   // short voice hint when a new thing comes near (not too often)
   hintT -= dt;
   if (kind !== lastHintKind) {
-    if (kind !== 'pounce' && kind !== 'world' && hintT <= 0 && captionT <= 0 && spokeAgo(activeId) >= TALK.importantGap) { noteSpoken(activeId, HINT_LINES[kind], 'hint'); say(HINT_LINES[kind]); hintT = 8; }
+    if (!humanRoleOn() && kind !== 'pounce' && kind !== 'world' && hintT <= 0 && captionT <= 0 && spokeAgo(activeId) >= TALK.importantGap) { noteSpoken(activeId, HINT_LINES[kind], 'hint'); say(HINT_LINES[kind]); hintT = 8; }
     lastHintKind = kind;
   }
 }
@@ -2421,6 +2436,7 @@ function loop() {
   safe('rewards', () => rwTick(dt));
   safe('pcatch', () => { if (window.__pc) window.__pc.update(dt); });
   safe('police', () => { if (window.__pol) window.__pol.update(dt); });
+  safe('humanHud', () => updateHumanRoleHud());
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
@@ -3264,6 +3280,7 @@ const idOf = a => (a === cat ? activeId : a.id);
 const headBubbles = [];
 function headBubble(a, icon, label = '', secs = SOCIAL.bubbleTime, opts = {}) {
   const host = $('headBubbles'); if (!host) return;
+  if (a === cat && humanRoleOn()) return;
   for (let i = headBubbles.length - 1; i >= 0; i--) if (headBubbles[i].a === a) { headBubbles[i].el.remove(); headBubbles.splice(i, 1); }
   // Keep screen uncluttered: cap at 6 active bubbles, evicting oldest ambient NPC bubble first
   if (headBubbles.length >= 6) {
@@ -4641,6 +4658,7 @@ renderGoals = function () { _renderGoals0(); try { renderQuest(); updateStatus()
 // ---------- claw button: a playful swipe and pounce (no hurting, just sparkles) ----------
 let clawSwipe = function () {
   if (!playing || nap.on) return;
+  if (humanRoleOn() && !(window.__pc && (window.__pc.caughtBy || window.__pc.cagedByCatcher))) return;
   cat.state = 'pounce'; cat.stateT = 0.32; try { playAnim('jump'); } catch (e) {}
   try { sfx.swoosh ? sfx.swoosh() : sfx.pop(); } catch (e) {}
   const fx = cat.pos.x + Math.sin(cat.yaw) * 0.8, fz = cat.pos.z + Math.cos(cat.yaw) * 0.8;
@@ -4748,6 +4766,12 @@ function openHousePick() {
 }
 $('hpBack').onclick = () => $('housePick').classList.add('hidden');
 async function spawnInHouse(id, n = 0) {
+  // Animal Catcher / Police Officer never start at a cat house: send them to their own station instead
+  try {
+    const pc = window.__pc, pol = window.__pol;
+    if (pc && pc.want && pc.spawnAtHQ) { pc.applyRole(); pc.spawnAtHQ('start'); return; }
+    if (pol && pol.want && pol.spawnAtStation) { pol.applyRole(); pol.spawnAtStation('start'); return; }
+  } catch (e) { console.warn('role spawn', e); }
   await travelTo('house_' + id);
   const sp = W.houseSpawn(id, n); if (!sp) return;
   cat.pos.set(sp.x, 0.02, sp.z); cat.yaw = sp.yaw; cat.vy = 0; cat.grounded = true; if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
@@ -4755,6 +4779,18 @@ async function spawnInHouse(id, n = 0) {
 }
 window.__spawnInHouse = spawnInHouse; window.__openHousePick = openHousePick;
 $('btnPlay').addEventListener('click', () => { if (groupOf() || !housePicked) return; const id = housePicked; housePicked = null; setTimeout(() => spawnInHouse(id, 0), 300); });
+// Sisters group (solo or Play Together): no house pick, so place a Catcher / Police Officer at their station after start
+$('btnPlay').addEventListener('click', () => {
+  if (!groupOf()) return;
+  setTimeout(() => {
+    try {
+      if (!started) return;
+      const pc = window.__pc, pol = window.__pol;
+      if (pc && pc.want && pc.spawnAtHQ) { pc.applyRole(); pc.spawnAtHQ('start'); }
+      else if (pol && pol.want && pol.spawnAtStation) { pol.applyRole(); pol.spawnAtStation('start'); }
+    } catch (e) { console.warn('role spawn', e); }
+  }, 450);
+});
 
 // switch sisters in the game: tap your portrait, pick a sister (strictly zero duplicates across cages & house)
 let sisterSwitching = false;
@@ -6402,18 +6438,19 @@ function catHidden() { return (W.props || []).some(p => p.kind === 'hide' && Mat
 function catchersAllowed() { return save.catchers !== false && started && playing && outdoorsNow() && !HS.on && !TAG.on && !(W.course && W.course.on) && !FISH.on && !DECO.carry; }
 
 function spawnCatcher() {
-  // Spawn visibly in FRONT or to the SIDE of the player (16..22m away) on sidewalks/plaza/roads — never behind the camera!
-  for (let i = 0; i < 24; i++) {
-    const a = cat.yaw + (Math.random() - 0.5) * 1.9;
-    const d = 16 + Math.random() * 6;
-    const x = cat.pos.x + Math.sin(a) * d, z = cat.pos.z + Math.cos(a) * d;
-    if (!freeAt(x, z, 0.55) || W.inBuilding(x, z) || W.inHome(x, z) || W.areaOf(x, z) === 'lake') continue;
+  // NPC Animal Catchers always start at the Animal Control Center (outside its front door / drop-off bay),
+  // never next to the cats' house. They then head out toward the animals on patrol.
+  const spots = [[HIDE.x, HIDE.z + HIDE.d / 2 + 2.2], [HIDE.x - 3, HIDE.z + HIDE.d / 2 + 3], [HIDE.x + 3, HIDE.z + HIDE.d / 2 + 3], [HIDE.x - 6, HIDE.z + HIDE.d / 2 + 2], [HIDE.x + 5, HIDE.z + HIDE.d / 2 + 5], [101.5, -82]];
+  for (let i = 0; i < spots.length + 12; i++) {
+    let x, z;
+    if (i < spots.length) { [x, z] = spots[i]; if (!freeAt(x, z, 0.55) || W.inBuilding(x, z)) continue; }
+    else { const a = Math.random() * Math.PI * 2, d = 3 + Math.random() * 6; x = HIDE.x + Math.sin(a) * d; z = HIDE.z + HIDE.d / 2 + 3 + Math.cos(a) * d * 0.6; if (!freeAt(x, z, 0.55) || W.inBuilding(x, z) || W.inHome(x, z)) continue; }
     const patrolN = CATCH.patrolSeq++;
     const slot = patrolN % 2 === 0 ? 'catcher' : 'catcher_patrol2';
     const P = makePerson(slot, patrolN);
     const bar = hpBar(); bar.position.y = 2.15; P.root.add(bar);
     const cue = emojiSprite('🚐', 0.55); cue.position.y = 2.55; P.root.add(cue);
-    const c = { P, x, z, yaw: Math.atan2(cat.pos.x - x, cat.pos.z - z), hp: 100, state: 'sneak', t: 0, chaseT: 0, bar, cue, carrier: null, role: 'patrol' };
+    const c = { P, x, z, yaw: Math.atan2(cat.pos.x - x, cat.pos.z - z), hp: 100, state: 'sneak', t: 0, chaseT: 0, bar, cue, carrier: null, role: 'patrol', fromHQ: true, hqT: 0 };
     P.root.position.set(x, groundY(x, z), z); CATCH.list.push(c);
     if (!CATCH.warned || Math.random() < 0.5) { CATCH.warned = true; setTimeout(() => { actSay('Uh oh! A catcher! Run!'); }, 600); }
     actNarr('Catchers'); return c;
@@ -7021,7 +7058,12 @@ function updateCatchers(dt) {
     const tRemote = !!(T && !T.local);
     let moving = false, speed = 0;
     const giveUp = (c.chaseT || 0) > 16;
-    const lost = !outdoorsNow() || catHidden() || d > 26 || giveUp || save.catchers === false;
+    let lost = !outdoorsNow() || catHidden() || d > 26 || giveUp || save.catchers === false;
+    if (c.fromHQ && c.state === 'sneak') {
+      c.hqT = (c.hqT || 0) + dt;
+      if (d <= 22 || c.hqT > 150) { c.fromHQ = false; c.chaseT = 0; }
+      else lost = save.catchers === false;   // still on the way from Animal Control: keep walking toward the animals
+    }
 
     if (c.state === 'exitCenter') {
       updateExitCenterCatcher(c, dt);
@@ -7440,6 +7482,18 @@ function sisterAnimals() {
   return out;
 }
 function allPreyAnimals() { return ROAM.list.concat(sisterAnimals()); }
+// Miso & Rex (neighborhood cat & dog) can be scooped by a playable Animal Catcher. They are wrapped as prey
+// objects only for the playable catcher, so NPC catcher behaviour stays exactly as before.
+function specialPet(M, key, name) {
+  if (!M || !M.ready || !M.root) return null;
+  if (!M._prey) M._prey = { key, name, special: M, sister: false, state: 'roam', cage: null, by: null };
+  const a = M._prey;
+  if (a.state === 'roam') { a.x = M.x; a.z = M.z; }
+  return a;
+}
+function specialPets() { return [specialPet(typeof MISO !== 'undefined' ? MISO : null, 'miso', 'Miso'), specialPet(typeof REX !== 'undefined' ? REX : null, 'rex', 'Rex')].filter(Boolean); }
+function playableCatcherPrey() { return allPreyAnimals().concat(specialPets()); }
+function specialPetLocked(M) { return !!(M && M._prey && M._prey.state !== 'roam'); }
 function animalCatchable(a) {
   if ((a.immuneT || 0) > 0) return false;
   if (a.state !== 'roam' && a.state !== 'flee') return false;
@@ -7449,14 +7503,15 @@ function animalCatchable(a) {
   return true;
 }
 function setAnimalPos(a, x, z, y) {
-  if (a.sister && a.n) a.n.acHeld = (a.state === 'caged' || a.state === 'carried');
+  if (a && a.special) { const M = a.special; a.x = x; a.z = z; M.x = x; M.z = z; if (M.root) { M.root.position.set(x, y != null ? y : groundY(x, z), z); M.root.visible = true; } return; }
+  if (a.sister && a.n) a.n.acHeld = (a.state === 'caged' || a.state === 'carried' || a.state === 'pcHeld' || a.state === 'pcCargo');
   a.x = x; a.z = z;
   if (a.sister) { if (a.n) { a.n.pos.set(x, y != null ? y : groundY(x, z), z); if (a.n.root) a.n.root.position.copy(a.n.pos); } }
   else if (a.ag) a.ag.root.position.set(x, y != null ? y : groundY(x, z), z);
 }
 function animalAnim(a, name) { try { if (a.sister) { if (a.n) playAnimOn(a.n, name); } else playAnimOn(a.ag, name); } catch (e) {} }
 function animalFace(a, yaw) { a.yaw = yaw; if (a.sister) { if (a.n) { a.n.yaw = yaw; if (a.n.root) a.n.root.rotation.y = yaw; } } else if (a.ag) a.ag.root.rotation.y = yaw; }
-function animalVisible(a, v) { if (a.sister) { if (a.n && a.n.root) a.n.root.visible = v; } else if (a.ag) a.ag.root.visible = v; }
+function animalVisible(a, v) { if (a && a.special) { if (a.special.root) a.special.root.visible = v; return; } if (a.sister) { if (a.n && a.n.root) a.n.root.visible = v; } else if (a.ag) a.ag.root.visible = v; }
 
 // move a roaming animal toward (tx,tz); slides around walls; returns remaining distance
 function roamMove(a, tx, tz, sp, dt) {
@@ -7792,7 +7847,7 @@ function updateNpcChase(c, dt) {
   return false;
 }
 function rescueAnimalFromCage(cage) {
-  const a = allPreyAnimals().find(q => q.cage === cage && q.state === 'caged');
+  const a = playableCatcherPrey().find(q => q.cage === cage && q.state === 'caged');
   if (!a) return false;
   cage.opening = true;
   try { sfx.pop(); } catch (e) {}
@@ -8617,6 +8672,12 @@ function updateMiso(dt) {
   if (!started) return;
   if (!MISO.ready) { makeMiso(); return; }
   const M = MISO, away = W.isAway();
+  if (specialPetLocked(M)) {   // scooped / carried / in a kennel by a playable Animal Catcher
+    const a = M._prey;
+    if (a.state === 'caged' && a.cage) M.root.position.set(a.cage.x, 0.09, a.cage.z);
+    else if (a.state === 'pcCargo') M.root.visible = false;
+    return;
+  }
   M.root.visible = away;
   if (!away) return;
   M.t += dt;
@@ -8701,6 +8762,12 @@ function updateRex(dt) {
   if (!started) return;
   if (!REX.ready) { makeRex(); return; }
   const M = REX, away = W.isAway();
+  if (specialPetLocked(M)) {   // scooped / carried / in a kennel by a playable Animal Catcher
+    const a = M._prey;
+    if (a.state === 'caged' && a.cage) M.root.position.set(a.cage.x, 0.09, a.cage.z);
+    else if (a.state === 'pcCargo') M.root.visible = false;
+    return;
+  }
   M.root.visible = away;
   if (!away) return;
   M.t += dt;
@@ -9200,7 +9267,7 @@ function acsFinishRemoteInCage(c, cage) {
 try {
   initPlayableCatcher({
     THREE, scene, camera, cat, W, input, keyAxis, chip, spawnHeart, sfx, save, persist, tone, accessories, collarGroup,
-    makePerson, personAnim, actGlb, labelSprite, napSpots, stopNap, catName, setPlaying: v => { playing = v; }, napOn: () => nap.on, makeHideout, HIDE, CATCH, allPreyAnimals, animalCatchable, setAnimalPos, animalVisible,
+    makePerson, personAnim, actGlb, labelSprite, napSpots, stopNap, catName, setPlaying: v => { playing = v; }, napOn: () => nap.on, makeHideout, HIDE, CATCH, allPreyAnimals, playableCatcherPrey, animalCatchable, setAnimalPos, animalVisible,
     freeCage, cageHasAnimal, worldCoin,
     get MP() { return MP; },
     started: () => started, playing: () => playing, myName: () => mpSanitizeName(catName()),
@@ -9208,6 +9275,7 @@ try {
     getChoosePlayer: () => choosePlayer, setChoosePlayer: f => { choosePlayer = f; },
     getUpdateCat: () => updateCat, setUpdateCat: f => { updateCat = f; },
     getCatchPlayer: () => catchPlayer, setCatchPlayer: f => { catchPlayer = f; },
+    updateCamera: (dt, snap) => updateCamera(dt, snap),
   });
 } catch (e) { console.warn('[playable catcher]', e); }
 
@@ -9223,6 +9291,7 @@ try {
     getChoosePlayer: () => choosePlayer, setChoosePlayer: f => { choosePlayer = f; },
     getUpdateCat: () => updateCat, setUpdateCat: f => { updateCat = f; },
     getCatchPlayer: () => catchPlayer, setCatchPlayer: f => { catchPlayer = f; },
+    updateCamera: (dt, snap) => updateCamera(dt, snap),
   });
 } catch (e) { console.warn('[police]', e); }
 // ===================== CAGE POLISH: catchers hold the carrier with both hands, captured cats sit neatly inside =====================
@@ -9410,4 +9479,52 @@ function updateCagePolish() {
     } catch (e) {}
   } catch (e) { window.__cagePolishErr = String(e && e.stack || e); }
   polishRestoreAll(keep);
+}
+
+// ===================== HUMAN ROLE HUD: Animal Catcher / Police Officer hide all pet-only controls =====================
+// Hides Claw, Chat, Meow, the pet context button (Fish / Eat Grass / Treat / Boop / Pounce...) and the cat Action Pack bar.
+// Keeps Jump, the role's own buttons (Net, Drive, Load, Sit, Honk, Siren, Arrest...) and world interaction buttons.
+// Top-left profile shows "Animal Catcher" + van badge or "Police Officer" + police badge. Everything is restored for cats.
+const HUMAN_HUD = { on: null, badge: null };
+function humanRoleKind() { try { if (window.__pc && window.__pc.on) return 'catcher'; if (window.__pol && window.__pol.on) return 'police'; } catch (e) {} return null; }
+function updateHumanRoleHud() {
+  const kind = humanRoleKind();
+  const petOnly = ['clawBtn', 'chatBtn'];
+  const setHide = (el, h) => { if (el) el.classList.toggle('humanHide', h); };
+  if (!HUMAN_HUD.styled) {
+    HUMAN_HUD.styled = true;
+    const st = document.createElement('style');
+    st.textContent = '.humanHide{display:none !important}' +
+      '#roleBadge{display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;font-size:32px;background:linear-gradient(160deg,#fff,#dff1ff);border:3px solid #fff;box-shadow:0 0 0 3px #3f8fe0}' +
+      '#roleBadge.police{background:linear-gradient(160deg,#fff,#e3e8ff);box-shadow:0 0 0 3px #2d4bb3}';
+    document.head.appendChild(st);
+  }
+  for (const id of petOnly) setHide($(id), !!kind);
+  setHide(document.querySelector('#actions [data-act="meow"]'), !!kind);
+  setHide($('apBar'), !!kind);
+  const act = $('actBtn');
+  if (act) {
+    let hideAct = false;
+    if (kind) { const k = CTX_STABLE.kind; hideAct = !(k === 'door' || k === 'world'); }
+    setHide(act, hideAct);
+  }
+  try { if (kind && typeof wheelOpen !== 'undefined' && wheelOpen) closeWheel(); } catch (e) {}
+  // profile
+  const img = $('spImg'), nm = $('spName');
+  if (img && nm) {
+    let badge = HUMAN_HUD.badge;
+    if (kind) {
+      if (!badge) { badge = document.createElement('span'); badge.id = 'roleBadge'; img.parentNode.insertBefore(badge, img.nextSibling); HUMAN_HUD.badge = badge; }
+      badge.textContent = kind === 'catcher' ? '🚐' : '👮';
+      badge.classList.toggle('police', kind === 'police');
+      badge.style.display = 'flex'; img.style.display = 'none';
+      const want = kind === 'catcher' ? 'Animal Catcher' : 'Police Officer';
+      if (nm.textContent !== want) nm.textContent = want;
+    } else if (HUMAN_HUD.on) {
+      if (badge) badge.style.display = 'none';
+      img.style.display = '';
+      try { updateStatus(); } catch (e) {}
+    }
+  }
+  HUMAN_HUD.on = kind;
 }
