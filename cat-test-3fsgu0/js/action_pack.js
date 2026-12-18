@@ -5,6 +5,8 @@
 // Rules: the player cat NEVER moves on its own. Pads/trampolines only react when the player walks onto them;
 // every move/flick fires only from the player's own button tap or key press. No weapons, no scary stuff.
 import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 
 export function initActionPack(api) {
   const { scene, cat, save, persist, colliders, W } = api;
@@ -312,6 +314,50 @@ export function initActionPack(api) {
   }
 
   // ------------------------------------------------------------------ 2) boss
+  // Meshy 3D Big Robo-Vac (models/robo_vac.glb). The procedural boss below stays as the fallback
+  // while the model loads or if it fails to load.
+  const ROBO_VAC_WIDTH = 2.8;          // boss size in metres (widest horizontal span, incl. side brushes)
+  let roboVacProto = null, roboVacState = 'idle';
+  function loadRoboVac() {
+    if (roboVacState !== 'idle') return;
+    roboVacState = 'loading';
+    try {
+      const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+      L.load(new URL('../models/robo_vac.glb?v=20261218rv', import.meta.url).href, (gltf) => {
+        try {
+          const model = gltf.scene;
+          model.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(model);
+          const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+          const k = ROBO_VAC_WIDTH / Math.max(size.x, size.z, 1e-3);
+          // centre horizontally, sit flush on the ground (y = 0); the model already faces +Z (forward)
+          model.position.set(model.position.x - ctr.x, model.position.y - box.min.y, model.position.z - ctr.z);
+          const fit = new THREE.Group(); fit.add(model); fit.scale.setScalar(k);
+          const proto = new THREE.Group(); proto.add(fit);
+          proto.userData.height = size.y * k;
+          proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+          roboVacProto = proto; roboVacState = 'ready';
+          if (A.boss) applyMeshyBoss(A.boss);
+        } catch (e) { roboVacState = 'error'; console.warn('[actionPack] robo_vac.glb normalize', e); }
+      }, undefined, (e) => { roboVacState = 'error'; console.warn('[actionPack] robo_vac.glb failed, keeping procedural boss', e); });
+    } catch (e) { roboVacState = 'error'; console.warn('[actionPack] robo_vac loader', e); }
+  }
+  function applyMeshyBoss(b) {
+    if (!roboVacProto || !b || b.meshy) return;
+    const m = roboVacProto.clone(true);
+    const mats = [];
+    m.traverse(o => {
+      if (!o.isMesh) return;
+      const cl = (mm) => { const c = mm.clone(); if (c.emissive) mats.push(c); return c; };
+      o.material = Array.isArray(o.material) ? o.material.map(cl) : cl(o.material);
+    });
+    // hide the procedural body, keep the boss top hat, crown and glowing shield rings
+    for (const ch of b.g.children) if (ch !== b.hat && ch !== b.shield && ch !== b.shield2) ch.visible = false;
+    b.g.add(m);
+    const h = roboVacProto.userData.height || 1.7;
+    b.hat.position.y = Math.max(b.hat.position.y, h + 0.04);
+    b.meshy = m; b.meshyMats = mats; b.meshyH = h;
+  }
   function makeBossMesh() {
     const g = new THREE.Group();
     const body = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 0.7, 28), mat('#6fd3ff', { rough: 0.4 })); body.position.y = 0.5; body.castShadow = true; g.add(body);
@@ -337,7 +383,9 @@ export function initActionPack(api) {
     if (A.boss) removeBoss();
     const spot = pickSpot([[-9, -45], [-10, -46], [-7, -47], [-11, -44], [0, -49]], 1.4);
     const M = makeBossMesh(); M.g.position.set(spot[0], 0, spot[1]); M.g.scale.setScalar(0.01); scene.add(M.g);
+    loadRoboVac();
     A.boss = { ...M, x: spot[0], z: spot[1], hp: 100, max: 100, alive: true, t: 0, atkT: 3.2, hitCd: 0, yaw: 0, spawn: 0.6, helpers: [], helpT: 1.5, vx: 0, vz: 0 };
+    applyMeshyBoss(A.boss);
     bossBar.classList.remove('hidden'); updateBossBar();
     sfx('fanfare'); toast('👑 Boss Showdown! Boop the Big Robo-Vac!', 3);
     confetti(spot[0], 1.5, spot[1], 20);
@@ -391,7 +439,8 @@ export function initActionPack(api) {
       if (b.defeatT > 3.8) removeBoss();
       return;
     }
-    if (b.hitCd > 0) { b.hitCd -= dt; b.body.material.emissive.set('#ffffff'); b.body.material.emissiveIntensity = 0.6; } else b.body.material.emissive.set('#000000');
+    if (b.hitCd > 0) { b.hitCd -= dt; b.body.material.emissive.set('#ffffff'); b.body.material.emissiveIntensity = 0.6; if (b.meshyMats) for (const mm of b.meshyMats) { mm.emissive.set('#ffffff'); mm.emissiveIntensity = 0.45; } }
+    else { b.body.material.emissive.set('#000000'); if (b.meshyMats) for (const mm of b.meshyMats) mm.emissive.set('#000000'); }
     // gentle roaming around its arena, drifting toward the player slowly when far
     const home = { x: b.x, z: b.z };
     let tx = b.x + Math.sin(b.t * 0.5) * 0.0, tz = b.z;
@@ -726,6 +775,7 @@ export function initActionPack(api) {
     TRAILS, level, build,
     state: () => ({
       ammo: A.ammo, flicks: A.flicks.length, cd: { ...A.cd }, squad: A.squad, squadN: A.squadList.length, trailOn: A.trailOn, trailStyle: A.trailStyle, prints: A.prints.length,
+      roboVac: () => ({ state: roboVacState, meshy: !!(A.boss && A.boss.meshy) }),
       boss: A.boss ? { hp: A.boss.hp, alive: A.boss.alive, x: +A.boss.x.toFixed(2), z: +A.boss.z.toFixed(2) } : null, bossWins: S.bossWins || 0,
       tramps: A.tramps.map(t => [+t.x.toFixed(2), +t.z.toFixed(2), +t.deck.x.toFixed(2), +t.deck.z.toFixed(2), +t.deck.h.toFixed(2)]), boosts: A.boosts.map(b => [+b.x.toFixed(2), +b.z.toFixed(2)]), boostT: +A.boostT.toFixed(2),
       targets: A.targets.map(t => [+t.x.toFixed(2), +t.z.toFixed(2), t.up]), balloons: A.balloons.map(b => [+b.x.toFixed(2), +b.z.toFixed(2), b.alive]), bell: A.bell ? [+A.bell.x.toFixed(2), +A.bell.z.toFixed(2)] : null,
