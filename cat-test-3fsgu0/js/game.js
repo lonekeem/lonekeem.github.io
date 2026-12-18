@@ -5173,7 +5173,7 @@ document.addEventListener('visibilitychange', () => {
 window.__VQ = VQ; window.__MUS = MUS;
 
 // ---------- HUD layout: keep the minimap in a free spot (never under the party row, follow button, quest card...) ----------
-const HUD_IDS = ['actHud', 'actTap', 'decoBar', 'statusPanel', 'sisSwitch', 'questPanel', 'topbtns', 'coinPill', 'skyChip', 'stars', 'goals', 'followBtn', 'followHud', 'joy', 'actions', 'tagHud', 'tagDone', 'hsHud', 'courseHud', 'courseHelp'];
+const HUD_IDS = ['actHud', 'actTap', 'decoBar', 'statusPanel', 'sisSwitch', 'questPanel', 'topbtns', 'coinPill', 'skyChip', 'stars', 'goals', 'followBtn', 'followHud', 'joy', 'actions', 'dodgeBtn', 'tagHud', 'tagDone', 'hsHud', 'courseHud', 'courseHelp'];
 function hudRects() {
   const out = [];
   for (const id of HUD_IDS) {
