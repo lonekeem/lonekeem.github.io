@@ -217,6 +217,7 @@ export function createMultiplayer(hooks) {
           pid: MP.pid,
           a: hooks.getActiveId(),
           n: hooks.getSafeName(),
+          role: (() => { try { const x = hooks.getExtraState && hooks.getExtraState(); return x && x.pcr === 1 ? 'catcher' : 'pet'; } catch (e) { return 'pet'; } })(),
           cl: MP.clan ? { id: MP.clan.id, name: MP.clan.name, badgeId: MP.clan.badgeId, ico: MP.clan.ico, color: MP.clan.color } : null,
           ...(MP.clock && MP.clock.room === MP.roomId ? { ck: { s: MP.clock.seq, o: Math.round(MP.clock.off), b: MP.clock.by } } : {}),
         },
@@ -456,7 +457,9 @@ export function createMultiplayer(hooks) {
         } else { r.vx = 0; r.vz = 0; r.rx = r.tx; r.rz = r.tz; }
         r.rxAt = tnow;
         if (typeof payload.role === 'string') r.polRole = payload.role === 'police';
+        if (hooks.onRemoteState) { try { hooks.onRemoteState(r, payload); } catch (e) {} }
       }).catch(() => {});
+      if (!prev && hooks.onRemoteState) setTimeout(() => { const rr = MP.remotes.get(payload.pid); if (rr) { try { hooks.onRemoteState(rr, payload); } catch (e) {} } }, 0);
     } else if (ev === 'chat') {
       const r = MP.remotes.get(payload.pid);
       const it = hooks.findWheelItem(payload.itemId);
@@ -488,6 +491,8 @@ export function createMultiplayer(hooks) {
       // Shared Animal Catchers / van world state (host snapshots + player actions)
       if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
       if (hooks.onWorldEvent) { try { hooks.onWorldEvent(ev, payload); } catch (e) { console.warn('world sync', e); } }
+    } else if (hooks.onEvent && /^pc_/.test(ev || '')) {
+      try { hooks.onEvent(ev, payload); } catch (e) {}
     } else if (ev === 'caged') {
       const r = MP.remotes.get(payload.pid);
       if (r && Number.isInteger(payload.cageIdx) && payload.cageIdx >= 0 && payload.cageIdx < 24) { r.cageIdx = payload.cageIdx; notifyCaged(r); }
@@ -767,7 +772,7 @@ export function createMultiplayer(hooks) {
     if (!MP.enabled || !MP.connected) return;
     const cat = hooks.getCat();
     if (!cat || !cat.pos) return;
-    broadcast('state', {
+    const st = {
       pid: MP.pid,
       a: hooks.getActiveId(),
       n: hooks.getSafeName(),
@@ -783,7 +788,10 @@ export function createMultiplayer(hooks) {
       } : null,
       cg: hooks.getCageIdx(),
       role: (() => { try { const P = typeof window !== 'undefined' && window.__pol; return P && P.on ? 'police' : 'pet'; } catch (e) { return 'pet'; } })(),
-    });
+    };
+    try { if (hooks.getExtraState) Object.assign(st, hooks.getExtraState() || {}); } catch (e) {}
+    try { if (typeof window !== 'undefined' && window.__pol && window.__pol.on) st.role = 'police'; } catch (e) {}
+    broadcast('state', st);
   };
 
   // ---- Shared world (Animal Catchers) sync transport ----
@@ -819,6 +827,12 @@ export function createMultiplayer(hooks) {
     return ids[0] || MP.pid;
   };
   MP.isWorldHost = function () { return MP.worldHostId() === MP.pid; };
+
+  MP.sendEvent = function (ev, payload) {
+    if (!MP.enabled || !MP.connected || !/^pc_/.test(ev)) return false;
+    broadcast(ev, Object.assign({ pid: MP.pid }, payload || {}));
+    return true;
+  };
 
   MP.sendChat = function (itemId) {
     if (!MP.enabled || !MP.connected) return;
