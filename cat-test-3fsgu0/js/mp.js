@@ -156,8 +156,18 @@ export function createMultiplayer(hooks) {
     clanChat: [],       // [{ from, ico, label, badge, ts }]
     localScarf: null,
     lastCagedAlert: {},
+    worldSeen: {},     // pid -> last time we heard from that player (state or world message)
+    worldClaim: null,  // pid of a player that took over hosting after a failover (keeps hosting)
     _labelsWrap: null,
   };
+  // Session clock: { room, seq, off, by } — game time = ((serverNow + off) mod cycle) / cycle
+  const clockKey = room => 'catGameMpClock:' + room;
+  function loadClock(room) {
+    try { const c = JSON.parse(localStorage.getItem(clockKey(room)) || 'null'); if (c && Number.isFinite(c.off) && Number.isFinite(c.seq)) return c; } catch (e) {}
+    return null;
+  }
+  function saveClock(room, c) { try { localStorage.setItem(clockKey(room), JSON.stringify({ seq: c.seq, off: c.off, by: c.by })); } catch (e) {} }
+  MP.clock = null;
 
   function ensureLabelsWrap() {
     if (MP._labelsWrap) return MP._labelsWrap;
@@ -208,6 +218,7 @@ export function createMultiplayer(hooks) {
           a: hooks.getActiveId(),
           n: hooks.getSafeName(),
           cl: MP.clan ? { id: MP.clan.id, name: MP.clan.name, badgeId: MP.clan.badgeId, ico: MP.clan.ico, color: MP.clan.color } : null,
+          ...(MP.clock && MP.clock.room === MP.roomId ? { ck: { s: MP.clock.seq, o: Math.round(MP.clock.off), b: MP.clock.by } } : {}),
         },
       },
       ref: nextRef(),
@@ -216,6 +227,8 @@ export function createMultiplayer(hooks) {
 
   function clearRemotes() {
     MP.presence = {};
+    MP.worldSeen = {};
+    MP.worldClaim = null;
     for (const r of MP.remotes.values()) removeRemote(r);
     MP.remotes.clear();
     MP.knownClans.clear();
@@ -345,9 +358,89 @@ export function createMultiplayer(hooks) {
     setTimeout(() => { if (hooks.unchipIf) hooks.unchipIf(r.name); }, 5500);
   }
 
+
+  // ---------- session day/night clock ----------
+  // Every player in a room derives the time of day from a shared server clock plus a shared offset:
+  //   gameTime = ((serverNow + off) mod DAY_CYCLE_MS) / DAY_CYCLE_MS
+  // The offset lives in each player's presence (ck) and in localStorage, so late joiners read it straight
+  // from presence_state and a room keeps its time even after everyone leaves. Manual changes bump seq.
+  MP.serverNow = function () {
+    // Date header of this site (same origin) (1 s resolution) + half the round trip; fallback: local clock
+    return Date.now() + (MP.srvOff || 0);
+  };
+  function sampleServerClock() {
+    const t0 = Date.now();
+    // Same-origin request: browsers only expose the Date header to scripts on same-origin responses.
+    const url = new URL('./manifest.webmanifest', location.href).href;
+    return fetch(url, { method: 'HEAD', cache: 'no-store' }).then(res => {
+      const d = Date.parse(res.headers.get('date') || '');
+      if (!Number.isFinite(d)) return;
+      const t1 = Date.now();
+      const off = d + 500 - (t0 + t1) / 2; // Date is truncated to the second: +500 ms centres it
+      // keep the sample with the smallest round trip (least uncertainty)
+      if (MP.srvRtt == null || (t1 - t0) <= MP.srvRtt) { MP.srvOff = off; MP.srvRtt = t1 - t0; }
+    }).catch(() => {});
+  }
+  MP.sampleServerClock = sampleServerClock;
+
+  function clockBeats(a, b) { // deterministic winner between two clocks: higher seq, then smaller author pid
+    if (!b) return true;
+    if (a.seq !== b.seq) return a.seq > b.seq;
+    return String(a.by) < String(b.by);
+  }
+  function setClock(c, why) {
+    const room = MP.roomId;
+    const changed = !MP.clock || MP.clock.room !== room || MP.clock.seq !== c.seq || MP.clock.off !== c.off || MP.clock.by !== c.by;
+    MP.clock = { room, seq: c.seq, off: c.off, by: c.by };
+    saveClock(room, MP.clock);
+    if (changed) { trackPresence(); if (hooks.onClock) hooks.onClock(MP.clock, why); }
+  }
+  function presenceClocks() {
+    const out = [];
+    for (const [k, v] of Object.entries(MP.presence || {})) {
+      const metas = v && Array.isArray(v.metas) ? v.metas : [];
+      for (const m of metas) if (m && m.ck && Number.isFinite(m.ck.o) && Number.isFinite(m.ck.s)) out.push({ seq: m.ck.s, off: m.ck.o, by: m.ck.b || k });
+    }
+    return out;
+  }
+  function reconcileClock(why) {
+    if (!MP.enabled) return;
+    const room = MP.roomId;
+    if (!MP.clock || MP.clock.room !== room) {
+      const saved = loadClock(room);
+      MP.clock = saved ? { room, seq: saved.seq, off: saved.off, by: saved.by } : null;
+    }
+    let best = MP.clock;
+    for (const c of presenceClocks()) if (!best || clockBeats(c, best)) best = { room, seq: c.seq, off: c.off, by: c.by };
+    if (!best) {
+      // Nobody in this room has a clock yet: keep the natural rhythm (offset 0) and claim it.
+      best = { room, seq: 0, off: 0, by: MP.pid };
+    }
+    setClock(best, why);
+  }
+  MP.reconcileClock = reconcileClock;
+  // Change the shared time of day (manual day/night toggle). Everyone adopts the new offset.
+  MP.setClockOffset = function (off) {
+    if (!MP.enabled) return;
+    const cur = MP.clock && MP.clock.room === MP.roomId ? MP.clock : { seq: 0 };
+    const c = { seq: (cur.seq || 0) + 1, off, by: MP.pid };
+    setClock(c, 'local');
+    broadcast('clock', { pid: MP.pid, s: c.seq, o: Math.round(c.off), b: c.by });
+  };
+  MP.getClock = function () { return MP.enabled && MP.clock && MP.clock.room === MP.roomId ? MP.clock : null; };
+
   function handleBroadcast(ev, payload) {
-    if (!payload || payload.pid === MP.pid) return;
+    if (!payload) return;
+    if (ev === 'clock') {
+      if (payload.pid === MP.pid || !Number.isFinite(payload.o) || !Number.isFinite(payload.s)) return;
+      const c = { seq: payload.s, off: payload.o, by: payload.b || payload.pid };
+      const cur = MP.clock && MP.clock.room === MP.roomId ? MP.clock : null;
+      if (!cur || clockBeats(c, cur)) setClock(c, 'remote');
+      return;
+    }
+    if (payload.pid === MP.pid) return;
     if (ev === 'state') {
+      if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
       const prev = MP.remotes.get(payload.pid);
       const tnow = performance.now();
       ensureRemote(payload).then(r => {
@@ -387,6 +480,10 @@ export function createMultiplayer(hooks) {
       if (payload.targetPid === MP.pid) {
         hooks.onRescuedByFriend(hooks.sanitizeName(payload.byName));
       }
+    } else if (ev === 'ac_snap' || ev === 'ac_act' || ev === 'ac_claim') {
+      // Shared Animal Catchers / van world state (host snapshots + player actions)
+      if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
+      if (hooks.onWorldEvent) { try { hooks.onWorldEvent(ev, payload); } catch (e) { console.warn('world sync', e); } }
     } else if (ev === 'caged') {
       const r = MP.remotes.get(payload.pid);
       if (r && Number.isInteger(payload.cageIdx) && payload.cageIdx >= 0 && payload.cageIdx < 24) { r.cageIdx = payload.cageIdx; notifyCaged(r); }
@@ -406,11 +503,14 @@ export function createMultiplayer(hooks) {
       if (m.payload && m.payload.status === 'ok' && !MP.connected) {
         setStatus('connected');
         MP.reconnDelay = 1200;
+        sampleServerClock().then(() => { if (hooks.onClock && MP.clock) hooks.onClock(MP.clock, 'server'); });
+        reconcileClock('join');
         trackPresence();
         MP.sendStateNow();
       }
     } else if (m.event === 'presence_state') {
       MP.presence = m.payload || {};
+      reconcileClock('presence');
       // Automatic room overflow for public rooms: if 30 others were already here, move to the next open world
       const others = Object.keys(MP.presence).filter(k => k !== MP.pid).length;
       if (!MP.roomCode && MP.roomId.startsWith('pub-') && others >= MAX_ROOM_PLAYERS) {
@@ -427,6 +527,7 @@ export function createMultiplayer(hooks) {
     } else if (m.event === 'presence_diff') {
       const p = m.payload || {};
       if (p.joins) Object.assign(MP.presence, p.joins);
+      if (p.joins) reconcileClock('presence');
       if (p.leaves) {
         for (const k of Object.keys(p.leaves)) {
           delete MP.presence[k];
@@ -613,6 +714,7 @@ export function createMultiplayer(hooks) {
     MP.roomId = roomId || 'pub-1';
     if (/^pub-\d+$/.test(MP.roomId)) MP.pubIdx = parseInt(MP.roomId.slice(4), 10) || 1;
     MP.presence = {};
+    { const saved = loadClock(MP.roomId); MP.clock = saved ? { room: MP.roomId, seq: saved.seq, off: saved.off, by: saved.by } : null; }
     MP.roomCode = codeArr ? codeArr.slice(0, 4) : null;
     setStatus('connecting');
     try {
@@ -678,6 +780,40 @@ export function createMultiplayer(hooks) {
       cg: hooks.getCageIdx(),
     });
   };
+
+  // ---- Shared world (Animal Catchers) sync transport ----
+  MP.sendWorld = function (event, payload) {
+    if (!MP.enabled || !MP.connected) return false;
+    broadcast(event, Object.assign({ pid: MP.pid }, payload || {}));
+    return true;
+  };
+
+  // Players currently in this room: self + presence members we have heard from recently.
+  // A member that stopped sending (crashed tab / lost network before presence leave) counts as stale.
+  MP.roomPlayers = function () {
+    const now = performance.now();
+    const ids = new Set([MP.pid]);
+    const add = (k) => {
+      if (typeof k !== 'string' || !k) return;
+      const r = MP.remotes.get(k);
+      const seen = Math.max(MP.worldSeen[k] || 0, r ? r.seenAt : 0);
+      if (seen && now - seen > 7000) return; // stale
+      ids.add(k);
+    };
+    for (const k of Object.keys(MP.presence || {})) add(k);
+    for (const k of MP.remotes.keys()) add(k);
+    return [...ids].sort();
+  };
+
+  // Deterministic host: lowest active player id, unless a failover claimant (still present) keeps the role,
+  // so a lower-id player joining later never yanks the simulation away from the current host.
+  MP.worldHostId = function () {
+    if (!MP.enabled || !MP.connected) return MP.pid;
+    const ids = MP.roomPlayers();
+    if (MP.worldClaim && ids.includes(MP.worldClaim)) return MP.worldClaim;
+    return ids[0] || MP.pid;
+  };
+  MP.isWorldHost = function () { return MP.worldHostId() === MP.pid; };
 
   MP.sendChat = function (itemId) {
     if (!MP.enabled || !MP.connected) return;

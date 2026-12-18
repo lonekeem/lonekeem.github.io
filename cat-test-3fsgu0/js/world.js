@@ -4,7 +4,7 @@
 // on every floor, step up stairs and ramps, and are stopped by walls.
 
 import { mergeGeometries } from '../vendor/jsm/utils/BufferGeometryUtils.js';
-import { TH, buildGiantTreehouse, updateGiantTreehouse } from './treehouse.js?v=20261218g';
+import { TH, buildGiantTreehouse, updateGiantTreehouse } from './treehouse.js?v=20261218d';
 export function createWorld(ctx) {
   const { THREE, scene } = ctx;
   const W = { ready: false, structs: [], coins: [], yarns: [], fish: [], pads: [], hoops: [], movers: [], slides: [], ride: null, course: { on: false, t: 0, best: null }, visited: {}, areaLoads: {} };
@@ -740,7 +740,9 @@ export function createWorld(ctx) {
   }
 
   // ------------------------------------------------------------------ outdoor props
+  W.lampPosts = [];
   function lampPost(parent, x, z) {
+    W.lampPosts.push({ x, z });
     const lg = new THREE.Group(); lg.position.set(x, 0, z); lg.userData.keep = true; parent.add(lg);
     const dark = mat('#3d4350', { rough: 0.5 });
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 3.4, 10), dark); pole.position.y = 1.7; pole.castShadow = true; lg.add(pole);

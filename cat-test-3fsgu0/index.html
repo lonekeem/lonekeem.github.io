@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=20261218m">
+<link rel="stylesheet" href="style.css?v=20261218d">
 <link rel="icon" type="image/png" sizes="64x64" href="assets/icons/favicon.png?v=20261218e">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png?v=20261218e">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261218e">
@@ -324,12 +324,63 @@
     <div class="rotVisual" aria-hidden="true"><div class="rotPhone"><i></i></div><div class="rotArrow">↻</div></div>
     <p class="rotTitle">Turn your phone sideways!</p>
     <p class="rotSub">🐾 Purrvale is best played sideways 🐾</p>
+    <p class="rotTap">👆 Tap to flip sideways</p>
   </div>
 </div>
 <script>
 // Purrvale: ask for landscape where the browser allows it (installed app / fullscreen); never throws.
+// Android Chrome (web): on the first tap, go fullscreen and lock landscape so the phone flips sideways by itself.
 (function () {
   function lockLand() { try { var o = screen.orientation; if (o && o.lock) { var p = o.lock('landscape'); if (p && p.catch) p.catch(function () {}); } } catch (e) {} }
+  function isAndroidWeb() {
+    try {
+      var ua = navigator.userAgent || '';
+      if (!/Android/i.test(ua)) return false;
+      if (/;\s*wv\)/i.test(ua)) return false; // native Android WebView APK: already locked sideways
+      var standalone = false;
+      try { standalone = !!(window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: minimal-ui)').matches)); } catch (e) {}
+      if (standalone || navigator.standalone === true) return false; // installed app: manifest orientation handles it
+      var el = document.documentElement;
+      return !!((el.requestFullscreen || el.webkitRequestFullscreen) && screen.orientation && screen.orientation.lock);
+    } catch (e) { return false; }
+  }
+  function inFullscreen() { try { return !!(document.fullscreenElement || document.webkitFullscreenElement); } catch (e) { return false; } }
+  function tryAndroidLandscape() {
+    try {
+      if (!isAndroidWeb()) return;
+      var el = document.documentElement;
+      if (!inFullscreen()) {
+        var p = null;
+        try {
+          if (el.requestFullscreen) {
+            try { p = el.requestFullscreen({ navigationUI: 'hide' }); }
+            catch (e) { p = el.requestFullscreen(); }
+          } else if (el.webkitRequestFullscreen) {
+            p = el.webkitRequestFullscreen();
+          }
+        } catch (e) { p = null; }
+        if (p && p.then) {
+          p.then(function () { lockLand(); }, function () {
+            try {
+              if (el.requestFullscreen && !inFullscreen()) {
+                var p2 = el.requestFullscreen();
+                if (p2 && p2.then) p2.then(function () { lockLand(); }, function () {});
+              }
+            } catch (e2) {}
+            lockLand();
+          });
+        }
+      }
+      lockLand();
+    } catch (e) {}
+  }
+  window.__purrvaleTryAndroidLandscape = tryAndroidLandscape;
+  function markAndroidTap() {
+    try {
+      var ov = document.getElementById('rotateOverlay');
+      if (ov && isAndroidWeb()) ov.classList.add('androidTapFlip');
+    } catch (e) {}
+  }
   function checkRotate() {
     var ov = document.getElementById('rotateOverlay'); if (!ov) return;
     var portrait = window.innerHeight > window.innerWidth;
@@ -341,6 +392,7 @@
     var desktop = false;
     try { desktop = matchMedia('(pointer: fine)').matches && matchMedia('(hover: hover)').matches && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''); } catch (e) {}
     ov.classList.toggle('hidden', !(portrait && mobile && !desktop));
+    markAndroidTap();
   }
   window.__purrvaleRotateCheck = checkRotate;
   lockLand();
@@ -350,9 +402,30 @@
   var firstTap = function () { lockLand(); document.removeEventListener('pointerdown', firstTap, true); document.removeEventListener('touchend', firstTap, true); };
   document.addEventListener('pointerdown', firstTap, true);
   document.addEventListener('touchend', firstTap, true);
+  // Android Chrome only: fullscreen + landscape lock on taps (needs a user gesture, so it runs on taps
+  // until the page is fullscreen and sideways; afterwards it is a no-op). Never runs on desktop or iPhone/iPad.
+  var onGesture = function () {
+    try {
+      if (!isAndroidWeb()) return;
+      var sideways = window.innerWidth >= window.innerHeight;
+      if (inFullscreen() && sideways) return;
+      tryAndroidLandscape();
+    } catch (e) {}
+  };
+  window.addEventListener('pointerdown', onGesture, true);
+  window.addEventListener('touchend', onGesture, true);
+  window.addEventListener('click', onGesture, true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checkRotate); else checkRotate();
 })();
 </script>
+<style>
+/* Android Chrome tap-to-flip hint on the rotate reminder (hidden everywhere else) */
+#rotateOverlay .rotTap { display: none; }
+#rotateOverlay.androidTapFlip { cursor: pointer; }
+#rotateOverlay.androidTapFlip .rotTap { display: inline-block; margin: 12px 0 0; padding: 8px 20px; border-radius: 999px; background: #ff8fbf; color: #fff; border: 3px solid #fff; box-shadow: 0 4px 0 #d94f8c; font: 900 18px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; animation: rotTapPulse 1.2s ease-in-out infinite; }
+@keyframes rotTapPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+</style>
 <script type="module" src="js/game.js?v=20261218ws2"></script>
+<script type="module" src="js/whats_new.js?v=20261218d"></script>
 </body>
 </html>
