@@ -287,7 +287,7 @@ export function createMultiplayer(hooks) {
         anim: data.an || 'idle',
         name: hooks.sanitizeName(data.n),
         clan: sanitizeClan(data.cl),
-        cageIdx: Number.isInteger(data.cg) && data.cg >= 0 && data.cg < 8 ? data.cg : -1,
+        cageIdx: Number.isInteger(data.cg) && data.cg >= 0 && data.cg < 24 ? data.cg : -1,
         scarf: null,
         labelEl,
         seenAt: performance.now(),
@@ -320,7 +320,7 @@ export function createMultiplayer(hooks) {
       r.anim = data.an || 'idle';
       r.name = hooks.sanitizeName(data.n);
       const prevCage = r.cageIdx;
-      r.cageIdx = Number.isInteger(data.cg) && data.cg >= 0 && data.cg < 8 ? data.cg : -1;
+      r.cageIdx = Number.isInteger(data.cg) && data.cg >= 0 && data.cg < 24 ? data.cg : -1;
       const prevClanId = r.clan && r.clan.id;
       r.clan = sanitizeClan(data.cl);
       if (r.clan && MP.clan && r.clan.id === MP.clan.id && r.clan.questIdx === MP.clan.questIdx && r.clan.questN > (MP.clan.questN || 0)) {
@@ -389,7 +389,7 @@ export function createMultiplayer(hooks) {
       }
     } else if (ev === 'caged') {
       const r = MP.remotes.get(payload.pid);
-      if (r && Number.isInteger(payload.cageIdx) && payload.cageIdx >= 0 && payload.cageIdx < 8) { r.cageIdx = payload.cageIdx; notifyCaged(r); }
+      if (r && Number.isInteger(payload.cageIdx) && payload.cageIdx >= 0 && payload.cageIdx < 24) { r.cageIdx = payload.cageIdx; notifyCaged(r); }
     }
   }
 
