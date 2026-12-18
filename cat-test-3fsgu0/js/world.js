@@ -762,15 +762,15 @@ export function createWorld(ctx) {
     // big ground: textured grass everywhere, forest floor in the woods
     const g0 = grp('ground', 0, -60, 400);
     tplane(g0, (BOUNDS.x0 + BOUNDS.x1) / 2, (BOUNDS.z0 + BOUNDS.z1) / 2, BOUNDS.x1 - BOUNDS.x0 + 60, BOUNDS.z1 - BOUNDS.z0 + 60, pbr('grass', { color: '#cfe8a8', ns: 0.6 }), 3, -0.03);
-    tplane(g0, (WOODS.x0 + WOODS.x1) / 2, (WOODS.z0 + WOODS.z1) / 2, WOODS.x1 - WOODS.x0, WOODS.z1 - WOODS.z0, M.forest(), 4, -0.025);
+    tplane(g0, (WOODS.x0 + WOODS.x1) / 2, (WOODS.z0 + WOODS.z1) / 2, WOODS.x1 - WOODS.x0, WOODS.z1 - WOODS.z0, M.forest(), 4, -0.02);
     // invisible walls at the edge of the world (trees line it so it looks natural)
     addSolid(BOUNDS.x0 - 2, BOUNDS.x1 + 2, BOUNDS.z0 - 2, BOUNDS.z0, 99); addSolid(BOUNDS.x0 - 2, BOUNDS.x1 + 2, BOUNDS.z1, BOUNDS.z1 + 2, 99);
     addSolid(BOUNDS.x0 - 2, BOUNDS.x0, BOUNDS.z0, BOUNDS.z1, 99); addSolid(BOUNDS.x1, BOUNDS.x1 + 2, BOUNDS.z0, BOUNDS.z1, 99);
     // the long street: asphalt with lane marks, curbs, sidewalks, lamps
     for (let x = BOUNDS.x0; x < BOUNDS.x1; x += 40) {
       const x1 = Math.min(BOUNDS.x1, x + 40), cx = (x + x1) / 2, L = x1 - x, gs = stChunk(cx);
-      tplane(gs, cx, (ST.z0 + ST.z1) / 2, L, ST.z1 - ST.z0, M.asphalt(), 3, -0.012);
-      for (let lx = x + 1; lx < x1; lx += 4) plane(gs, lx + 1, (ST.z0 + ST.z1) / 2, 2, 0.16, mat('#f7f1c9'), -0.006);
+      tplane(gs, cx, (ST.z0 + ST.z1) / 2, L, ST.z1 - ST.z0, M.asphalt(), 3, -0.008);
+      for (let lx = x + 1; lx < x1; lx += 4) plane(gs, lx + 1, (ST.z0 + ST.z1) / 2, 2, 0.16, mat('#f7f1c9'), 0.004);
       // south sidewalk + curb (continuous)
       { const sz = ST.z1 + 0.9; tbox(gs, cx, -0.02, sz, L, 0.1, 1.8, M.side(), 1.2, false); tbox(gs, cx, -0.02, sz - 0.95, L, 0.14, 0.12, mat('#d8d4cc'), 1, false); }
       // north sidewalk + curb (leave a clean T-intersection gap at x = 122.6..129.4 for Animal Control Ave)
@@ -788,8 +788,8 @@ export function createWorld(ctx) {
     for (let x = BOUNDS.x0 + 18; x <= BOUNDS.x1 - 6; x += 16) { if ([0, 27, 40, 53, 93, 126].every(v => Math.abs(x - v) > 5)) lampPost(stChunk(x), x, ST.z0 - 1.2); }
     // paths from the side gates of the yard to the street, crosswalks
     const gh = stChunk(0);
-    for (const sx of [-1, 1]) { tplane(gh, sx * 11, 1, 2.2, 22, M.dirt(), 2, -0.006); tplane(gh, sx * 10, 10, 2.4, 2.2, M.dirt(), 2, -0.006); }
-    for (const cxw of [-1, 40, 93]) for (let i = 0; i < 6; i++) plane(stChunk(cxw), cxw - 2.5 + i * 1.0, (ST.z0 + ST.z1) / 2, 0.55, ST.z1 - ST.z0 - 0.4, mat('#ffffff'), -0.004);
+    for (const sx of [-1, 1]) { tplane(gh, sx * 11, 1, 2.2, 22, M.dirt(), 2, -0.014); tplane(gh, sx * 10, 10, 2.4, 2.2, M.dirt(), 2, -0.014); }
+    for (const cxw of [-1, 40, 93]) for (let i = 0; i < 6; i++) plane(stChunk(cxw), cxw - 2.5 + i * 1.0, (ST.z0 + ST.z1) / 2, 0.55, ST.z1 - ST.z0 - 0.4, mat('#ffffff'), 0.004);
     // neighbour houses on our side of the street (front doors face the street)
     const cols = [['#f6d6c8', '#c86b5a'], ['#d8e8f6', '#5a7fc8'], ['#fff0c4', '#b88a3a'], ['#e4f6d8', '#5aa86b'], ['#f6e0f0', '#a85a96'], ['#ffe6d0', '#8a5a2b']];
     let ci = 0;
@@ -810,7 +810,7 @@ export function createWorld(ctx) {
     for (const [x0, z0, x1, z1, w] of TRAILS) {
       const horiz = Math.abs(x1 - x0) > Math.abs(z1 - z0);
       const L = Math.hypot(x1 - x0, z1 - z0) + w;
-      tplane(g, (x0 + x1) / 2, (z0 + z1) / 2, horiz ? L : w, horiz ? w : L, M.dirt(), 2.5, -0.009);
+      tplane(g, (x0 + x1) / 2, (z0 + z1) / 2, horiz ? L : w, horiz ? w : L, M.dirt(), 2.5, -0.014);
     }
     // little signposts at the trail crossings
     signPost(g, -31.6, -18.6, '🐾', 'Cat Town', 0.3, '#ffe9b8');
@@ -832,7 +832,7 @@ export function createWorld(ctx) {
       const r = building(g, { ...o, z: -27, w: 10, d: 8.4, h: 3.6 });
       furnishHome(g, r.R, i);
       startHouse(['pink', 'brick', 'green'][i], o.label, ['🌷', '🧱', '🌿'][i], r, r.b, o.roofColor);
-      tplane(g, o.x, -20.2, 1.8, 3.4, M.side(), 1.2, -0.007);
+      tplane(g, o.x, -20.2, 1.8, 3.4, M.side(), 1.2, -0.013);
       fence(g, o.x - 5, -19.4, o.x - 1.2, -19.4); fence(g, o.x + 1.2, -19.4, o.x + 5, -19.4);
       plantTrees('row', 'bush', [{ x: o.x - 3.2, z: -21.6, s: 0.9 }, { x: o.x + 3.2, z: -21.6, s: 0.9 }]);
       flowerBed(g, o.x - 3.4, -32.8, 2.4, 0.8);
@@ -846,8 +846,8 @@ export function createWorld(ctx) {
   function buildTown() {
     const gt = grp('town', TOWN.cx, TOWN.cz, 40);
     const P = { x0: TOWN.cx - 20, x1: TOWN.cx + 20, z0: -60, z1: -30 };
-    tplane(gt, TOWN.cx, (P.z0 + P.z1) / 2, P.x1 - P.x0, P.z1 - P.z0, M.plaza(), 2, -0.008);
-    tplane(gt, TOWN.cx, -24.5, 6, 11, M.plaza(), 2, -0.008);
+    tplane(gt, TOWN.cx, (P.z0 + P.z1) / 2, P.x1 - P.x0, P.z1 - P.z0, M.plaza(), 2, -0.014);
+    tplane(gt, TOWN.cx, -24.5, 6, 11, M.plaza(), 2, -0.014);
     const shops = [
       { icon: '🐟', label: 'Fish', color: '#4fa8e8', kind: 'fish', wall: M.plaster('#e0f0ff'), roof: M.roofGrey('#9fb2d8'), roofColor: '#7f94bd', floor: M.tiles() },
       { icon: '🧶', label: 'Yarn', color: '#ff7aa8', kind: 'yarn', wall: M.plaster('#ffe4ee'), roof: M.roofClay(), roofColor: '#c86b5a', floor: plankM() },
@@ -899,11 +899,15 @@ export function createWorld(ctx) {
   function buildAnimalControl() {
     const gr = grp('ac_road', 118, -55, 72);
     const laneMat = mat('#f7f1c9');
+    // separate asphalt materials with polygonOffset so overlapping road layers never z-fight / blink on iPhone
+    const acAveMat = M.asphalt().clone(), northMat = M.asphalt().clone();
+    acAveMat.polygonOffset = true; acAveMat.polygonOffsetFactor = -1; acAveMat.polygonOffsetUnits = -2;
+    northMat.polygonOffset = true; northMat.polygonOffsetFactor = -2; northMat.polygonOffsetUnits = -4;
     const curbMat = mat('#d8d4cc');
     const markMat = mat('#ffffff');
     // Animal Control Ave: x = 123..129 (center 126, width 6m), from Main Street (z = -13) to z = -87
-    tplane(gr, 126, -50, 6, 74, M.asphalt(), 3, -0.011);
-    for (let z = -18; z >= -82; z -= 4) plane(gr, 126, z, 0.16, 2, laneMat, -0.005);
+    tplane(gr, 126, -50, 6, 74, acAveMat, 3, -0.004);
+    for (let z = -18; z >= -82; z -= 4) plane(gr, 126, z, 0.16, 2, laneMat, 0.008);
     // West sidewalk + curb along Animal Control Ave (z = -80.1..-16.9)
     tbox(gr, 122.1, -0.02, -48.5, 1.8, 0.1, 63.2, M.side(), 1.2, false);
     tbox(gr, 123.05, -0.02, -48.5, 0.12, 0.14, 63.2, curbMat, 1, false);
@@ -914,8 +918,8 @@ export function createWorld(ctx) {
     lampPost(gr, 121.8, -75);
 
     // North East-West Road: z = -87..-81 (center -84, width 6m), from x = 98 to x = 129
-    tplane(gr, 113.5, -84, 31, 6, M.asphalt(), 3, -0.011);
-    for (let x = 104; x <= 122; x += 4) plane(gr, x, -84, 2, 0.16, laneMat, -0.005);
+    tplane(gr, 113.5, -84, 31, 6, northMat, 3, 0.0);
+    for (let x = 104; x <= 122; x += 4) plane(gr, x, -84, 2, 0.16, laneMat, 0.008);
     // South sidewalk + curb along North Road (x = 98..122.5)
     tbox(gr, 110.25, -0.02, -80.1, 24.5, 0.1, 1.8, M.side(), 1.2, false);
     tbox(gr, 110.25, -0.02, -81.05, 24.5, 0.14, 0.12, curbMat, 1, false);
@@ -928,15 +932,15 @@ export function createWorld(ctx) {
     lampPost(gr, 119.8, -87.8);
 
     // Paved Drop-Off Bay / Driveway Apron right in front of the Animal Control Center (x = 105..119, z = -89..-87)
-    tplane(gr, 112, -88.0, 14.0, 2.2, M.side(), 2, -0.007);
+    tplane(gr, 112, -88.0, 14.0, 2.2, M.side(), 2, 0.004);
     // Painted drop-off bay lines on asphalt in front of the front door (x = 108..116, z = -86.6)
-    plane(gr, 112, -86.6, 8.0, 0.14, laneMat, -0.004);
-    plane(gr, 108, -85.7, 0.14, 1.9, laneMat, -0.004);
-    plane(gr, 116, -85.7, 0.14, 1.9, laneMat, -0.004);
+    plane(gr, 112, -86.6, 8.0, 0.14, laneMat, 0.008);
+    plane(gr, 108, -85.7, 0.14, 1.9, laneMat, 0.008);
+    plane(gr, 116, -85.7, 0.14, 1.9, laneMat, 0.008);
     // Marked asphalt parking spot for the static backup van at (101.5, -84)
-    plane(gr, 101.5, -82.5, 5.2, 0.12, markMat, -0.004);
-    plane(gr, 101.5, -85.5, 5.2, 0.12, markMat, -0.004);
-    plane(gr, 98.9, -84.0, 0.12, 3.0, markMat, -0.004);
+    plane(gr, 101.5, -82.5, 5.2, 0.12, markMat, 0.008);
+    plane(gr, 101.5, -85.5, 5.2, 0.12, markMat, 0.008);
+    plane(gr, 98.9, -84.0, 0.12, 3.0, markMat, 0.008);
 
     // Enterable Animal Control Center building (w = 14, d = 10, h = 4.2, door facing +z at x = 112, z = -89)
     const gac = grp('ac_center', 112, -94, 34);
@@ -1050,7 +1054,7 @@ export function createWorld(ctx) {
   }
   function buildCamp() {
     const g = grp('camp', CAMP.x, CAMP.z, 14);
-    tplane(g, CAMP.x, CAMP.z, 12, 10, M.dirt(), 2, -0.007);
+    tplane(g, CAMP.x, CAMP.z, 12, 10, M.dirt(), 2, -0.014);
     ctx.place(ctx.N('campfire_logs'), CAMP.x, CAMP.z, { s: 2.2, parent: g }); addSolidC(CAMP.x, CAMP.z, 0.5, 0.5, 0.6);
     // a little tent you can walk into and nap in
     const tent = new THREE.Mesh(new THREE.ConeGeometry(2.0, 2.2, 4, 1, true), new THREE.MeshStandardMaterial({ color: '#ff9a6b', roughness: 0.9, side: THREE.DoubleSide })); tent.rotation.y = Math.PI / 4; tent.position.set(CAMP.x - 3.6, 1.1, CAMP.z - 2.6); tent.castShadow = true; tent.userData.keep = true; g.add(tent);
@@ -1099,7 +1103,7 @@ export function createWorld(ctx) {
     const g = grp('cottage', 40, -64, 18);
     const r = building(g, { x: 40, z: -66, w: 9, d: 8, h: 3.4, wall: M.plaster('#fff0c4'), roof: M.roofClay(), roofColor: '#b88a3a', floor: plankM(), door: '#5aa86b', shutter: '#5aa86b', label: 'Cottage' });
     furnishHome(g, r.R, 1);
-    tplane(g, 40, -60.2, 1.6, 2.6, M.dirt(), 2, -0.007);
+    tplane(g, 40, -60.2, 1.6, 2.6, M.dirt(), 2, -0.014);
     plantTrees('cottage', 'bush', [{ x: 36.5, z: -61.3, s: 0.8 }, { x: 43.5, z: -61.3, s: 0.8 }]);
     fence(g, 34, -60.6, 39, -60.6); fence(g, 41, -60.6, 46, -60.6);
     return r;
@@ -1285,9 +1289,9 @@ export function createWorld(ctx) {
   function buildPark() {
     const gp = grp('park', PARK.cx, PARK.cz, 30);
     const path = mat('#e6d3ad');
-    plane(gp, -2, -23, 3, 6, path, -0.006);
-    plane(gp, 0, -27, 26, 2.4, path, -0.006);
-    plane(gp, -9, -31, 2.4, 9, path, -0.006);
+    plane(gp, -2, -23, 3, 6, path, -0.014);
+    plane(gp, 0, -27, 26, 2.4, path, -0.014);
+    plane(gp, -9, -31, 2.4, 9, path, -0.014);
     // low hedges around the park (gaps for the paths)
     for (const [x0, x1, z] of [[-18, -4, -19.6], [0.5, 18, -19.6], [-18, -1.5, -54], [1.5, 18, -54]]) { box(gp, (x0 + x1) / 2, 0, z, x1 - x0, 0.7, 0.8, '#5f9a4c'); addSolid(x0, x1, z - 0.4, z + 0.4, 0.7); }
     for (const x of [-18, 18]) { box(gp, x, 0, -37, 0.8, 0.7, 34, '#5f9a4c'); addSolid(x - 0.4, x + 0.4, -54, -20, 0.7); }

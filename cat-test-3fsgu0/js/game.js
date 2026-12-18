@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261217e';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217e';
+import { createWorld } from './world.js?v=20261217f';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217f';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -32,7 +32,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#bfe3f5');
 scene.fog = new THREE.Fog('#d4e9f2', 38, 105);
-const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.15, 200);
 
 scene.add(new THREE.HemisphereLight('#d6ecff', '#7a9a4a', 1.1));
 const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
@@ -5319,6 +5319,18 @@ function placeholderPerson(slot) {
   for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(h * 0.05, h * 0.22, 3, 8), primMat('#4a5a7a')); leg.position.set(s * h * 0.07, h * 0.14, 0); leg.name = 'leg' + s; g.add(leg); }
   g.userData.prim = true; return g;
 }
+// world-space box of a rigged model using the real skinned vertex positions (falls back to Box3 for plain meshes)
+function skinnedBox(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), v = new THREE.Vector3(); let any = false;
+  root.traverse(n => {
+    if (!n.isSkinnedMesh || !n.skeleton) return;
+    any = true; n.skeleton.update();
+    const pos = n.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); n.applyBoneTransform(i, v); v.applyMatrix4(n.matrixWorld); box.expandByPoint(v); }
+  });
+  return any && !box.isEmpty() ? box : new THREE.Box3().setFromObject(root);
+}
 // a person: placeholder at once, real GLB swapped in when it loads
 function makePerson(slot, tintIdx = 0) {
   const S = ACT_MODELS[slot], root = new THREE.Group(), P = { slot, root, model: placeholderPerson(slot), mixer: null, actions: {}, cur: null, h: S.height || 1.7 };
@@ -5326,16 +5338,19 @@ function makePerson(slot, tintIdx = 0) {
   if (S.glb) actGlb(S.glb).then(g => {
     if (!root.parent && !P.keep) return;
     const m = SkeletonUtils.clone(g.scene);
-    const bb = new THREE.Box3().setFromObject(m), s = P.h / Math.max(0.01, bb.max.y - bb.min.y);
-    m.scale.setScalar(s); m.position.y = -bb.min.y * s;
-    const tint = S.tints ? S.tints[tintIdx % S.tints.length] : null;
-    m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; n.material = n.material.clone(); if (tint) n.material.color.set(tint); } });
+    // Measure the REAL skinned height: Mixamo rigs keep the mesh at 0.01 scale while the bones are in cm,
+    // so Box3.setFromObject() read a ~100x too small box and made every officer/catcher ~170 m tall (invisible giant!).
     P.mixer = new THREE.AnimationMixer(m);
     for (const [k, re] of Object.entries(S.clips || {})) { const c = g.animations.find(a => re.test(a.name)); if (c) P.actions[k] = P.mixer.clipAction(c); }
     // exact names win over loose matches (Meshy/Mixamo officer)
     const exact = { idle: 'Idle_11', walk: 'Walking', run: 'Running', sneak: 'Cautious_Crouch_Walk_Forward', grab: 'Collect_Object', carry: 'Carry_Heavy_Object_Walk', stumble: 'Stumble_Walk' };
     for (const [k, n] of Object.entries(exact)) { const c = g.animations.find(a => a.name === n); if (c) P.actions[k] = P.mixer.clipAction(c); }
     if (!P.actions.idle && g.animations[0]) P.actions.idle = P.mixer.clipAction(g.animations[0]);
+    if (P.actions.idle) { P.actions.idle.play(); P.mixer.update(0); }
+    const bb = skinnedBox(m), s = P.h / Math.max(0.01, bb.max.y - bb.min.y);
+    m.scale.setScalar(s); m.position.y = -bb.min.y * s;
+    const tint = S.tints ? S.tints[tintIdx % S.tints.length] : null;
+    m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; n.material = n.material.clone(); if (tint) n.material.color.set(tint); } });
     root.remove(P.model); P.model = m; root.add(m); const want = P.want || 'idle'; P.cur = null; personAnim(P, want);
   }).catch(e => console.warn('model', slot, e));
   return P;
@@ -5968,6 +5983,8 @@ function spawnCatcher() {
   return null;
 }
 
+// pet carrier held UP in front of the catcher's hands/chest while walking (local: +z = forward)
+const CARRY_HOLD_Y = 0.88, CARRY_HOLD_Z = 0.46;
 function makeCarrier() {
   const g = new THREE.Group(), ph = new THREE.Group(), m = primMat('#8fb6d8'), bars = primMat('#ffffff');
   const L = 0.95, Hh = 0.62, D = 0.62;
@@ -6045,6 +6062,16 @@ function escapeKeyTap() {
   if (CATCH.wig >= 1) openCage(CATCH.inCage, true);
 }
 
+// where a rescuer who wasn't roaming in the world starts: her own home (sisters' house / the house picked for other animals)
+function rescuerHomeSpot(id) {
+  try {
+    const g = groupOf(id);
+    if (g && g.spawn === 'home') return { x: 0.5, z: 1.5 };
+    const pl = W.placeById && W.placeById((ANIMALS[id] && ANIMALS[id].spawn) || 'park');
+    if (pl) return { x: pl.x, z: pl.z };
+  } catch (e) {}
+  return { x: 0.5, z: 1.5 };
+}
 async function switchToRescuer() {
   const cage = CATCH.inCage; if (!cage) return;
   const captiveId = activeId;
@@ -6059,10 +6086,16 @@ async function switchToRescuer() {
     scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {}
     cage.pet = ag; cage.captive = captiveId;
   } catch (e) {}
-  if (sis.length && npcs.some(x => x.id === resId)) { await switchSister(resId); const cn = npcs.find(x => x.id === captiveId); if (cn) { scene.remove(cn.root); npcs.splice(npcs.indexOf(cn), 1); } }
+  let switchedSis = false;
+  if (sis.length && npcs.some(x => x.id === resId)) { await switchSister(resId); switchedSis = true; const cn = npcs.find(x => x.id === captiveId); if (cn) { scene.remove(cn.root); npcs.splice(npcs.indexOf(cn), 1); } }
   else { await loadPlayer(resId); }
-  // Place rescuer right outside the enterable Animal Control Center front door on the drop-off bay walkway
-  cat.pos.set(HIDE.x, 0, HIDE.z + HIDE.d / 2 + 2.6); cat.yaw = Math.PI; cat.vy = 0; cat.grounded = true;
+  // The rescuer stays exactly where that sister/pet really was (never magically moved next to the Animal Control Center):
+  // switchSister() already put us at her spot; if she wasn't roaming, start her at her own home.
+  if (!(sis.length && switchedSis)) {
+    const hs = rescuerHomeSpot(resId);
+    cat.pos.set(hs.x, groundY(hs.x, hs.z), hs.z); cat.yaw = Math.PI;
+  }
+  cat.vy = 0; cat.grounded = true;
   if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
   try { updateCamera(0, true); updateStatus(); } catch (e) {}
   if (!CATCH.list.some(c => Math.hypot(c.x - HIDE.x, c.z - HIDE.z) < 12)) {
@@ -6265,7 +6298,9 @@ function updateCatchers(dt) {
         const distToAC = Math.hypot(HIDE.x - c.x, HIDE.z - c.z);
         const useVan = c.role !== 'guard' && (!!c.fromVan || distToAC > 18);
         const rp = nearestRoadPoint(c.x, c.z);
-        const approachPts = useVan && Math.hypot(V.x - rp.x, V.z - rp.z) > 4.5 ? buildRoadPath(V.x, V.z, rp.x, rp.z) : [];
+        // Van already close by (<= 14 m) or the catcher came out of it: it simply waits, stopped (never re-"approach" a van that is already here)
+        const vanNear = Math.hypot(V.x - rp.x, V.z - rp.z) <= 14 || Math.hypot(V.x - c.x, V.z - c.z) <= 14;
+        const approachPts = useVan && !c.fromVan && !vanNear && Math.hypot(V.x - rp.x, V.z - rp.z) > 4.5 ? buildRoadPath(V.x, V.z, rp.x, rp.z) : [];
         CATCH.ride = {
           phase: 'struggle', t: 0, useVan,
           rp, approachPts, approachIdx: 0,
@@ -6284,14 +6319,20 @@ function updateCatchers(dt) {
       if (R.useVan && V.state === 'approach' && R.approachPts.length) {
         const [ax, az] = R.approachPts[R.approachIdx];
         const adx = ax - V.x, adz = az - V.z, ad = Math.hypot(adx, adz);
-        if (ad < 1.2) {
+        const dRp = Math.hypot(R.rp.x - V.x, R.rp.z - V.z);
+        if (dRp < 2.5) {
+          // arrived at the pick-up point on the road: stop cleanly and wait for the catcher
+          V.speed = 0; V.state = 'loading';
+        } else if (ad < 1.2) {
           R.approachIdx++;
           if (R.approachIdx >= R.approachPts.length) { V.state = 'loading'; V.speed = 0; }
         } else {
           const wy = Math.atan2(adx, adz);
           let da = wy - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
           V.yaw += da * Math.min(1, dt * 5);
-          const wantSp = ad < 6 ? Math.max(1.8, ad * 1.1) : 7.0;
+          // turning a lot: slow right down (stop if almost behind) so the van turns cleanly instead of circling
+          const turnK = Math.abs(da) > 1.2 ? 0 : Math.abs(da) > 0.6 ? 0.35 : 1;
+          const wantSp = (ad < 6 ? Math.max(1.8, ad * 1.1) : 7.0) * turnK;
           V.speed += (wantSp - V.speed) * Math.min(1, dt * 4);
           V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
         }
@@ -6306,16 +6347,17 @@ function updateCatchers(dt) {
         if (Math.random() < dt * 4) spawnHeart(c.x + Math.sin(c.yaw) * 0.8, 0.7, c.z + Math.cos(c.yaw) * 0.8, Math.random() < 0.5 ? '💨' : '💫');
         if (R.t >= 2.0) {
           hideTap(); chip('🚐 🔒');
-          if (c.carrier) { c.carrier.position.set(-0.48, 0.28, 0.55); c.carrier.rotation.z = 0; }
+          if (c.carrier) { c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z); c.carrier.rotation.z = 0; }
           R.phase = R.useVan ? 'toVan' : 'toCage'; R.t = 0; R.cageStep = 0;
         }
       } else if (R.phase === 'toVan') {
         // Phase 2: Carry the carrier visibly to the stopped van on the asphalt road (NO 2.0s cutoff!)
         personAnim(c.P, 'carry');
+        if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
         const vx = V.x - Math.sin(V.yaw) * 2.5, vz = V.z - Math.cos(V.yaw) * 2.5;
         const rem = stepCatcherToward(c, vx, vz, 2.7, dt, false);
         moving = rem > 0.1;
-        if (rem < 1.1 && V.state === 'loading' && V.speed < 0.2) {
+        if (rem < 1.35 && V.state === 'loading') {
           R.phase = 'loadVan'; R.t = 0; personAnim(c.P, 'grab');
         }
       } else if (R.phase === 'loadVan') {
@@ -6324,7 +6366,7 @@ function updateCatchers(dt) {
         c.yaw = Math.atan2(V.x - c.x, V.z - c.z);
         if (c.carrier) {
           const u = Math.min(1, R.t / 0.7);
-          c.carrier.position.set(-0.48 * (1 - u), 0.28 + u * 0.45, 0.55 + u * 0.55);
+          c.carrier.position.set(0, CARRY_HOLD_Y + u * 0.2, CARRY_HOLD_Z + u * 0.55);
         }
         if (R.t >= 0.9) {
           R.phase = 'drive'; R.t = 0;
@@ -6348,7 +6390,7 @@ function updateCatchers(dt) {
             V.obj.position.set(V.x, 0, V.z); V.obj.rotation.y = V.yaw;
             c.x = V.x; c.z = V.z - 2.1; c.yaw = Math.PI;
             c.P.root.visible = true; c.P.root.position.set(c.x, 0, c.z);
-            if (c.carrier) c.carrier.position.set(-0.48, 0.28, 0.55);
+            if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
             R.phase = 'unloadVan'; R.t = 0;
             chip('🚐 🐾');
           }
@@ -6371,10 +6413,10 @@ function updateCatchers(dt) {
         c.yaw = R.t < 0.7 ? 0 : Math.PI; // face van then face Animal Control Center front door
         if (c.carrier) {
           const u = Math.min(1, R.t / 0.7);
-          c.carrier.position.set(-0.48 * u, 0.7 - u * 0.42, 0.85 - u * 0.3);
+          c.carrier.position.set(0, 0.7 + u * (CARRY_HOLD_Y - 0.7), 0.85 - u * (0.85 - CARRY_HOLD_Z));
         }
         if (R.t >= 1.2) {
-          if (c.carrier) c.carrier.position.set(-0.48, 0.28, 0.55);
+          if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
           R.phase = 'toCage'; R.t = 0; R.cageStep = 0;
         }
       } else if (R.phase === 'toCage') {
@@ -6382,6 +6424,7 @@ function updateCatchers(dt) {
         const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
         if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = true;
         personAnim(c.P, 'carry');
+        if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
         const waypoints = [
           [HIDE.x, HIDE.z + HIDE.d / 2 + 0.8], // outside front door (112, -88.2)
           [HIDE.x, HIDE.z + HIDE.d / 2 - 1.6], // inside front door (112, -90.6)
