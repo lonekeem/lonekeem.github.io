@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218p';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218p';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218p';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218p';
+import { createWorld } from './world.js?v=20261218q';
+import { createCatcherNav } from './nav.js?v=20261218q';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218q';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218q';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218q';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -6673,6 +6674,70 @@ function stepCatcherToward(c, tx, tz, sp, dt, allowAC = false) {
   c.yaw = wantYaw;
   return d;
 }
+
+// ---------- smart catcher pathfinding (walkable grid + A* + line-of-sight smoothing) ----------
+let CATCHER_NAV = null;
+function catcherNav() {
+  if (!CATCHER_NAV) CATCHER_NAV = createCatcherNav({
+    cell: 1.0, bounds: { x0: -140, x1: 136, z0: -160, z1: 24 },
+    blocked: (x, z, r, allowAC) => catcherBlocked(x, z, r, allowAC),
+    canStep: (x0, z0, x1, z1, r, allowAC) => catcherCanStep(x0, z0, x1, z1, r, allowAC),
+    stamp: () => (HIDE.made ? 1 : 0), // rebuild once the Animal Control cages/van solids exist
+  });
+  return CATCHER_NAV;
+}
+// Smart move toward (tx, tz): walks straight when the way is clear, otherwise follows a smoothed A* path around
+// buildings, walls, trees, fences, ponds and objects. Returns remaining straight-line distance to the target.
+function moveCatcherSmart(c, tx, tz, sp, dt, allowAC = false) {
+  const dGoal = Math.hypot(tx - c.x, tz - c.z);
+  if (dGoal < 0.05) return 0;
+  const nav = catcherNav();
+  const r = allowAC ? 0.26 : 0.34;
+  let N = c.nav;
+  if (!N) N = c.nav = { path: null, i: 0, gx: 0, gz: 0, age: 99, ac: !!allowAC, reached: true, direct: true, hx: c.x, hz: c.z, ht: 0, stuckN: 0 };
+  N.age += dt;
+  const clear = nav.los(c.x, c.z, tx, tz, allowAC, r);
+  if (clear) {
+    N.path = null; N.direct = true; N.reached = true; N.atEnd = false;
+    stepCatcherToward(c, tx, tz, sp, dt, allowAC);
+  } else {
+    N.direct = false;
+    const goalMoved = Math.hypot(tx - N.gx, tz - N.gz) > 2.0;
+    const wpBlocked = N.path && N.i < N.path.length && catcherBlocked(N.path[N.i][0], N.path[N.i][1], r * 0.8, allowAC);
+    if (!N.path || N.age > 0.45 || goalMoved || wpBlocked || N.ac !== !!allowAC || N.force) {
+      const res = nav.findPath(c.x, c.z, tx, tz, allowAC);
+      N.path = res ? res.pts : []; N.reached = res ? res.reached : false;
+      N.i = 0; N.gx = tx; N.gz = tz; N.age = 0; N.ac = !!allowAC; N.force = false; N.atEnd = false;
+    }
+    if (N.path && N.path.length) {
+      while (N.i < N.path.length - 1 && Math.hypot(N.path[N.i][0] - c.x, N.path[N.i][1] - c.z) < 0.55) N.i++;
+      if (N.i < N.path.length - 1 && Math.hypot(N.path[N.i + 1][0] - c.x, N.path[N.i + 1][1] - c.z) < 6 && nav.los(c.x, c.z, N.path[N.i + 1][0], N.path[N.i + 1][1], allowAC, r)) N.i++;
+      const [wx, wz] = N.path[Math.min(N.i, N.path.length - 1)];
+      stepCatcherToward(c, wx, wz, sp, dt, allowAC);
+      N.atEnd = N.i >= N.path.length - 1 && Math.hypot(wx - c.x, wz - c.z) < 0.5 && !N.reached;
+    } else {
+      stepCatcherToward(c, tx, tz, sp, dt, allowAC);
+    }
+  }
+  // Active stuck detector: if trying to move but covered < 0.25 m in ~0.7 s, replan + nudge sideways off the obstacle
+  N.ht += dt;
+  if (N.ht >= 0.7) {
+    const disp = Math.hypot(c.x - N.hx, c.z - N.hz);
+    if (disp < 0.25 && dGoal > 0.6 && !N.atEnd) {
+      N.stuckN++; N.force = true; N.path = null; c.stuckEvents = (c.stuckEvents || 0) + 1;
+      const base = Math.atan2(tx - c.x, tz - c.z);
+      const side = (N.stuckN % 2) ? 1 : -1;
+      for (const da of [side * Math.PI / 2, -side * Math.PI / 2, side * 2.4, -side * 2.4, Math.PI]) {
+        const a = base + da, nx2 = c.x + Math.sin(a) * 0.6, nz2 = c.z + Math.cos(a) * 0.6;
+        if (catcherCanStep(c.x, c.z, nx2, nz2, r, allowAC)) { c.x = nx2; c.z = nz2; break; }
+      }
+    } else if (disp >= 0.25) N.stuckN = 0;
+    N.hx = c.x; N.hz = c.z; N.ht = 0;
+  }
+  return Math.hypot(tx - c.x, tz - c.z);
+}
+function catcherTargetUnreachable(c) { return !!(c.nav && !c.nav.direct && c.nav.path && !c.nav.reached); }
+
 // Shared smooth road-driving step for VAN_PATROL (strictly along asphalt road waypoints)
 function vanDriveToward(V, tx, tz, dt, isLast = false, maxSpeed = 7.6) {
   const ddx = tx - V.x, ddz = tz - V.z, dd = Math.hypot(ddx, ddz);
@@ -6749,14 +6814,14 @@ function updateCatchers(dt) {
     } else if (c.state === 'exitVan') {
       // Catcher visibly stepping out of the stopped patrol van (~1.0s)
       c.t += dt; personAnim(c.P, 'walk');
-      const rem = stepCatcherToward(c, c.exitTx, c.exitTz, 1.9, dt, false);
+      const rem = moveCatcherSmart(c, c.exitTx, c.exitTz, 1.9, dt, false);
       moving = rem > 0.08;
       if (c.t >= 1.0 || rem < 0.15) { c.state = 'sneak'; c.t = 0; c.chaseT = 0; }
     } else if (c.state === 'returnVan') {
       const V = VAN_PATROL; const vx = V.x - Math.cos(V.yaw) * 1.7, vz = V.z + Math.sin(V.yaw) * 1.7;
       const vdx = vx - c.x, vdz = vz - c.z, vd = Math.hypot(vdx, vdz);
       if (vd < 0.75 || c.t > 14) { removePerson(c.P); CATCH.list.splice(CATCH.list.indexOf(c), 1); V.officer = null; V.state = 'drive'; V.cd = 18; continue; }
-      c.t += dt; c.yaw = Math.atan2(vdx, vdz); speed = 2.2; moving = true; personAnim(c.P, 'walk');
+      c.t += dt; c.yaw = Math.atan2(vdx, vdz); moving = false; moveCatcherSmart(c, vx, vz, 2.2, dt, false); personAnim(c.P, 'walk');
     } else if (c.state === 'sneak') {
       // Slightly slower than a running pet (3.6+ m/s) so a kid who keeps running & dodging can escape!
       c.chaseT = (c.chaseT || 0) + dt;
@@ -6771,7 +6836,18 @@ function updateCatchers(dt) {
       } else if (d < 1.2 && !(cat.dodgeT > 0)) {
         c.state = 'grab'; c.t = 0.75; personAnim(c.P, 'grab');
       } else {
-        c.yaw = Math.atan2(dx, dz); moving = true;
+        c.yaw = Math.atan2(dx, dz); moving = false;
+        moveCatcherSmart(c, cat.pos.x, cat.pos.z, speed, dt, c.role === 'guard' || inAnimalControl(c.x, c.z));
+        personAnim(c.P, d < 6 ? 'run' : 'sneak');
+        // self-aware: the cat can't be reached on foot (safe zone / closed building) -> give up instead of pacing at a wall
+        c.unreachT = catcherTargetUnreachable(c) ? (c.unreachT || 0) + dt : 0;
+        if (c.unreachT > 2.5) {
+          c.unreachT = 0;
+          if (c.role === 'guard') { c.state = 'guard'; }
+          else if (c.fromVan) { c.state = 'returnVan'; c.t = 0; }
+          else { c.state = 'leave'; c.t = 7; }
+          c.chaseT = 0; spawnHeart(c.x, 2.1, c.z, '❓');
+        }
       }
     } else if (c.state === 'grab') {
       c.t -= dt; c.yaw = Math.atan2(dx, dz);
@@ -6865,7 +6941,7 @@ function updateCatchers(dt) {
         }
         const tx = (V.carrier === c && V.state === 'loading') ? (V.x - Math.sin(V.yaw) * 2.5) : R.rp.x;
         const tz = (V.carrier === c && V.state === 'loading') ? (V.z - Math.cos(V.yaw) * 2.5) : R.rp.z;
-        const rem = stepCatcherToward(c, tx, tz, 2.7, dt, false);
+        const rem = moveCatcherSmart(c, tx, tz, 2.7, dt, false);
         moving = rem > 0.1;
         if (V.carrier === c && V.state === 'loading' && rem < 1.45) {
           R.phase = 'loadVan'; R.t = 0; personAnim(c.P, 'grab');
@@ -6945,7 +7021,7 @@ function updateCatchers(dt) {
         // If already inside (e.g. guard caught pet inside), skip doorway steps
         if (R.cageStep === 0 && c.z < HIDE.z + HIDE.d / 2 - 0.5 && Math.abs(c.x - HIDE.x) < HIDE.w / 2) R.cageStep = 2;
         const [wx, wz] = waypoints[Math.min(R.cageStep, waypoints.length - 1)];
-        const rem = stepCatcherToward(c, wx, wz, 2.6, dt, true);
+        const rem = moveCatcherSmart(c, wx, wz, 2.6, dt, true);
         moving = rem > 0.08;
         if (R.cageStep >= 3 && rem < 1.6) cage.door.rotation.y = -1.35;
         if (rem < 0.38) {
@@ -7018,7 +7094,7 @@ function updateExitCenterCatcher(c, dt) {
   ];
   const [wx, wz] = pts[Math.min(c.exitStep || 0, pts.length - 1)];
   personAnim(c.P, 'walk');
-  const rem = stepCatcherToward(c, wx, wz, 2.3, dt, true);
+  const rem = moveCatcherSmart(c, wx, wz, 2.3, dt, true);
   catcherPushOut(c, true);
   c.P.root.position.set(c.x, groundY(c.x, c.z), c.z);
   c.P.root.rotation.y = c.yaw;
@@ -7299,9 +7375,12 @@ function updateNpcChase(c, dt) {
     if (d > 26 || c.chaseT > 16 || save.catchers === false) { c.prey = null; c.state = c.role === 'guard' ? 'guard' : (c.fromVan ? 'returnVan' : 'leave'); c.t = 7; c.chaseT = 0; spawnHeart(c.x, 2.1, c.z, '❓'); return true; }
     if (d < 1.15) { npcCatch(c, a); return true; }
     personAnim(c.P, d < 6 ? 'run' : 'sneak');
-    stepCatcherToward(c, a.x, a.z, d < 6 ? 2.75 : 1.8, dt, c.role === 'guard');
+    moveCatcherSmart(c, a.x, a.z, d < 6 ? 2.75 : 1.8, dt, c.role === 'guard');
     catcherPushOut(c, c.role === 'guard');
     c.movingNpc = true;
+    // self-aware: prey ran somewhere a catcher can't reach -> give up instead of pacing at a wall
+    c.unreachT = catcherTargetUnreachable(c) ? (c.unreachT || 0) + dt : 0;
+    if (c.unreachT > 2.5) { c.unreachT = 0; c.prey = null; c.state = c.role === 'guard' ? 'guard' : (c.fromVan ? 'returnVan' : 'leave'); c.t = 7; c.chaseT = 0; spawnHeart(c.x, 2.1, c.z, '❓'); }
     return true;
   }
   if (c.state === 'npcCarry') {
@@ -7350,7 +7429,7 @@ function updateNpcChase(c, dt) {
       // Catcher carries the animal around walls/buildings to the stopped van (or road pickup curb while waiting)
       const tx = (R.vanClaimed && V.state === 'loading') ? (V.x - Math.sin(V.yaw) * 2.5) : R.rp.x;
       const tz = (R.vanClaimed && V.state === 'loading') ? (V.z - Math.cos(V.yaw) * 2.5) : R.rp.z;
-      const rem = stepCatcherToward(c, tx, tz, 2.6, dt, false);
+      const rem = moveCatcherSmart(c, tx, tz, 2.6, dt, false);
       catcherPushOut(c, false);
       if (R.vanClaimed && V.state === 'loading' && rem < 1.55) {
         R.phase = 'loadVan'; R.t = 0; personAnim(c.P, 'grab');
@@ -7425,7 +7504,7 @@ function updateNpcChase(c, dt) {
       if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
       if (!c.path) { c.path = npcCarryPath(c, a.cage); c.step = 0; }
       const [wx, wz] = c.path[Math.min(c.step, c.path.length - 1)];
-      const rem = stepCatcherToward(c, wx, wz, 2.5, dt, true);
+      const rem = moveCatcherSmart(c, wx, wz, 2.5, dt, true);
       catcherPushOut(c, true);
       if (c.step >= c.path.length - 1 && rem < 1.5) a.cage.door.rotation.y = -1.35;
       c.carryT = (c.carryT || 0) + dt;
@@ -7552,7 +7631,7 @@ function countBodies() {
   for (const r of ROAM.list) if (r.ag && r.ag.root && r.ag.root.parent === scene && r.ag.root.visible) add(r.key);
   return { counts, activeId, npcIds: npcs.map(n => ({ id: n.id, acHeld: !!n.acHeld, x: +n.pos.x.toFixed(1), z: +n.pos.z.toFixed(1) })), cagedPlayer: CATCH.inCage ? CATCH.inCage.i : null, captives: (HIDE.cages || []).filter(k => k.captive).map(k => ({ i: k.i, id: k.captive })), sisterRoam: ROAM.sisters.map(s => ({ id: s.n && s.n.id, state: s.state, cage: s.cage ? s.cage.i : null })) };
 }
-window.__acts = { ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;
