@@ -4589,7 +4589,7 @@ let clawSwipe = function () {
   try { W.propClaw(cat, PROP_HOOKS); } catch (e) {}
 }
 const _doAction0 = doAction;
-doAction = function (a) { if (a === 'claw') return clawSwipe(); return _doAction0(a); };
+doAction = function (a) { if (a === 'claw') return clawSwipe(); const r = _doAction0(a); if (a === 'meow' && playing) { try { meowDistractCatchers(); } catch (e) {} } return r; };
 
 // ---------- How to Play tutorial ----------
 const TUTORIAL = [
@@ -6336,8 +6336,101 @@ function makeCarrier() {
   return g;
 }
 
+// ---- Mid-carry rescue: bop a catcher who is carrying a captured sister / roaming animal to free it ----
+const RESCUE_SWAT_REACH = 2.9;     // generous, frustration-free claw reach for a catcher carrying an animal
+const RESCUE_IMMUNE_SECS = 11;     // freed animal can't be re-grabbed for a bit
+function catcherCarryingAnimal(c) { return !!c && c.state === 'npcCarry' && !!c.prey && c.prey.state === 'carried' && c.prey.by === c; }
+function catcherRescueAnchor(c) {
+  const R = c.npcRide;
+  if (R && R.phase === 'drive' && typeof VAN_PATROL !== 'undefined' && VAN_PATROL.obj) return { x: VAN_PATROL.x, z: VAN_PATROL.z, inVan: true };
+  return { x: c.x, z: c.z, inVan: false };
+}
+function rescueDropSpot(c) {
+  const A = catcherRescueAnchor(c);
+  const ok = (x, z) => freeAt(x, z, 0.35) && !roamOtherBuilding(x, z) && !W.inHome(x, z) && !inTreehouseKeepOut(x, z) && W.areaOf(x, z) !== 'lake'
+    && !(typeof VAN_PATROL !== 'undefined' && VAN_PATROL.obj && VAN_PATROL.obj.visible && Math.hypot(x - VAN_PATROL.x, z - VAN_PATROL.z) < 2.6);
+  // prefer the side toward the rescuing player, then all around
+  const toP = Math.atan2(cat.pos.x - A.x, cat.pos.z - A.z);
+  for (const r of [1.25, 1.7, 2.2, 2.8]) for (const da of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6, Math.PI]) {
+    const an = toP + da, x = A.x + Math.sin(an) * r, z = A.z + Math.cos(an) * r;
+    if (ok(x, z)) return [x, z];
+  }
+  const f = nearestFree(A.x, A.z, 0, 0.35, null);
+  if (f && !roamOtherBuilding(f.x, f.z)) return [f.x, f.z];
+  return [A.x, A.z];
+}
+function rescueCarriedAnimal(c, byPlayer = true) {
+  const a = c.prey; if (!a || a.state !== 'carried') return false;
+  const A = catcherRescueAnchor(c);
+  if (a.cage && a.cage.occupant === a.key) a.cage.occupant = null;
+  a.cage = null; a.by = null;
+  a.state = a.sister ? 'roam' : 'happy'; a.happyT = 1.8;
+  a.immuneT = RESCUE_IMMUNE_SECS;
+  if (a.sister && a.n) { a.n.acHeld = false; a.n.task = null; }
+  const [rx, rz] = rescueDropSpot(c);
+  setAnimalPos(a, rx, rz, 0);
+  animalVisible(a, true);
+  if (a.sister && a.n) { a.n.pos.y = groundY(rx, rz); if (a.n.root) a.n.root.position.copy(a.n.pos); }
+  else if (a.ag) { a.ag.root.position.y = groundY(rx, rz); a.wait = 0.8; a.exitAC = inAnimalControl(rx, rz); a.fleeSpotT = 0; }
+  animalFace(a, Math.atan2(cat.pos.x - rx, cat.pos.z - rz));
+  animalAnim(a, 'cute');
+  if (!a.sister) { const sp = roamPickSpot(rx, rz); a.tx = sp[0]; a.tz = sp[1]; }
+  // catcher steps back out of the van if the rescue happened mid-drive
+  if (A.inVan) {
+    c.x = A.x - Math.cos(VAN_PATROL.yaw) * 2.4; c.z = A.z + Math.sin(VAN_PATROL.yaw) * 2.4;
+    if (!freeAt(c.x, c.z, 0.4)) { c.x = A.x + Math.cos(VAN_PATROL.yaw) * 2.4; c.z = A.z - Math.sin(VAN_PATROL.yaw) * 2.4; }
+  }
+  if (c.P && c.P.root) { c.P.root.visible = true; c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); }
+  if (typeof VAN_PATROL !== 'undefined' && VAN_PATROL.carrier === c) { VAN_PATROL.carrier = null; VAN_PATROL.state = 'drive'; VAN_PATROL.cd = 16; }
+  if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw + 1.4) * 0.8, 0, c.z + Math.cos(c.yaw + 1.4) * 0.8); scene.add(cr); setTimeout(() => scene.remove(cr), 4000); c.carrier = null; }
+  c.prey = null; c.path = null; c.npcRide = null; c.distractT = 0; c.chaseT = 0;
+  c.state = 'stumble'; c.t = 3.4; personAnim(c.P, 'stumble');
+  spawnHeart(c.x, 2.25, c.z, '💫'); spawnHeart(c.x + 0.35, 2.7, c.z, '💫');
+  try { headBubble({ pos: c.P.root.position }, '💫', 'Whoa!', 2.6); } catch (e) {}
+  spawnHeart(rx, 1.1, rz, '💖'); spawnHeart(rx + 0.35, 1.45, rz, '✨'); spawnHeart(rx - 0.3, 1.4, rz, '💖');
+  try { headBubble(a.sister && a.n ? a.n : a.ag, '💖', 'Free!', 2.6); } catch (e) {}
+  try { sfx.fanfare(); } catch (e) {}
+  if (byPlayer) {
+    try { worldCoin(15, rx, 0.6, rz); } catch (e) {}
+    save.actXp = (save.actXp || 0) + 3; persist();
+    chip('💖 Rescue! You freed ' + a.name + ' from the catcher! +15 🪙');
+    try { dq('rescue'); } catch (e) {}
+  }
+  return true;
+}
+// Meow distraction ("attract"): a meow near a catcher chasing/carrying another animal makes it stop and look at you
+function meowDistractCatchers() {
+  if (!started || !playing || cat.caught || CATCH.held || CATCH.inCage) return 0;
+  let n = 0;
+  for (const c of CATCH.list) {
+    if (!c.P || !c.P.root) continue;
+    const A = catcherRescueAnchor(c);
+    const d = Math.hypot(cat.pos.x - A.x, cat.pos.z - A.z);
+    if (c.state === 'npcChase' && c.prey && d < 9.5) {
+      c.distractT = 2.8; c.chaseT = Math.max(0, (c.chaseT || 0) - 2.5);
+      c.yaw = Math.atan2(cat.pos.x - c.x, cat.pos.z - c.z);
+      spawnHeart(c.x, 2.3, c.z, '❓'); try { headBubble({ pos: c.P.root.position }, '❓', 'Huh?', 2.2); } catch (e) {}
+      n++;
+    } else if (catcherCarryingAnimal(c) && d < 9.5) {
+      c.distractT = d < 4.5 ? 3.2 : 2.2;
+      if (!A.inVan) c.yaw = Math.atan2(cat.pos.x - c.x, cat.pos.z - c.z);
+      spawnHeart(A.x, A.inVan ? 3.0 : 2.3, A.z, '❓'); if (!A.inVan) try { headBubble({ pos: c.P.root.position }, '❓', 'Huh?!', 2.4); } catch (e) {}
+      if (d < 4.5) chip('❓ The catcher stopped to look at you — swat 🐾 to free ' + (c.prey.name || 'the animal') + '!');
+      n++;
+    }
+  }
+  return n;
+}
+
 function swatCatcher(c, by = cat) {
   if (c.state === 'flee' || c.state === 'leave' || c.state === 'exitCenter') return false;
+  if (catcherCarryingAnimal(c)) {
+    if (by === cat) dq('swat');
+    rescueCarriedAnimal(c, by === cat);
+    c.hp = Math.max(0, c.hp - 25); c.bar.userData.set(c.hp / 100);
+    mumble(0.07); try { sfx.boing(); } catch (e) {}
+    return true;
+  }
   c.hp = Math.max(0, c.hp - 25); c.bar.userData.set(c.hp / 100);
   const a = Math.atan2(c.x - by.pos.x, c.z - by.pos.z), nx = c.x + Math.sin(a) * 0.8, nz = c.z + Math.cos(a) * 0.8; if (freeAt(nx, nz, 0.4)) { c.x = nx; c.z = nz; }
   spawnHeart(c.x, 2.0, c.z, '💫'); mumble(0.07); try { sfx.boing(); } catch (e) {}
@@ -6350,7 +6443,7 @@ function catcherDizzy(c) {
   if (c.prey && c.prey.state === 'carried') {
     const a = c.prey;
     if (a.cage && a.cage.occupant === a.key) a.cage.occupant = null;
-    a.cage = null; a.state = 'roam'; a.by = null;
+    a.cage = null; a.state = 'roam'; a.by = null; a.immuneT = RESCUE_IMMUNE_SECS;
     if (a.sister && a.n) a.n.acHeld = false;
     let rx = c.x, rz = c.z;
     if (!freeAt(rx, rz, 0.3) || W.inHome(rx, rz)) { const f = nearestFree(rx, rz, 0, 0.3, null); if (f) { rx = f.x; rz = f.z; } }
@@ -7207,6 +7300,7 @@ function sisterAnimals() {
 }
 function allPreyAnimals() { return ROAM.list.concat(sisterAnimals()); }
 function animalCatchable(a) {
+  if ((a.immuneT || 0) > 0) return false;
   if (a.state !== 'roam' && a.state !== 'flee') return false;
   if (!a.sister && a.key === activeId) return false;
   if (a.sister && (!a.n || !npcs.includes(a.n) || a.n.pos.y > 0.6)) return false;
@@ -7249,6 +7343,7 @@ function updateRoamers(dt) {
   if (!ROAM.made) { makeRoamers(); }
   const show = true;
   for (const a of ROAM.list) {
+    if (a.immuneT > 0) a.immuneT -= dt;
     if (a.ag && a.ag.mixer) a.ag.mixer.update(dt);
     if (a.key === activeId && a.state !== 'caged' && a.state !== 'carried') { if (a.ag && a.ag.root) a.ag.root.visible = false; continue; }
     if (a.state === 'caged') { if (a.cage) { a.ag.root.position.set(a.cage.x, 0.09, a.cage.z); } animalAnim(a, 'idle'); continue; }
@@ -7293,6 +7388,7 @@ function updateRoamers(dt) {
   }
   // sisters: only steer them when fleeing a nearby catcher or being carried / caged (their normal AI runs otherwise)
   for (const a of sisterAnimals()) {
+    if (a.immuneT > 0) a.immuneT -= dt;
     const n = a.n;
     if (a.state === 'caged') { if (a.cage && n) { n.pos.set(a.cage.x, 0.09, a.cage.z); if (n.root) n.root.position.copy(n.pos); } continue; }
     if (a.state === 'carried') { const c = a.by; if (c && n) { if (c.npcRide && c.npcRide.phase === 'drive') { n.pos.set(VAN_PATROL.x, 1.0, VAN_PATROL.z); if (n.root) { n.root.position.copy(n.pos); n.root.visible = false; } } else { const x = c.x + Math.sin(c.yaw) * 0.85, z = c.z + Math.cos(c.yaw) * 0.85; n.pos.set(x, groundY(x, z) + 0.55, z); if (n.root) n.root.position.copy(n.pos); } } continue; }
@@ -7368,6 +7464,13 @@ function npcCarryPath(c, cage) {
 }
 function updateNpcChase(c, dt) {
   const a = c.prey;
+  if ((c.state === 'npcChase' || c.state === 'npcCarry') && c.distractT > 0 && !(c.state === 'npcCarry' && (!a || !a.cage))) {
+    c.distractT -= dt;
+    const A = catcherRescueAnchor(c);
+    if (!A.inVan) { c.yaw = Math.atan2(cat.pos.x - c.x, cat.pos.z - c.z); personAnim(c.P, 'idle'); }
+    c.movingNpc = false;
+    return true;
+  }
   if (c.state === 'npcChase') {
     if (!a || (!animalCatchable(a) && a.state !== 'flee') || (a && roamSafe(a.x, a.z))) { c.prey = null; c.state = c.role === 'guard' ? 'guard' : 'sneak'; c.chaseT = 0; return true; }
     c.chaseT = (c.chaseT || 0) + dt;
@@ -7577,6 +7680,7 @@ W.context = function (a) {
     const sh = shopSpot(); if (sh && Math.hypot(cat.pos.x - sh.x, cat.pos.z - sh.z) < 1.8) return { kind: 'act', ico: '🛍️', fx: '🧸', x: sh.x, z: sh.z, fn: () => { actNarr('Shop'); openShop(); } };
     for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive || cageHasAnimal(k) || (typeof MP !== 'undefined' && MP && MP.enabled && MP.remoteInCage(k.i))) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.6) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
     for (const c of CRIT) if (c.away <= 0 && c.obj.visible && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.3) return { kind: 'act', ico: c.kind === 'butterfly' ? '🦋' : '🐭', fx: '🐾', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); cat.state = 'pounce'; cat.stateT = 0.35; catchCritter(c); } };
+    for (const c of CATCH.list) if (catcherCarryingAnimal(c) && c.P && c.P.root) { const A = catcherRescueAnchor(c); if ((A.inVan || c.P.root.visible) && Math.hypot(cat.pos.x - A.x, cat.pos.z - A.z) < RESCUE_SWAT_REACH + 0.3) return { kind: 'act', ico: '🐾', fx: '💖', x: A.x, z: A.z, y: 0, fn: () => { if (!A.inVan) cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); try { clawSwipe(); } catch (e) { swatCatcher(c); } } }; }
     for (const c of CATCH.list) if (c.P && c.P.root && c.P.root.visible && (c.state === 'sneak' || c.state === 'grab' || c.state === 'npcChase' || c.state === 'npcCarry') && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.8) return { kind: 'act', ico: '🐾', fx: '💫', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); try { clawSwipe(); } catch (e) { swatCatcher(c); } } };
   }
   return _wctx(a);
@@ -7586,7 +7690,14 @@ doWorldThing = function (o) { if (o && o.kind === 'act') { o.fn(); return; } ret
 const _clawHit = clawHit;
 clawHit = function () {
   let hits = _clawHit();
-  for (const c of CATCH.list) if (c.P && c.P.root && c.P.root.visible && (c.state === 'sneak' || c.state === 'grab' || c.state === 'stumble' || c.state === 'npcChase' || c.state === 'npcCarry') && inFront(c.x, c.z, 1.9, 0.0)) { if (swatCatcher(c)) hits++; }
+  for (const c of CATCH.list) {
+    if (!c.P || !c.P.root) continue;
+    const carrying = catcherCarryingAnimal(c), A = carrying ? catcherRescueAnchor(c) : { x: c.x, z: c.z, inVan: false };
+    if (!A.inVan && !c.P.root.visible) continue;
+    if (carrying) {   // generous: any direction within ~2.9 m (or of the van while it's being driven)
+      if (Math.hypot(A.x - cat.pos.x, A.z - cat.pos.z) <= RESCUE_SWAT_REACH + (A.inVan ? 0.6 : 0) || inFront(A.x, A.z, RESCUE_SWAT_REACH + 0.4, -0.3)) { if (swatCatcher(c)) hits++; }
+    } else if ((c.state === 'sneak' || c.state === 'grab' || c.state === 'stumble' || c.state === 'npcChase' || c.state === 'npcCarry') && inFront(c.x, c.z, 1.9, 0.0)) { if (swatCatcher(c)) hits++; }
+  }
   for (const c of CRIT) if (c.away <= 0 && c.obj.visible && inFront(c.x, c.z, 1.5, 0.0) && Math.abs(c.y - cat.pos.y) < 1.5) { catchCritter(c); hits++; }
   return hits;
 };
@@ -7631,7 +7742,7 @@ function countBodies() {
   for (const r of ROAM.list) if (r.ag && r.ag.root && r.ag.root.parent === scene && r.ag.root.visible) add(r.key);
   return { counts, activeId, npcIds: npcs.map(n => ({ id: n.id, acHeld: !!n.acHeld, x: +n.pos.x.toFixed(1), z: +n.pos.z.toFixed(1) })), cagedPlayer: CATCH.inCage ? CATCH.inCage.i : null, captives: (HIDE.cages || []).filter(k => k.captive).map(k => ({ i: k.i, id: k.captive })), sisterRoam: ROAM.sisters.map(s => ({ id: s.n && s.n.id, state: s.state, cage: s.cage ? s.cage.i : null })) };
 }
-window.__acts = { catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { rescueCarriedAnimal, meowDistractCatchers, catcherCarryingAnimal, catcherRescueAnchor, catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;
