@@ -4,7 +4,7 @@
 // on every floor, step up stairs and ramps, and are stopped by walls.
 
 import { mergeGeometries } from '../vendor/jsm/utils/BufferGeometryUtils.js';
-import { TH, buildGiantTreehouse, updateGiantTreehouse } from './treehouse.js?v=20261218all';
+import { TH, buildGiantTreehouse, updateGiantTreehouse } from './treehouse.js?v=20261218d';
 export function createWorld(ctx) {
   const { THREE, scene } = ctx;
   const W = { ready: false, structs: [], coins: [], yarns: [], fish: [], pads: [], hoops: [], movers: [], slides: [], ride: null, course: { on: false, t: 0, best: null }, visited: {}, areaLoads: {} };

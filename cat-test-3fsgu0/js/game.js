@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218all';
-import { createCatcherNav } from './nav.js?v=20261218all';
-import { createLights } from './lights.js?v=20261218all';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218all';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218all';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218all';
-import { initActionPack } from './action_pack.js?v=20261218all';
-import { createNpcLife } from './npc_life.js?v=20261218all';
+import { createWorld } from './world.js?v=20261218d';
+import { createCatcherNav } from './nav.js?v=20261218d';
+import { createLights } from './lights.js?v=20261218d';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218d';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218d';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218d';
+import { initActionPack } from './action_pack.js?v=20261218d';
+import { createNpcLife } from './npc_life.js?v=20261218d';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -4928,7 +4928,7 @@ function stepPrints(dt) {
 // ---------- day and night ----------
 var DAY = { t: (save.dayT ?? 0.25), len: 660 };   // one full day = 11 minutes; t: 0 sunrise, ~0.62 sunset, then night
 function dayInfo() {
-  const t = save.alwaysDay ? 0.3 : DAY.t;
+  const t = (save.alwaysDay && !sessionClockOn()) ? 0.3 : DAY.t;
   const D = 0.66;                                              // most of the cycle is daytime
   const e = t < D ? Math.sin(Math.PI * t / D) : -Math.sin(Math.PI * (t - D) / (1 - D));
   const night = THREE.MathUtils.smoothstep(-e, -0.02, 0.3);   // 0 day .. 1 deep night
@@ -4946,6 +4946,36 @@ function pickWeather() {
 function setWeather(k, now) { WX.kind = k; if (now) { for (const q of ['rain', 'snow', 'wind']) WX.amt[q] = q === k ? 1 : 0; WX.snowGround = k === 'snow' ? 1 : 0; if (typeof LIFE !== 'undefined' && LIFE.fx) for (const q of ['rain', 'snow', 'leaf']) if (LIFE.fx[q]) LIFE.fx[q].amt = (q === 'leaf' ? 'wind' : q) === k ? 1 : 0; } WX.next = 150 + Math.random() * 90; updateSkyChip(); if (k === 'rain') WX.puddleT = 0; }
 window.__setWeather = setWeather;
 window.__setDay = t => { DAY.t = t; updateSkyChip(); };
+// ---------- multiplayer session day/night clock ----------
+// In a multiplayer session every player computes the time of day from the shared server clock plus the
+// room's shared offset (see mp.js), so it is the same time of day for everyone in the session, including
+// late joiners. Solo play keeps the original saved, dt-based cycle.
+function sessionClockOn() { try { return typeof MP !== 'undefined' && !!MP && MP.enabled && !!save.multiplayer; } catch (e) { return false; } }
+function sessionDayT() {
+  const ck = MP.getClock ? MP.getClock() : null;
+  const cyc = DAY.len * 1000;
+  const ms = MP.serverNow() + (ck ? ck.off : 0);
+  return (((ms % cyc) + cyc) % cyc) / cyc;
+}
+const DAY_PRESET = { day: 0.25, night: 0.82 };
+function toggleDayNight() {
+  const toNight = dayInfo().night <= 0.5;
+  const target = toNight ? DAY_PRESET.night : DAY_PRESET.day;
+  if (sessionClockOn()) {
+    // move the whole session: choose the shared offset that puts "now" at the target time
+    const cyc = DAY.len * 1000;
+    MP.setClockOffset(target * cyc - MP.serverNow());
+    DAY.t = sessionDayT();
+  } else {
+    if (save.alwaysDay) { save.alwaysDay = false; persist(); refreshLifeSettings(); }
+    DAY.t = target;
+  }
+  updateSkyChip();
+  try { chip(toNight ? '🌙' : '☀️'); setTimeout(() => unchip(), 1500); } catch (e) {}
+}
+if ($('skyChip')) $('skyChip').addEventListener('click', e => { e.stopPropagation(); toggleDayNight(); });
+window.__toggleDayNight = toggleDayNight;
+window.__dayState = () => ({ t: dayInfo().t, night: dayInfo().night, session: sessionClockOn(), clock: (typeof MP !== 'undefined' && MP.getClock) ? MP.getClock() : null, srvOff: (typeof MP !== 'undefined' && MP.srvOff) || 0 });
 function indoors() { return (W.inBuilding && W.inBuilding(cat.pos.x, cat.pos.z)) || (ctx_inHouse()); }
 function ctx_inHouse() { return cat.pos.z < ZF - 0.2 && cat.pos.z > ZB - 0.5 && Math.abs(cat.pos.x) < HX + 0.5; }
 function updateSkyChip() {
@@ -4958,7 +4988,8 @@ function shakeOff(a) { a._shake = 0.7; spawnHeart(a.pos.x, (a.pos.y || 0) + 0.9,
 var lifeChipT = 0, sleepyT = 20, dayPersistT = 0;
 function updateLife(dt) {
   lifeInit();
-  if (!save.alwaysDay) DAY.t = (DAY.t + dt / DAY.len) % 1;
+  if (sessionClockOn()) DAY.t = sessionDayT();
+  else if (!save.alwaysDay) DAY.t = (DAY.t + dt / DAY.len) % 1;
   dayPersistT -= dt; if (dayPersistT <= 0) { dayPersistT = 10; save.dayT = DAY.t; persist(); }
   const di = dayInfo(), C = LIFE.c;
   // weather timer (changes slowly; calm mode keeps it sunny)
