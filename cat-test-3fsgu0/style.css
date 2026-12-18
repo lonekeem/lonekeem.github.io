@@ -222,6 +222,7 @@ h2 { margin: 4px 0 10px; color: #d97706; }
 .chatDots { position: absolute; right: -6px; top: -8px; background: #fff; border-radius: 12px; padding: 3px 5px; display: flex; gap: 3px; }
 .chatDots i { width: 6px; height: 6px; border-radius: 50%; background: #5b3fa6; display: block; }
 #wheel { position: fixed; inset: 0; z-index: 7; background: #2a1f3a33; }
+#wheelTitle { position: absolute; left: 50%; transform: translateX(-50%); top: calc(max(8px, env(safe-area-inset-top)) + 10px); background: #fffaf0f5; border: 3px solid #8d74d6; border-radius: 18px; padding: 4px 16px; font-size: 15px; font-weight: 800; color: #5b3fa6; box-shadow: 0 3px 0 #c9b6ff; pointer-events: none; z-index: 2; }
 #wheelTabs { position: absolute; display: flex; gap: 8px; background: #fffaf0f0; border: 4px solid #f2c14e; border-radius: 22px; padding: 5px; }
 .wtab { width: 70px; height: 60px; border-radius: 16px; border: 3px solid #fff; background: #f1e9ff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: inherit; padding: 0; }
 .wtab .tIco { font-size: 26px; line-height: 1; }
@@ -310,7 +311,7 @@ h2 { margin: 4px 0 10px; color: #d97706; }
 .mapPin:active { transform: translate(-50%, -50%) scale(.92); }
 @media (max-width: 600px) and (min-height: 600px) { .mapPin { min-width: 56px; height: 56px; } .mapPin .mpIco { font-size: 24px; } }
 /* leftovers: wheel tabs go down the left side when the phone is sideways, so the caption stays readable */
-@media (max-height: 430px) { #wheelTabs { flex-direction: column; left: 8px !important; right: auto !important; transform: none !important; top: 60px !important; } }
+@media (max-height: 430px) { #wheelTitle { top: calc(max(6px, env(safe-area-inset-top)) + 52px); font-size: 13px; padding: 2px 12px; } #wheelTabs { flex-direction: row; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; top: calc(max(6px, env(safe-area-inset-top)) + 82px) !important; gap: 5px; padding: 4px; } .wtab { width: 64px; height: 42px; flex-direction: row; gap: 4px; } .wtab .tIco { font-size: 18px; } .wtab .tLbl { font-size: 11px; } }
 /* parents: a little more room under the time-limit buttons */
 #playedInfo { margin-top: 10px !important; display: block; }
 
