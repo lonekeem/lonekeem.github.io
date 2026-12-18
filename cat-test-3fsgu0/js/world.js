@@ -944,9 +944,9 @@ export function createWorld(ctx) {
     plane(gr, 98.9, -84.0, 0.12, 3.0, markMat, 0.008);
 
     // Enterable Animal Control Center building (w = 14, d = 10, h = 4.2, door facing +z at x = 112, z = -89)
-    const gac = grp('ac_center', 112, -94, 34);
+    const gac = grp('ac_center', 112, -98, 40);
     const r = building(gac, {
-      x: 112, z: -94, w: 14, d: 10, h: 4.2,
+      x: 112, z: -98, w: 14, d: 18, h: 4.2,
       wall: M.plaster('#e8eef5'), roof: M.roofGrey('#5b7da8'), roofColor: '#5b7da8',
       floor: M.tiles(), inner: '#f7fbff', door: '#4a76a8', shutter: '#5b7da8',
       label: 'Animal Control Center'
@@ -971,7 +971,7 @@ export function createWorld(ctx) {
 
     // Store layout + placeholder slots for upcoming Meshy interior props (reception desk, checkup table, supply shelf)
     W.animalControl = {
-      b: r.b, R: r.R, g: r.g, x: 112, z: -94, w: 14, d: 10,
+      b: r.b, R: r.R, g: r.g, x: 112, z: -98, w: 14, d: 18,
       door: { x: 112, z: -89 },
       dropOff: { x: 112, z: -84 },
       vanPark: { x: 101.5, z: -84 },

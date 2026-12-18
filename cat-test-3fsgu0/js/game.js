@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218j';
+import { createWorld } from './world.js?v=20261218m';
 import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218j';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218j';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218m';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -2892,6 +2892,7 @@ function keepSpace(n, dt) {
   }
 }
 function updateNpc(n, dt) {
+  if (n.acHeld) { n.mixer.update(dt); try { playAnimOn(n, 'idle'); } catch (e) {} if (n.root) { n.root.position.copy(n.pos); } return; }
   n.mixer.update(dt);
   n.meowT -= dt;
   if (n.social && updateSocialNpc(n, dt)) return;
@@ -6035,6 +6036,26 @@ function buildRoadPath(x0, z0, x1, z1) {
   return pts;
 }
 
+// ---------- separate cages: strictly ONE animal per cage ----------
+function cageBusy(k) {
+  if (!k) return true;
+  if (k.rid && !k.rescued) return true;
+  if (k.occupant) return true;
+  if (k.captive) return true;
+  if (CATCH.inCage === k) return true;
+  try { if (typeof MP !== 'undefined' && MP && MP.enabled && MP.remoteInCage(k.i)) return true; } catch (e) {}
+  return false;
+}
+// nearest empty cage to the front door (never one that already holds an animal)
+function freeCage() {
+  makeHideout();
+  const free = HIDE.cages.filter(k => !cageBusy(k));
+  if (!free.length) return null;
+  free.sort((a, b) => (a.row - b.row) || (Math.abs(a.x - HIDE.x) - Math.abs(b.x - HIDE.x)));
+  return free[0];
+}
+function makeHideoutSafe() { try { makeHideout(); } catch (e) {} }
+
 function makeHideout() {
   if (HIDE.made) return; HIDE.made = true;
   const ac = W.animalControl;
@@ -6062,23 +6083,26 @@ function makeHideout() {
   if (W.addSolid) W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);
   HIDE.van = v;
 
-  // 4 kennel cages cleanly along the back interior wall of the enterable Animal Control Center
-  // Wide spacing (2.8m apart, > 4.5m open center aisle from front door at z = -89 to cages at z = -97.6)
+  // 15 separate kennel cages in 3 rows of 5 inside the (deeper) enterable Animal Control Center: every cat/animal gets its OWN cage.
+  // Wide aisles: ~2.95 m between rows, ~1.3 m between cages, open walk from the front door.
   const bars = primMat('#9aa4ad', { metalness: 0.5, roughness: 0.4 });
-  const cageXs = [x - 4.2, x - 1.4, x + 1.4, x + 4.2];
-  const cageZ = z - d / 2 + 1.4; // -97.6 inside the back wall (-99)
-  ['ginger', 'shadow', 'snowy', null].forEach((rid, i) => {
-    const cx = cageXs[i], cz = cageZ, c = new THREE.Group(); c.position.set(cx, 0.035, cz);
-    const S = 1.25, Hc = 1.05;
+  const cageXs = [x - 4.7, x - 2.35, x, x + 2.35, x + 4.7];
+  const cageZs = [-97.3, -101.3, -105.3];
+  const slots = [];
+  cageZs.forEach((cz, ri) => cageXs.forEach(cx => slots.push([cx, cz, ri])));
+  slots.forEach(([cx, cz, ri], i) => {
+    const rid = i === 10 ? 'ginger' : i === 12 ? 'shadow' : i === 14 ? 'snowy' : null;   // the 3 rescue cats wait in their own cages in the back row
+    const c = new THREE.Group(); c.position.set(cx, 0.035, cz);
+    const S = 1.05, Hc = 1.0;
     const base = new THREE.Mesh(new THREE.BoxGeometry(S, 0.06, S), primMat('#7d8790')); base.position.y = 0.03; c.add(base);
     const top = new THREE.Mesh(new THREE.BoxGeometry(S, 0.05, S), bars); top.position.y = Hc; c.add(top);
-    for (let k = 0; k <= 6; k++) { const u = -S / 2 + k * S / 6; for (const [bx, bz] of [[u, -S / 2], [-S / 2, u], [S / 2, u]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(bx, Hc / 2, bz); c.add(b); } }
-    const doorG = new THREE.Group(); doorG.position.set(-S / 2, 0, S / 2); for (let k = 0; k <= 6; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(k * S / 6, Hc / 2, 0); doorG.add(b); } const lock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.06), primMat('#ffd23f')); lock.position.set(S - 0.08, 0.55, 0.04); doorG.add(lock); c.add(doorG);
+    for (let k = 0; k <= 5; k++) { const u = -S / 2 + k * S / 5; for (const [bx, bz] of [[u, -S / 2], [-S / 2, u], [S / 2, u]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(bx, Hc / 2, bz); c.add(b); } }
+    const doorG = new THREE.Group(); doorG.position.set(-S / 2, 0, S / 2); for (let k = 0; k <= 5; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, Hc, 5), bars); b.position.set(k * S / 5, Hc / 2, 0); doorG.add(b); } const lock = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.06), primMat('#ffd23f')); lock.position.set(S - 0.08, 0.52, 0.04); doorG.add(lock); c.add(doorG);
     g.add(c);
     const solid = W.addSolid ? W.addSolid(cx - S / 2, cx + S / 2, cz - S / 2, cz + S / 2, Hc) : null;
-    const cage = { i, x: cx, z: cz, rid, obj: c, door: doorG, open: 0, opening: false, solid, pet: null, rescued: rid ? (save.rescued || []).includes(rid) : false };
+    const cage = { i, x: cx, z: cz, row: ri, rid, obj: c, door: doorG, open: 0, opening: false, solid, pet: null, occupant: null, rescued: rid ? (save.rescued || []).includes(rid) : false };
     HIDE.cages.push(cage);
-    if (rid && !cage.rescued) buildBody(rid).then(b => { const ag = makeAgent(new THREE.Vector3(cx, 0.09, cz)); Object.assign(ag, b); ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cx, 0.09, cz); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.75); scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {} cage.pet = ag; }).catch(() => {});
+    if (rid && !cage.rescued) buildBody(rid).then(b => { const ag = makeAgent(new THREE.Vector3(cx, 0.09, cz)); Object.assign(ag, b); ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cx, 0.09, cz); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.66); scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {} cage.pet = ag; }).catch(() => {});
   });
   scene.add(g); HIDE.g = g;
 
@@ -6156,6 +6180,7 @@ function catcherDizzy(c) {
 
 function freeCat(how) {
   const c = CATCH.held; CATCH.held = null; CATCH.ride = null; cat.caught = false; CATCH.wig = 0; hideTap(); unchip();
+  if (CATCH.reservedCage) { if (CATCH.reservedCage.occupant === 'player') CATCH.reservedCage.occupant = null; CATCH.reservedCage = null; }
   if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = false;
   if (c && how === 'wiggle') {
     if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw) * 0.7, 0, c.z + Math.cos(c.yaw) * 0.7); scene.add(cr); setTimeout(() => scene.remove(cr), 3500); c.carrier = null; }
@@ -6212,7 +6237,7 @@ async function switchToRescuer() {
   const sis = groupOf && groupOf() ? groupOf().members.filter(id => id !== captiveId) : [];
   const resId = sis[0] || (captiveId === 'kitten' ? 'puppy' : 'kitten');
   CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
-  CATCH.captive = { id: captiveId, cage };
+  CATCH.captive = { id: captiveId, cage }; cage.occupant = captiveId;
   try {
     const b = await buildBody(captiveId);
     const ag = makeAgent(new THREE.Vector3(cage.x, 0.09, cage.z)); Object.assign(ag, b);
@@ -6244,6 +6269,8 @@ async function switchToRescuer() {
 }
 
 function catchPlayer(c) {
+  if (CATCH.inCage) { if (CATCH.inCage.occupant === 'player') CATCH.inCage.occupant = null; CATCH.inCage = null; }
+  try { makeHideout(); const rc = freeCage(); if (rc) rc.occupant = 'player'; CATCH.reservedCage = rc; } catch (e) {}
   CATCH.held = c; cat.caught = true; cat.dodge = null; c.state = 'carry'; c.t = 0; CATCH.carryT = 0; CATCH.wig = 0;
   c.carrier = makeCarrier(); c.carrier.position.set(0, 0.02, 0.85); c.carrier.rotation.y = Math.PI / 2; c.P.root.add(c.carrier);
   personAnim(c.P, 'grab'); mumble();
@@ -6267,6 +6294,9 @@ function finishInCage(c, cage) {
       c.state = 'leave'; c.t = 6;
     }
   }
+  if (CATCH.reservedCage && CATCH.reservedCage !== cage && CATCH.reservedCage.occupant === 'player') CATCH.reservedCage.occupant = null;
+  CATCH.reservedCage = null;
+  cage.occupant = 'player';
   cage.door.rotation.y = 0; cage.open = 0; cage.opening = false; CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0;
   cat.pos.set(cage.x, 0.09, cage.z); cat.yaw = 0; try { updateCamera(0, true); } catch (e) {}
   actNarr('Catcher Hideout');
@@ -6278,7 +6308,7 @@ function finishInCage(c, cage) {
 function toCage() {
   const c = CATCH.held; if (!c) return;
   makeHideout();
-  const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
+  const cage = (CATCH.reservedCage && CATCH.inCage !== CATCH.reservedCage ? CATCH.reservedCage : null) || freeCage() || HIDE.cages.find(k => CATCH.inCage !== k && !k.occupant) || HIDE.cages[HIDE.cages.length - 1];
   finishInCage(c, cage);
 }
 
@@ -6286,10 +6316,11 @@ function openCage(cage, self) {
   if (cage.opening) return; cage.opening = true;
   try { sfx.pop(); } catch (e) {} actNarr('Open');
   if (CATCH.inCage === cage) {
-    CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
+    CATCH.inCage = null; cat.caught = false; hideTap(); unchip(); if (cage.occupant === 'player') cage.occupant = null;
     setTimeout(() => { cat.pos.set(cage.x, 0.035, cage.z + 1.3); cat.yaw = 0; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
     return;
   }
+  if (cageHasAnimal(cage)) { cage.opening = false; rescueAnimalFromCage(cage); return; }
   const mpRem = typeof MP !== 'undefined' && MP && MP.enabled ? MP.remoteInCage(cage.i) : null;
   if (mpRem) {
     MP.sendRescue(mpRem.pid, cage.i);
@@ -6301,7 +6332,7 @@ function openCage(cage, self) {
     return;
   }
   if (cage.captive) {
-    const cid = cage.captive; cage.captive = null; CATCH.captive = null; unchip(); dq('rescue');
+    const cid = cage.captive; cage.captive = null; CATCH.captive = null; cage.occupant = null; unchip(); dq('rescue');
     save.actXp = (save.actXp || 0) + 2; persist();
     setTimeout(async () => {
       if (cage.pet) { scene.remove(cage.pet.root); cage.pet = null; }
@@ -6355,15 +6386,30 @@ function updateCatchers(dt) {
     if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12);
     for (const c of CATCH.list.slice()) {
       if (c.state === 'exitCenter') updateExitCenterCatcher(c, dt);
+      else if (c.state === 'npcCarry') { updateNpcChase(c, dt); c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw; personUpdate(c.P, dt, true); }
       else if (c.P && c.P.mixer) personUpdate(c.P, dt, false);
     }
+    try { updateRoamers(dt); } catch (e) { console.warn(e); }
     return;
   }
   CATCH.t -= dt * (isCalm() ? 0.45 : 1);
   const roaming = CATCH.list.filter(x => x.role !== 'guard' && x.state !== 'exitCenter').length;
   if (CATCH.t <= 0 && catchersAllowed() && roaming < (isCalm() ? 1 : 2)) { CATCH.t = 55 + Math.random() * 40; spawnCatcher(); }
 
+  try { updateRoamers(dt); } catch (e) { console.warn(e); }
   for (const c of CATCH.list.slice()) {
+    if (c.state === 'npcChase' || c.state === 'npcCarry') {
+      updateNpcChase(c, dt);
+      if (inTreehouseKeepOut(c.x, c.z)) { c.z = -106.8 + 1.2 + 0.05; }
+      c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw;
+      personUpdate(c.P, dt, true);
+      continue;
+    }
+    // catchers go after ALL animals they see: if a non-player animal is the closest one in sight, chase it
+    if ((c.state === 'sneak' || c.state === 'guard') && !CATCH.held) {
+      const prey = catcherPickPrey(c);
+      if (prey && !prey.player) { c.prey = prey; c.state = 'npcChase'; c.chaseT = 0; c.path = null; }
+    }
     const dx = cat.pos.x - c.x, dz = cat.pos.z - c.z, d = Math.hypot(dx, dz);
     let moving = false, speed = 0;
     const giveUp = (c.chaseT || 0) > 16;
@@ -6374,7 +6420,7 @@ function updateCatchers(dt) {
       continue;
     } else if (c.state === 'guard') {
       const dh = Math.hypot(c.x - c.hx, c.z - c.hz);
-      const inAC = W.animalControl && cat.pos.x > W.animalControl.x - 7 && cat.pos.x < W.animalControl.x + 7 && cat.pos.z > W.animalControl.z - 5 && cat.pos.z < W.animalControl.z + 5.5;
+      const inAC = W.animalControl && cat.pos.x > W.animalControl.x - 7 && cat.pos.x < W.animalControl.x + 7 && cat.pos.z > W.animalControl.z - W.animalControl.d / 2 && cat.pos.z < W.animalControl.z + W.animalControl.d / 2 + 0.5;
       if (d < 5.5 && inAC && !catHidden() && !cat.caught && save.catchers !== false && dh < 9) {
         c.state = 'sneak'; c.chaseT = 0;
       } else {
@@ -6555,7 +6601,7 @@ function updateCatchers(dt) {
         }
       } else if (R.phase === 'toCage') {
         // Phase 6: Carry carrier up the paved walkway, through the auto-opening front door, into the interior kennel cell
-        const cage = HIDE.cages.find(k => !k.rid) || HIDE.cages[HIDE.cages.length - 1];
+        const cage = R.cage || (R.cage = (CATCH.reservedCage && CATCH.inCage !== CATCH.reservedCage ? CATCH.reservedCage : null) || freeCage() || HIDE.cages[HIDE.cages.length - 1]);
         if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = true;
         personAnim(c.P, 'carry');
         if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
@@ -6660,6 +6706,287 @@ function holdCat(dt) {
   if (cat.model) { cat.model.position.set(0, 0, 0); cat.model.rotation.x = 0; cat.model.rotation.z *= 0.85; }
 }
 
+
+// ===================== ROAMING STREET ANIMALS + CATCHERS CHASE EVERY ANIMAL THEY SEE =====================
+// Kitten, Puppy + 5 new cute animals roam the streets, sidewalks, park and town. Catchers chase the closest
+// animal they can see (player, sisters, roaming animals) outside the safe zones; each caught animal gets its OWN cage.
+const ROAM_DEFS = [
+  { key: 'kitten', base: 'kitten', name: 'Kitten', spot: [10, -9.6], skipIf: 'kitten' },
+  { key: 'puppy', base: 'puppy', name: 'Puppy', spot: [-8, -16.4], skipIf: 'puppy' },
+  { key: 'gingerTabby', base: 'kitten', name: 'Ginger Tabby', tint: '#ff9a3c', spot: [26, -16.4] },
+  { key: 'tuxedo', base: 'kitten', name: 'Tuxedo', tint: '#3c3c48', spot: [44, -9.6] },
+  { key: 'snowball', base: 'kitten', name: 'Snowball', tint: '#ffffff', glow: '#9a9a9a', spot: [4, -27] },
+  { key: 'biscuitPup', base: 'puppy', name: 'Biscuit', tint: '#e2a75e', spot: [-12, -24] },
+  { key: 'cocoaPup', base: 'puppy', name: 'Cocoa', tint: '#7a4a2a', spot: [90, -16.4] },
+];
+for (const d of ROAM_DEFS) if (!ANIMALS[d.key]) { const b = ANIMALS[d.base]; ANIMALS[d.key] = { ...b, talks: false, name: d.name, tint: d.tint || null, glow: d.glow || null }; }
+// roaming spots on streets / sidewalks / park / town (checked with freeAt before use)
+const ROAM_SPOTS = [
+  [-18, -9.6], [-10, -16.4], [-2, -9.6], [6, -16.4], [14, -9.6], [22, -16.4], [30, -9.6], [38, -16.4], [46, -9.6], [54, -16.4],
+  [64, -9.6], [74, -16.4], [84, -9.6], [94, -16.4], [104, -9.6], [114, -16.4],
+  [-8, -22], [2, -27], [8, -20], [-4, -31], [6, -33],
+  [80, -30], [93, -38], [104, -30], [86, -54], [100, -52], [93, -24],
+  [122.1, -30], [122.1, -50], [122.1, -68], [112, -80.1],
+];
+const ROAM = { list: [], sisters: [], made: false, loading: false };
+function roamSafe(x, z) { return W.inHome(x, z) || inTreehouseKeepOut(x, z) || !!W.inBuilding(x, z); }
+// buildings block roaming animals, except the Animal Control Center (rescued animals must be able to walk back out)
+function roamOtherBuilding(x, z) { const b = W.inBuilding(x, z); if (!b) return false; const ac = W.animalControl && W.animalControl.b; return b !== ac; }
+function inAnimalControl(x, z) { const ac = W.animalControl; return !!ac && Math.abs(x - ac.x) < ac.w / 2 + 0.3 && z < ac.z + ac.d / 2 + 0.3 && z > ac.z - ac.d / 2 - 0.3; }
+function roamSpotOk(x, z) {
+  if (!freeAt(x, z, 0.4) || W.inBuilding(x, z) || W.inHome(x, z) || inTreehouseKeepOut(x, z)) return false;
+  const a = W.areaOf(x, z); return a !== 'lake';
+}
+function roamPickSpot(ax, az, away) {
+  const opts = ROAM_SPOTS.filter(([x, z]) => roamSpotOk(x, z) && Math.hypot(x - ax, z - az) > 3);
+  if (away) { const far = opts.filter(([x, z]) => Math.hypot(x - away.x, z - away.z) > Math.hypot(ax - away.x, az - away.z) + 4); if (far.length) return far[Math.floor(Math.random() * far.length)]; }
+  if (opts.length) return opts[Math.floor(Math.random() * opts.length)];
+  for (let i = 0; i < 20; i++) { const x = ax + (Math.random() - 0.5) * 12, z = az + (Math.random() - 0.5) * 12; if (roamSpotOk(x, z)) return [x, z]; }
+  return [ax, az];
+}
+function roamLabel(text) { const sp = labelSprite(text, 256, 72, 'rgba(255,248,240,0.85)', '#4a2c55'); sp.scale.set(1.5, 0.42, 1); return sp; }
+async function makeRoamers() {
+  if (ROAM.made || ROAM.loading) return; ROAM.loading = true;
+  for (const d of ROAM_DEFS) {
+    if (d.skipIf && activeId === d.skipIf) continue;
+    try {
+      const b = await buildBody(d.key);
+      let [x, z] = d.spot; if (!roamSpotOk(x, z)) [x, z] = roamPickSpot(x, z);
+      const ag = makeAgent(new THREE.Vector3(x, 0, z)); Object.assign(ag, b);
+      ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(x, groundY(x, z), z); scene.add(ag.root);
+      const lab = roamLabel(d.name); lab.position.y = (b.cfg.fitHeight || 0.7) + 0.45; ag.root.add(lab);
+      try { playAnimOn(ag, 'idle'); } catch (e) {}
+      const a = { key: d.key, name: d.name, kind: b.cfg.kind, ag, label: lab, x, z, yaw: Math.random() * 6.28, tx: x, tz: z, wait: Math.random() * 2, state: 'roam', cage: null, by: null, moved: 0, sister: false };
+      ROAM.list.push(a);
+    } catch (e) { console.warn('roamer', d.key, e); }
+  }
+  ROAM.made = true; ROAM.loading = false;
+}
+// sisters count as animals catchers can see (only when they are outside the safe house)
+function sisterAnimals() {
+  const out = [];
+  for (const n of npcs) {
+    if (!n.model || !['luna', 'lexie', 'lavender'].includes(n.id) || n.id === activeId) continue;
+    let a = ROAM.sisters.find(s => s.n === n);
+    if (!a) { a = { key: 'sis_' + n.id, name: ANIMALS[n.id].name, n, sister: true, state: 'roam', cage: null, by: null, fleeT: 0 }; ROAM.sisters.push(a); }
+    a.x = n.pos.x; a.z = n.pos.z;
+    out.push(a);
+  }
+  ROAM.sisters = ROAM.sisters.filter(s => npcs.includes(s.n) || s.state === 'caged' || s.state === 'carried');
+  for (const s of ROAM.sisters) if (!out.includes(s) && (s.state === 'caged' || s.state === 'carried')) out.push(s);
+  return out;
+}
+function allPreyAnimals() { return ROAM.list.concat(sisterAnimals()); }
+function animalCatchable(a) {
+  if (a.state !== 'roam' && a.state !== 'flee') return false;
+  if (a.sister && (!a.n || !npcs.includes(a.n) || a.n.pos.y > 0.6)) return false;
+  if (roamSafe(a.x, a.z)) return false;
+  return true;
+}
+function setAnimalPos(a, x, z, y) {
+  if (a.sister && a.n) a.n.acHeld = (a.state === 'caged' || a.state === 'carried');
+  a.x = x; a.z = z;
+  if (a.sister) { if (a.n) { a.n.pos.set(x, y != null ? y : groundY(x, z), z); if (a.n.root) a.n.root.position.copy(a.n.pos); } }
+  else if (a.ag) a.ag.root.position.set(x, y != null ? y : groundY(x, z), z);
+}
+function animalAnim(a, name) { try { if (a.sister) { if (a.n) playAnimOn(a.n, name); } else playAnimOn(a.ag, name); } catch (e) {} }
+function animalFace(a, yaw) { a.yaw = yaw; if (a.sister) { if (a.n) { a.n.yaw = yaw; if (a.n.root) a.n.root.rotation.y = yaw; } } else if (a.ag) a.ag.root.rotation.y = yaw; }
+function animalVisible(a, v) { if (a.sister) { if (a.n && a.n.root) a.n.root.visible = v; } else if (a.ag) a.ag.root.visible = v; }
+
+// move a roaming animal toward (tx,tz); slides around walls; returns remaining distance
+function roamMove(a, tx, tz, sp, dt) {
+  const dx = tx - a.x, dz = tz - a.z, d = Math.hypot(dx, dz);
+  if (d < 0.05) return 0;
+  const want = Math.atan2(dx, dz); a.yaw = want;
+  const step = Math.min(sp * dt, d);
+  for (const da of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]) {
+    const an = want + da, nx = a.x + Math.sin(an) * step, nz = a.z + Math.cos(an) * step;
+    if (!freeAt(nx, nz, 0.3) || W.inHome(nx, nz) || roamOtherBuilding(nx, nz)) continue;
+    const px = a.x, pz = a.z; setAnimalPos(a, nx, nz); animalFace(a, an); a.moved += Math.hypot(nx - px, nz - pz); return Math.hypot(tx - a.x, tz - a.z);
+  }
+  return d;
+}
+function nearestChaserTo(a, maxD) {
+  let best = null, bd = maxD;
+  for (const c of CATCH.list) {
+    if (!(c.state === 'sneak' || c.state === 'grab' || c.state === 'guard' || (c.state === 'npcChase'))) continue;
+    const d = Math.hypot(c.x - a.x, c.z - a.z); if (d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+function updateRoamers(dt) {
+  if (!started) return;
+  if (!ROAM.made) { makeRoamers(); }
+  const show = true;
+  for (const a of ROAM.list) {
+    if (a.ag && a.ag.mixer) a.ag.mixer.update(dt);
+    if (a.state === 'caged') { if (a.cage) { a.ag.root.position.set(a.cage.x, 0.09, a.cage.z); } animalAnim(a, 'idle'); continue; }
+    if (a.state === 'carried') {
+      const c = a.by;
+      if (c) { const x = c.x + Math.sin(c.yaw) * 0.85, z = c.z + Math.cos(c.yaw) * 0.85; setAnimalPos(a, x, z, groundY(x, z) + 0.55); animalFace(a, c.yaw + Math.PI); }
+      animalAnim(a, 'idle'); continue;
+    }
+    if (a.state === 'happy') { a.happyT -= dt; animalAnim(a, 'cute'); if (a.happyT <= 0) a.state = 'roam'; continue; }
+    const ch = nearestChaserTo(a, 9);
+    let moving = false;
+    if (ch && !roamSafe(a.x, a.z)) {
+      // playful flee: trot away from the catcher toward a farther street spot
+      a.state = 'flee';
+      if (a.fleeSpotT == null || a.fleeSpotT <= 0 || Math.hypot(a.tx - a.x, a.tz - a.z) < 1) { const [tx, tz] = roamPickSpot(a.x, a.z, ch); a.tx = tx; a.tz = tz; a.fleeSpotT = 2.5; }
+      a.fleeSpotT -= dt;
+      roamMove(a, a.tx, a.tz, 3.3, dt); moving = true;
+    } else if (a.exitAC) {
+      // rescued inside Animal Control: trot out through the front door first
+      a.state = 'roam';
+      const doorZ = HIDE.z + HIDE.d / 2;
+      let rem;
+      if (a.z < doorZ - 0.2 && Math.abs(a.x - HIDE.x) > 0.6) rem = roamMove(a, HIDE.x, a.z, 1.8, dt);
+      else rem = roamMove(a, HIDE.x, doorZ + 2.2, 1.8, dt);
+      moving = true;
+      if (a.z > doorZ + 1.6) a.exitAC = false;
+      a.exitT = (a.exitT || 0) + dt; if (a.exitT > 25) a.exitAC = false;
+    } else {
+      a.state = 'roam';
+      if (a.wait > 0) { a.wait -= dt; }
+      else {
+        const rem = roamMove(a, a.tx, a.tz, 1.25, dt); moving = rem > 0.1;
+        a.walkT = (a.walkT || 0) + dt;
+        if (rem < 0.4 || a.walkT > 18) { a.walkT = 0; a.wait = 1 + Math.random() * 2.5; const [tx, tz] = roamPickSpot(a.x, a.z); a.tx = tx; a.tz = tz; }
+      }
+    }
+    animalAnim(a, moving ? (a.state === 'flee' ? 'run' : 'walk') : 'idle');
+    a.ag.root.visible = show;
+  }
+  // sisters: only steer them when fleeing a nearby catcher or being carried / caged (their normal AI runs otherwise)
+  for (const a of sisterAnimals()) {
+    const n = a.n;
+    if (a.state === 'caged') { if (a.cage && n) { n.pos.set(a.cage.x, 0.09, a.cage.z); if (n.root) n.root.position.copy(n.pos); } continue; }
+    if (a.state === 'carried') { const c = a.by; if (c && n) { const x = c.x + Math.sin(c.yaw) * 0.85, z = c.z + Math.cos(c.yaw) * 0.85; n.pos.set(x, groundY(x, z) + 0.55, z); if (n.root) n.root.position.copy(n.pos); } continue; }
+    if (!n) continue;
+    a.x = n.pos.x; a.z = n.pos.z;
+    const ch = animalCatchable(a) || a.state === 'flee' ? nearestChaserTo(a, 8) : null;
+    if (ch && !roamSafe(a.x, a.z)) {
+      a.state = 'flee';
+      const dx = a.x - ch.x, dz = a.z - ch.z, d = Math.hypot(dx, dz) || 1;
+      const step = 3.2 * dt;
+      for (const da of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
+        const an = Math.atan2(dx, dz) + da, nx = a.x + Math.sin(an) * step, nz = a.z + Math.cos(an) * step;
+        if (!freeAt(nx, nz, 0.3) || W.inHome(nx, nz)) continue;
+        n.pos.x = nx; n.pos.z = nz; n.yaw = an; if (n.root) { n.root.position.copy(n.pos); n.root.rotation.y = an; } a.x = nx; a.z = nz; break;
+      }
+      try { playAnimOn(n, 'run'); } catch (e) {}
+      a.fleeT = 0.6;
+    } else if (a.state === 'flee') { a.fleeT -= dt; if (a.fleeT <= 0) a.state = 'roam'; }
+  }
+}
+
+// ---------- catchers pick the closest animal they can see ----------
+function catcherPickPrey(c) {
+  const sight = c.role === 'guard' ? 9 : 20;
+  let best = null, bd = sight;
+  const pSafe = roamSafe(cat.pos.x, cat.pos.z) && !outdoorsNow() ? true : (W.inHome(cat.pos.x, cat.pos.z) || inTreehouseKeepOut(cat.pos.x, cat.pos.z));
+  if (!cat.caught && !CATCH.held && !CATCH.inCage && !catHidden() && !pSafe && save.catchers !== false) {
+    const d = Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z);
+    if (d < bd && (c.role !== 'guard' || outdoorsNow() || W.inBuilding(cat.pos.x, cat.pos.z))) { bd = d; best = { player: true }; }
+  }
+  if (save.catchers !== false) for (const a of allPreyAnimals()) {
+    if (!animalCatchable(a)) continue;
+    if (CATCH.list.some(o => o !== c && o.prey === a && (o.state === 'npcChase' || o.state === 'npcCarry'))) continue;
+    const d = Math.hypot(a.x - c.x, a.z - c.z);
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best;
+}
+function npcCatch(c, a) {
+  if (a.state === 'caged' || a.state === 'carried') { c.prey = null; c.state = c.role === 'guard' ? 'guard' : 'sneak'; return; }
+  makeHideout();
+  const cage = freeCage();
+  if (!cage) { c.prey = null; c.state = c.role === 'guard' ? 'guard' : 'sneak'; return; }
+  cage.occupant = a.key; a.cage = cage;
+  a.state = 'carried'; a.by = c; if (a.sister && a.n) a.n.acHeld = true;
+  c.state = 'npcCarry'; c.t = 0; c.step = 0; c.prey = a; c.chaseT = 0;
+  if (!c.carrier) { c.carrier = makeCarrier(); c.P.root.add(c.carrier); }
+  c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z); c.carrier.rotation.y = Math.PI / 2;
+  personAnim(c.P, 'grab'); mumble();
+  spawnHeart(a.x, 1.4, a.z, '🐾');
+  chip('🐾 ' + a.name + ' got caught!');
+}
+function npcCarryPath(c, cage) {
+  const pts = [];
+  const inside = c.z < HIDE.z + HIDE.d / 2 - 0.3 && Math.abs(c.x - HIDE.x) < HIDE.w / 2;
+  if (!inside) { pts.push([HIDE.x, HIDE.z + HIDE.d / 2 + 1.0]); pts.push([HIDE.x, HIDE.z + HIDE.d / 2 - 1.6]); }
+  // walk down the aisle in front of the cage row, then to the front of the cage
+  pts.push([HIDE.x, cage.z + 1.9]);
+  pts.push([cage.x, cage.z + 1.9]);
+  pts.push([cage.x, cage.z + 1.05]);
+  return pts;
+}
+function updateNpcChase(c, dt) {
+  const a = c.prey;
+  if (c.state === 'npcChase') {
+    if (!a || !animalCatchable(a) && a.state !== 'flee' || (a && roamSafe(a.x, a.z))) { c.prey = null; c.state = c.role === 'guard' ? 'guard' : 'sneak'; c.chaseT = 0; return true; }
+    c.chaseT = (c.chaseT || 0) + dt;
+    const d = Math.hypot(a.x - c.x, a.z - c.z);
+    if (d > 26 || c.chaseT > 16 || save.catchers === false) { c.prey = null; c.state = c.role === 'guard' ? 'guard' : (c.fromVan ? 'returnVan' : 'leave'); c.t = 7; c.chaseT = 0; spawnHeart(c.x, 2.1, c.z, '❓'); return true; }
+    if (d < 1.15) { npcCatch(c, a); return true; }
+    personAnim(c.P, d < 6 ? 'run' : 'sneak');
+    stepCatcherToward(c, a.x, a.z, d < 6 ? 2.75 : 1.8, dt, false);
+    c.movingNpc = true;
+    return true;
+  }
+  if (c.state === 'npcCarry') {
+    if (!a || !a.cage) { c.state = 'leave'; c.t = 5; return true; }
+    if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = true;
+    personAnim(c.P, 'carry');
+    if (c.carrier) c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
+    if (!c.path) { c.path = npcCarryPath(c, a.cage); c.step = 0; }
+    const [wx, wz] = c.path[Math.min(c.step, c.path.length - 1)];
+    const rem = stepCatcherToward(c, wx, wz, 2.5, dt, true);
+    c.carryT = (c.carryT || 0) + dt;
+    if (rem < 0.4 || c.carryT > 90) {
+      c.step++; c.carryT = 0;
+      if (c.step >= c.path.length || c.carryT > 90) {
+        // put the animal into its own cage
+        const cage = a.cage;
+        if (c.carrier) { c.P.root.remove(c.carrier); c.carrier = null; }
+        a.state = 'caged'; a.by = null; setAnimalPos(a, cage.x, cage.z, 0.09); animalFace(a, 0); animalVisible(a, true);
+        cage.door.rotation.y = 0; cage.open = 0;
+        spawnHeart(cage.x, 1.3, cage.z, '🔒');
+        chip('🐾 ' + a.name + ' got caught! Rescue them at Animal Control!');
+        try { tone(420, 0.18, 'triangle', 0.08, -80); } catch (e) {}
+        c.prey = null; c.path = null;
+        if (W.animalControl && W.animalControl.b) setTimeout(() => { if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = false; }, 2500);
+        if (c.role === 'guard') { c.state = 'guard'; c.chaseT = 0; }
+        else { c.state = 'leave'; c.t = 6; c.chaseT = 0; }
+      }
+    }
+    return true;
+  }
+  return false;
+}
+function rescueAnimalFromCage(cage) {
+  const a = allPreyAnimals().find(q => q.cage === cage && q.state === 'caged');
+  if (!a) return false;
+  cage.opening = true;
+  try { sfx.pop(); } catch (e) {}
+  setTimeout(() => {
+    a.cage = null; cage.occupant = null; cage.opening = false; cage.open = 0;
+    if (a.sister && a.n) a.n.acHeld = false;
+    let [x, z] = [cage.x, cage.z + 1.3];
+    a.state = a.sister ? 'roam' : 'happy'; a.happyT = 1.6;
+    setAnimalPos(a, x, z, 0.035); animalFace(a, 0); animalVisible(a, true);
+    if (!a.sister) { a.wait = 0; a.exitAC = inAnimalControl(a.x, a.z); const sp = roamPickSpot(HIDE.x, HIDE.z + HIDE.d / 2 + 6); a.tx = sp[0]; a.tz = sp[1]; }
+    if (a.sister && a.n) { a.n.task = null; }
+    spawnHeart(x, 1.2, z, '💖'); spawnHeart(x + 0.4, 1.5, z, '🎉');
+    try { sfx.fanfare(); } catch (e) {}
+    try { worldCoin(15, x, 0.6, z); } catch (e) {}
+    chip('💖 ' + a.name + ': Thank you for rescuing me! +15 🪙');
+    try { dq('rescue'); } catch (e) {}
+  }, 500);
+  return true;
+}
+function cageHasAnimal(k) { return !!k.occupant && k.occupant !== 'player' && allPreyAnimals().some(a => a.cage === k && a.state === 'caged'); }
+
 // ---------- hooks into the game ----------
 const _wctx = W.context;
 W.context = function (a) {
@@ -6667,7 +6994,7 @@ W.context = function (a) {
     const fd = Math.hypot(cat.pos.x - FISHSPOT.x, cat.pos.z - FISHSPOT.z);
     if (fd < 1.8 && !FISH.on) return { kind: 'act', ico: '🎣', fx: '🐟', x: FISHSPOT.x, z: FISHSPOT.z - 1.5, y: 0, fn: fishStart };
     const sh = shopSpot(); if (sh && Math.hypot(cat.pos.x - sh.x, cat.pos.z - sh.z) < 1.8) return { kind: 'act', ico: '🛍️', fx: '🧸', x: sh.x, z: sh.z, fn: () => { actNarr('Shop'); openShop(); } };
-    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive || (typeof MP !== 'undefined' && MP && MP.enabled && MP.remoteInCage(k.i))) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.4) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
+    for (const k of HIDE.cages) if (((k.rid && !k.rescued) || k.captive || cageHasAnimal(k) || (typeof MP !== 'undefined' && MP && MP.enabled && MP.remoteInCage(k.i))) && !k.opening && Math.hypot(cat.pos.x - k.x, cat.pos.z - (k.z + 0.9)) < 1.6) return { kind: 'act', ico: '🔓', fx: '🐱', x: k.x, z: k.z + 0.7, fn: () => openCage(k) };
     for (const c of CRIT) if (c.away <= 0 && c.obj.visible && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.3) return { kind: 'act', ico: c.kind === 'butterfly' ? '🦋' : '🐭', fx: '🐾', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); cat.state = 'pounce'; cat.stateT = 0.35; catchCritter(c); } };
     for (const c of CATCH.list) if ((c.state === 'sneak' || c.state === 'grab') && Math.hypot(cat.pos.x - c.x, cat.pos.z - c.z) < 1.8) return { kind: 'act', ico: '🐾', fx: '💫', x: c.x, z: c.z, y: 0, fn: () => { cat.yaw = Math.atan2(c.x - cat.pos.x, c.z - cat.pos.z); try { clawSwipe(); } catch (e) { swatCatcher(c); } } };
   }
@@ -6714,7 +7041,7 @@ updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
   else setTimeout(treasureNew, 1500);
   if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Animal Control', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3.2, area: 'town' });
 })();
-window.__acts = { PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { ROAM, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;
