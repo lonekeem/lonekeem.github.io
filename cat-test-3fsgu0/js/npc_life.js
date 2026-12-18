@@ -585,7 +585,8 @@ export function createNpcLife(ctx) {
       }
 
       // Approach greeting when player walks near
-      if (dCat < 3.6 && n._greetPlayerCd <= 0 && n._bubbleCd <= 0) {
+      const humanRole = !!(window.__humanRoleOn && window.__humanRoleOn());   // player is a Catcher / Police Officer: no sister banter at them
+    if (!humanRole && dCat < 3.6 && n._greetPlayerCd <= 0 && n._bubbleCd <= 0) {
         n._greetPlayerCd = 18 + Math.random() * 10;
         n._bubbleCd = 5;
         if (sisterVoice(n, 'greet')) showNpcBubble(n, pick(prof.greetIcons), SISTER_VOICE[n.id].greet, 2.8);
@@ -595,7 +596,7 @@ export function createNpcLife(ctx) {
       }
 
       // Player fast sprint past reaction
-      if (dCat < 4.2 && playerSpeed > 3.2 && n._sprintCd <= 0 && n._bubbleCd <= 0) {
+      if (!humanRole && dCat < 4.2 && playerSpeed > 3.2 && n._sprintCd <= 0 && n._bubbleCd <= 0) {
         n._sprintCd = 14 + Math.random() * 6;
         n._bubbleCd = 5;
         if (n.phase !== 'go') n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);

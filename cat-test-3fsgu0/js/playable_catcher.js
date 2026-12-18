@@ -242,12 +242,40 @@ export function initPlayableCatcher(G) {
       prop('radio', '🎙️', 'Dispatch radio', 117.3, -91.3, g); }
   }
 
+  // ------------------------------------------------------------------ spawn at Animal Control HQ
+  // Animal Catchers ALWAYS start right outside Animal Control HQ, next to the van / drop-off bay (never at a cat house).
+  function spawnAtHQ(reason) {
+    try { G.makeHideout(); } catch (e) {}
+    ensureVehicles();
+    if (PC.driving) { const V = PC.driving; PC.driving = null; V.driver = null; cat.ride = null; if (V.kind === 'van') setVanSolid(V, true); }
+    if (PC.sitting) PC.sitting = null;
+    const H = G.HIDE;
+    const van = PC.vehicles.van;
+    const cands = [[H.x, H.z + H.d / 2 + 3.0], [H.x - 2.6, H.z + H.d / 2 + 3.2], [H.x + 2.6, H.z + H.d / 2 + 3.2], [H.x, H.z + H.d / 2 + 4.6]];
+    if (van) cands.push([van.x + 2.4, van.z + 1.0], [van.x - 2.4, van.z + 1.0], [van.x, van.z + 3.6]);
+    let spot = null;
+    for (const [x, z] of cands) {
+      if (!freeSpot(x, z, 0.4)) continue;
+      if (Object.values(PC.vehicles).some(V => pointInVeh(V, x, z, 0.4))) continue;
+      spot = [x, z]; break;
+    }
+    if (!spot) spot = findFreeNear(H.x, H.z + H.d / 2 + 3.0, 0.45, 10) || [H.x, H.z + H.d / 2 + 3.0];
+    cat.pos.set(spot[0], 0, spot[1]); cat.yaw = Math.PI; cat.vy = 0; cat.grounded = true; cat.speed = 0;
+    cat.ride = null; cat.dodge = null;
+    if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+    try { if (G.updateCamera) G.updateCamera(0, true); } catch (e) {}
+    note('spawn HQ ' + (reason || '') + ' @ ' + spot[0].toFixed(1) + ',' + spot[1].toFixed(1));
+    return spot;
+  }
+  PC.spawnAtHQ = spawnAtHQ;
+
   // ------------------------------------------------------------------ role apply
   function applyRole() {
     if (!G.started()) return;
     if (PC.want && !PC.on) {
       PC.on = true; ensurePerson(); ensureVehicles(); buildHQ();
-      say('🚐 Animal Catcher! Find your truck on Main Street. Net: 🥅 · Drive: 🚐');
+      spawnAtHQ('role');
+      say('🚐 Animal Catcher! Welcome to Animal Control HQ. Net: 🥅 · Drive: 🚐');
       note('role on');
     } else if (!PC.want && PC.on) {
       if (PC.driving) hopOut();
@@ -374,14 +402,14 @@ export function initPlayableCatcher(G) {
     PC.swingT = 0.38; PC.swingCd = 0.55;
     try { sfx.swoosh(); } catch (e) { tone(700, 0.1, 'sine', 0.05); }
     if (PC.carry) { say('🧺 You are already carrying ' + carryName() + '! Take them to the truck or van.'); return true; }
-    // find target in front / around
+    // find the nearest pet all around the catcher (kid-friendly 3.6 m radius, no facing requirement,
+    // works outdoors AND indoors; includes sisters, roaming pets, Miso and Rex)
     const fx = Math.sin(cat.yaw), fz = Math.cos(cat.yaw);
-    let best = null, bd = 2.6, kind = null;
-    for (const a of G.allPreyAnimals()) {
-      if (!G.animalCatchable(a)) continue;
-      const d = Math.hypot(a.x - cat.pos.x, a.z - cat.pos.z); if (d > 2.6) continue;
-      const dot = d > 0.01 ? ((a.x - cat.pos.x) * fx + (a.z - cat.pos.z) * fz) / d : 1;
-      if (dot < -0.35) continue;
+    let best = null, bd = NET_RANGE, kind = null;
+    const prey = G.playableCatcherPrey ? G.playableCatcherPrey() : G.allPreyAnimals();
+    for (const a of prey) {
+      if (!pcCatchable(a)) continue;
+      const d = Math.hypot(a.x - cat.pos.x, a.z - cat.pos.z); if (d > NET_RANGE) continue;
       if (d < bd) { bd = d; best = a; kind = 'npc'; }
     }
     if (mpOn()) for (const r of G.MP.remotes.values()) {
@@ -389,13 +417,15 @@ export function initPlayableCatcher(G) {
       if (r.pc && r.pc.role) continue;           // can't scoop another catcher
       if (r.pc && (r.pc.held || r.pc.caged)) continue;
       if (r.cageIdx >= 0) continue;
-      const d = Math.hypot(r.pos.x - cat.pos.x, r.pos.z - cat.pos.z); if (d > 2.6) continue;
+      const d = Math.hypot(r.pos.x - cat.pos.x, r.pos.z - cat.pos.z); if (d > NET_RANGE) continue;
       if (d < bd) { bd = d; best = r; kind = 'mp'; }
     }
     heart(cat.pos.x + fx * 1.2, 1.2, cat.pos.z + fz * 1.2, '🫧');
     if (!best) { heart(cat.pos.x + fx * 1.4, 1.0, cat.pos.z + fz * 1.4, '💨'); return true; }
     if (kind === 'npc') {
       best.state = 'pcHeld'; best.by = null; best.pcBy = 'me'; if (best.sister && best.n) best.n.acHeld = true;
+      if (best.special) { best.special.hopT = 0; best.special.wait = 1; }
+      G.animalVisible(best, true);
       PC.carry = { kind: 'npc', a: best };
       heart(best.x, 1.2, best.z, '💖'); heart(best.x + 0.3, 1.5, best.z, '✨'); heart(best.x - 0.3, 1.4, best.z, '🐾');
       say('🥅 Scooped up ' + best.name + '! Take them to the truck or van 🚐');
@@ -752,9 +782,19 @@ export function initPlayableCatcher(G) {
     }
     if (e.code === 'KeyH' && PC.driving) honk();
   }, true);
+  const NET_RANGE = 3.6;
+  function pcCatchable(a) {
+    if (!a) return false;
+    if (a.special) return a.state === 'roam' && !!a.special.root && !!(W.isAway && W.isAway());
+    if (a.state === 'caged' || a.state === 'carried' || a.state === 'pcHeld' || a.state === 'pcCargo') return false;
+    if (a.sister) { if (!a.n || (a.n.root && a.n.root.visible === false)) return false; }
+    else if (a.ag && a.ag.root && a.ag.root.visible === false) return false;   // hidden copy of the animal the player is
+    return true;
+  }
   function hasNetTarget() {
-    for (const a of G.allPreyAnimals()) if (G.animalCatchable(a) && Math.hypot(a.x - cat.pos.x, a.z - cat.pos.z) < 2.6) return true;
-    if (mpOn()) for (const r of G.MP.remotes.values()) if (!(r.pc && r.pc.role) && Math.hypot(r.pos.x - cat.pos.x, r.pos.z - cat.pos.z) < 2.6) return true;
+    const prey = G.playableCatcherPrey ? G.playableCatcherPrey() : G.allPreyAnimals();
+    for (const a of prey) if (pcCatchable(a) && Math.hypot(a.x - cat.pos.x, a.z - cat.pos.z) < NET_RANGE) return true;
+    if (mpOn()) for (const r of G.MP.remotes.values()) if (!(r.pc && r.pc.role) && Math.hypot(r.pos.x - cat.pos.x, r.pos.z - cat.pos.z) < NET_RANGE) return true;
     return false;
   }
   // claw button while caught = wiggle; non-catcher claw near remote catcher = rescue bop
@@ -766,7 +806,7 @@ export function initPlayableCatcher(G) {
   G.setCatchPlayer(function (c) { if (PC.on) { if (c) { c.state = c.role === 'guard' ? 'guard' : 'leave'; c.t = 3; } return; } return _catchP.apply(this, arguments); });
 
   // test / debug API
-  Object.assign(PC, { setWant, applyRole, hopIn, hopOut, swingNet, doLoad, doUnload, sitDown, standUp, useProp, honk, wiggle, nearestVeh, distToVeh, vehBlocked, insideHQ,
+  Object.assign(PC, { setWant, applyRole, hopIn, hopOut, swingNet, doLoad, doUnload, sitDown, standUp, useProp, honk, wiggle, nearestVeh, distToVeh, vehBlocked, insideHQ, spawnAtHQ, pcCatchable,
     state() {
       return { on: PC.on, want: PC.want, driving: PC.driving ? PC.driving.id : null, sitting: PC.sitting ? PC.sitting.kind : null, carry: PC.carry ? carryName() : null,
         caughtBy: PC.caughtBy, caged: PC.cagedByCatcher ? PC.cagedByCatcher.cage.i : null, delivered: PC.delivered, coinsEarned: PC.coinsEarned,
