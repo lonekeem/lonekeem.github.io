@@ -749,3 +749,30 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #dodgeBtn .dbCd.hidden { display: none; }
 @media (max-height: 430px) { #dodgeBtn { left: auto; right: 106px; bottom: calc(max(12px, var(--sab)) + 108px); transform: none; width: 64px; height: 64px; font-size: 28px; } }
 @media (max-width: 600px) and (min-height: 600px) { #dodgeBtn { left: auto; right: 86px; bottom: calc(max(10px, var(--sab)) + 232px); transform: none; width: 66px; height: 66px; font-size: 30px; } }
+
+/* Public Worlds picker: live room counts before joining */
+.bigPlay.mpPlay { position: relative; }
+.mpOnlineBadge { position: absolute; top: -10px; right: -8px; background: #2fbf5b; color: #fff; font-weight: 900; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 3px solid #fff; box-shadow: 0 2px 6px #0003; white-space: nowrap; }
+.mpOnlineBadge.live { background: #ff7b29; }
+.mpOnlineTotal { font-weight: 800; font-size: 15px; color: #2b7a3d; margin: 0 0 10px; }
+.mpQuickBtn { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin: 0 0 12px; border-radius: 22px; border: 4px solid #fff; background: linear-gradient(180deg, #7ee08a, #2fbf5b); box-shadow: 0 6px 0 #1f8f42; color: #fff; cursor: pointer; text-align: left; }
+.mpQuickBtn:active { transform: translateY(3px); box-shadow: 0 3px 0 #1f8f42; }
+.mpQuickBtn .mqIco { font-size: 40px; }
+.mpQuickBtn .mqTxt { display: flex; flex-direction: column; flex: 1; }
+.mpQuickBtn .mqTxt b { font-size: 24px; line-height: 1.1; text-shadow: 0 2px 0 #0002; }
+.mpQuickBtn .mqTxt small { font-size: 15px; font-weight: 800; opacity: 0.95; }
+.mpQuickBtn .mqTap { background: #ffffffdd; color: #1f8f42; font-weight: 900; font-size: 13px; border-radius: 999px; padding: 4px 9px; }
+.mpWorldsHead { font-weight: 900; font-size: 16px; color: #2b4a6f; margin: 2px 0 6px; }
+.mpWorldList { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; max-height: 40vh; overflow-y: auto; }
+.mpWorldRow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 18px; border: 3px solid #fff; background: linear-gradient(180deg, #eaf8ff, #c9ecff); box-shadow: 0 4px 0 #8fc7e8; color: #2b4a6f; font-weight: 900; font-size: 17px; cursor: pointer; }
+.mpWorldRow:active { transform: translateY(2px); box-shadow: 0 2px 0 #8fc7e8; }
+.mpWorldRow .mwIco { font-size: 26px; }
+.mpWorldRow .mwName { flex: 1; text-align: left; }
+.mpWorldRow .mwName small { font-size: 12px; color: #1f8f42; }
+.mpWorldRow .mwBar { width: 54px; height: 10px; border-radius: 999px; background: #ffffffcc; overflow: hidden; }
+.mpWorldRow .mwBar i { display: block; height: 100%; background: #2fbf5b; }
+.mpWorldRow .mwCount { min-width: 64px; text-align: right; font-size: 16px; }
+.mpWorldRow.full { background: #ececec; box-shadow: 0 4px 0 #c4c4c4; color: #888; cursor: default; }
+.mpWorldRow.full .mwBar i { background: #ff5f6d; }
+.mpWorldRow.here { border-color: #2fbf5b; background: linear-gradient(180deg, #efffee, #cdf5c8); box-shadow: 0 4px 0 #7fbf62; }
+.mpFriendToggle { margin: 2px auto 10px; }

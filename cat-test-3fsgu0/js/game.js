@@ -5,7 +5,7 @@ import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
 import { createWorld } from './world.js?v=20261217f';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217f';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217i';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -3916,6 +3916,7 @@ function showTitle() {
   stopTips();
   $('loading').classList.add('hidden');
   $('title').classList.remove('hidden');
+  try { MP.watchLobby(); renderMpRoomsUi(); } catch (e) {}
 }
 $('btnTitlePlay').onclick = () => { ac(); $('title').classList.add('hidden'); $('start').classList.remove('hidden'); };
 $('btnPickBack').onclick = () => { $('start').classList.add('hidden'); $('title').classList.remove('hidden'); };
@@ -6785,9 +6786,18 @@ const MP = createMultiplayer({
     setTimeout(() => { if (actHud.innerHTML.includes(byName)) unchip(); }, 3500);
   },
   onStatus: () => { updateMpHud(); },
+  onLobby: () => { renderMpRoomsUi(); },
+  onRoomChange: roomId => {
+    mpPendingRoom = roomId;
+    chip('🌍 ' + (MP.publicWorldName(roomId) || roomId) + ' (full → moved)');
+    setTimeout(() => { if (actHud.innerHTML.includes('moved')) unchip(); }, 4000);
+    updateMpHud();
+  },
   onClanUi: () => { if (!$('clanModal').classList.contains('hidden')) renderClanModal(); updateMpHud(); },
 });
 window.__mp = MP;
+// Title screen may already be showing: start lobby presence so live online counts appear before joining
+MP.watchLobby();
 
 function updateMpHud() {
   const chipEl = $('mpChip'), clanBtn = $('btnClan');
@@ -6799,7 +6809,8 @@ function updateMpHud() {
   const code = MP.codeString();
   if (MP.status === 'connected') {
     chipEl.classList.remove('warn');
-    chipEl.textContent = (code ? code + ' · ' : '🌍 ') + MP.playerCount();
+    chipEl.textContent = code ? code + ' · ' + MP.roomCount() + ' / ' + MP.maxRoomPlayers
+      : '🌍 ' + MP.publicWorldName() + ' · ' + MP.roomCount() + ' / ' + MP.maxRoomPlayers;
   } else if (MP.status === 'connecting') {
     chipEl.classList.add('warn'); chipEl.textContent = '📡 ...';
   } else {
@@ -6830,22 +6841,122 @@ function renderCodeSlots() {
   const j = $('btnMpJoinCode'); if (j) j.disabled = mpCodeDraft.length !== 4;
 }
 
+// ---- Public Worlds picker: live counts before joining (lobby presence) ----
+const MP_MAX = MP.maxRoomPlayers;
+function mpWorldRowsHtml(list, currentId) {
+  return list.map(r => {
+    const full = r.count >= MP_MAX;
+    const here = r.id === currentId;
+    const pct = Math.round(Math.min(1, r.count / MP_MAX) * 100);
+    return '<button type="button" class="mpWorldRow' + (full ? ' full' : '') + (here ? ' here' : '') + '" data-room="' + r.id + '"' + (full && !here ? ' disabled' : '') + ' aria-label="world ' + r.n + ' ' + r.count + ' of ' + MP_MAX + '">' +
+      '<span class="mwIco">' + (here ? '📍' : full ? '🔒' : '🌍') + '</span>' +
+      '<span class="mwName">World ' + r.n + (here ? ' <small>(You)</small>' : '') + '</span>' +
+      '<span class="mwBar"><i style="width:' + pct + '%"></i></span>' +
+      '<span class="mwCount">' + (full ? 'Full · ' : '') + r.count + ' / ' + MP_MAX + '</span>' +
+    '</button>';
+  }).join('');
+}
+function renderMpRoomsUi() {
+  const lobby = MP.lobby || { total: 0 };
+  const total = lobby.total || 0;
+  const badge = $('mpTitleOnline');
+  if (badge) { badge.textContent = total > 0 ? '🟢 ' + total + ' online' : '🟢 Open'; badge.classList.toggle('live', total > 0); }
+  const tot = $('mpOnlineTotal');
+  if (tot) tot.textContent = total > 0 ? '🟢 ' + total + ' player' + (total === 1 ? '' : 's') + ' online now' : '🟢 Public Worlds · Open';
+  const best = MP.bestPublicRoom();
+  const qs = $('mpQuickSub');
+  if (qs) qs.textContent = 'World ' + best.n + ' · ' + best.count + ' / ' + MP_MAX;
+  const inGame = !$('mpRoomsModal').classList.contains('hidden');
+  const cur = inGame && MP.enabled ? MP.roomId : null;
+  const list = MP.publicRoomList();
+  const wl = $('mpWorldList');
+  if (wl && !$('mpLobby').classList.contains('hidden')) {
+    wl.innerHTML = mpWorldRowsHtml(list, null);
+    wl.querySelectorAll('[data-room]').forEach(b => { b.onclick = () => { if (b.disabled) return; try { sfx.pop(); } catch (e) {} enterMpPicker(b.dataset.room, null); }; });
+  }
+  const rl = $('mpRoomsList');
+  if (rl && inGame) {
+    rl.innerHTML = mpWorldRowsHtml(list, cur);
+    rl.querySelectorAll('[data-room]').forEach(b => { b.onclick = () => { if (b.disabled) return; try { sfx.pop(); } catch (e) {} switchMpRoom(b.dataset.room, null); }; });
+  }
+  const here = $('mpRoomsHere');
+  if (here && inGame) {
+    const code = MP.codeString();
+    here.textContent = (code ? '🔑 ' + code : '🌍 ' + MP.publicWorldName()) + ' · ' + MP.roomCount() + ' / ' + MP_MAX + (total > 0 ? '   ·   🟢 ' + total + ' online' : '');
+  }
+}
+
+function switchMpRoom(roomId, codeArr) {
+  mpPendingRoom = roomId; mpPendingCode = codeArr;
+  save.multiplayer = true; persist();
+  MP.connect(roomId, codeArr);
+  $('mpRoomsModal').classList.add('hidden');
+  updateMpHud();
+  chip(codeArr ? '🔑 ' + MP.codeString(codeArr) : '🌍 ' + MP.publicWorldName(roomId));
+  setTimeout(() => unchip(), 2500);
+}
+
+const mpRoomsCodeDraft = [];
+function renderRoomsCodeSlots() {
+  const slots = $('mpRoomsCodeSlots'); if (!slots) return;
+  slots.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const sp = document.createElement('span');
+    if (mpRoomsCodeDraft[i] != null) { sp.textContent = CODE_ICONS[mpRoomsCodeDraft[i]]; sp.className = 'filled'; }
+    else sp.textContent = '❓';
+    slots.appendChild(sp);
+  }
+  const j = $('btnMpRoomsJoinCode'); if (j) j.disabled = mpRoomsCodeDraft.length !== 4;
+}
+function buildCodePad(pad, draft, rerender) {
+  if (!pad || pad.children.length) return;
+  CODE_ICONS.forEach((ico, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = ico; b.setAttribute('aria-label', 'icon ' + (idx + 1));
+    b.onclick = () => { if (draft.length < 4) { draft.push(idx); rerender(); try { sfx.pop(); } catch (e) {} } };
+    pad.appendChild(b);
+  });
+}
+function openMpRoomsModal() {
+  if (!save.multiplayer) return;
+  MP.watchLobby();
+  $('mpRoomsModal').classList.remove('hidden');
+  buildCodePad($('mpRoomsCodePad'), mpRoomsCodeDraft, renderRoomsCodeSlots);
+  renderRoomsCodeSlots();
+  renderMpRoomsUi();
+}
+if ($('btnMpRoomsClose')) $('btnMpRoomsClose').onclick = () => $('mpRoomsModal').classList.add('hidden');
+if ($('btnMpRoomsClan')) $('btnMpRoomsClan').onclick = () => { $('mpRoomsModal').classList.add('hidden'); openClanModal(); };
+if ($('btnMpRoomsFriend')) $('btnMpRoomsFriend').onclick = () => {
+  const box = $('mpRoomsCodeBox'); const open = box.classList.toggle('hidden') === false;
+  $('btnMpRoomsFriend').textContent = open ? '🔑 Friend Code ▴' : '🔑 Friend Code ▾';
+};
+if ($('btnMpRoomsMakeCode')) $('btnMpRoomsMakeCode').onclick = () => {
+  mpRoomsCodeDraft.length = 0;
+  for (let i = 0; i < 4; i++) mpRoomsCodeDraft.push(Math.floor(Math.random() * CODE_ICONS.length));
+  renderRoomsCodeSlots(); try { sfx.pop(); } catch (e) {}
+};
+if ($('btnMpRoomsClearCode')) $('btnMpRoomsClearCode').onclick = () => { mpRoomsCodeDraft.length = 0; renderRoomsCodeSlots(); };
+if ($('btnMpRoomsJoinCode')) $('btnMpRoomsJoinCode').onclick = () => {
+  if (mpRoomsCodeDraft.length !== 4) return;
+  const arr = mpRoomsCodeDraft.slice(0, 4);
+  switchMpRoom(MP.codeToRoomId(arr), arr);
+};
+if ($('btnMpFriendToggle')) $('btnMpFriendToggle').onclick = () => {
+  const box = $('mpCodeBox'); const open = box.classList.toggle('hidden') === false;
+  $('btnMpFriendToggle').textContent = open ? '🔑 Friend Code ▴' : '🔑 Friend Code ▾';
+  if (open) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+};
+if ($('btnMpQuick')) $('btnMpQuick').onclick = () => { const b = MP.bestPublicRoom(); try { sfx.pop(); } catch (e) {} enterMpPicker(b.id, null); };
+
 function openMpLobby() {
   ac();
+  MP.watchLobby();
   $('title').classList.add('hidden');
   $('mpLobby').classList.remove('hidden');
-  const pad = $('mpCodePad');
-  if (pad && !pad.children.length) {
-    CODE_ICONS.forEach((ico, idx) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.textContent = ico; b.setAttribute('aria-label', 'icon ' + (idx + 1));
-      b.onclick = () => {
-        if (mpCodeDraft.length < 4) { mpCodeDraft.push(idx); renderCodeSlots(); try { sfx.pop(); } catch (e) {} }
-      };
-      pad.appendChild(b);
-    });
-  }
+  buildCodePad($('mpCodePad'), mpCodeDraft, renderCodeSlots);
   renderCodeSlots();
+  renderMpRoomsUi();
 }
 
 function enterMpPicker(roomId, codeArr) {
@@ -6863,7 +6974,7 @@ function enterMpPicker(roomId, codeArr) {
 
 if ($('btnTitleMp')) $('btnTitleMp').onclick = openMpLobby;
 if ($('btnMpBack')) $('btnMpBack').onclick = () => { $('mpLobby').classList.add('hidden'); $('title').classList.remove('hidden'); };
-if ($('btnMpPublic')) $('btnMpPublic').onclick = () => enterMpPicker('pub-1', null);
+
 if ($('btnMpMakeCode')) $('btnMpMakeCode').onclick = () => {
   mpCodeDraft.length = 0;
   for (let i = 0; i < 4; i++) mpCodeDraft.push(Math.floor(Math.random() * CODE_ICONS.length));
@@ -6950,5 +7061,5 @@ function openClanModal() {
 }
 function closeClanModal() { $('clanModal').classList.add('hidden'); }
 if ($('btnClan')) $('btnClan').onclick = openClanModal;
-if ($('mpChip')) $('mpChip').onclick = openClanModal;
+if ($('mpChip')) $('mpChip').onclick = openMpRoomsModal;
 if ($('btnClanClose')) $('btnClanClose').onclick = closeClanModal;
