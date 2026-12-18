@@ -4,12 +4,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218t';
-import { createCatcherNav } from './nav.js?v=20261218t';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218t';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218t';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218t';
-import { createNpcLife } from './npc_life.js?v=20261218t';
+import { createWorld } from './world.js?v=20261218v';
+import { createCatcherNav } from './nav.js?v=20261218v';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218v';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218v';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218v';
+import { createNpcLife } from './npc_life.js?v=20261218v';
 let npcLife = null;
 
 // ---------------------------------------------------------------------------
@@ -7660,7 +7660,18 @@ updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
     headBubble, spawnHeart, dayInfo, groundY, freeAt,
     npcBlocked, npcInside, roamSafe, roamPickSpot, nearestChaserTo,
     finishTask, startTask, tagalongTask, playAnimOn, personAnim, personUpdate,
-    mumble, socialBusy,
+    mumble, socialBusy, FOLK,
+    // NPC voices go through the same single-voice player (VQ) as the narrator and cat talk.
+    // Only starts when nothing else is speaking, never queues, respects the voice/sound settings and app-away pause.
+    playVoiceClip: (url) => {
+      try {
+        if (!save.voice || !save.sound) return null;
+        if (typeof AUDIO_AWAY !== 'undefined' && AUDIO_AWAY) return null;
+        if (VQ.busy() || VQ.q.some(e => !e._dropped)) return null;
+        return VQ.play(url + '?v=20261218v', 'cat');
+      } catch (e) { return null; }
+    },
+    voiceBusy: () => VQ.busy() || VQ.q.some(e => !e._dropped),
   });
 })();
 function countBodies() {

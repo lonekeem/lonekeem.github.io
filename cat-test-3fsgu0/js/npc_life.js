@@ -73,6 +73,52 @@ const PARKV_CHAT_PAIRS = [
   [['👋', 'Hi neighbor!'], ['✨', 'So peaceful!']],
 ];
 
+// ---------- spoken voice lines (ElevenLabs clips under voice/) ----------
+// Sisters keep their existing cast voices (Luna = Aria, Lexie = Alice, Lavender = Jessica).
+// Human NPCs each get their own friendly ElevenLabs voice. Spoken lines are friendly English only:
+// never a spoken "Meow"/"purr" (real cat sounds stay SFX), and eating never triggers any meow.
+const SISTER_VOICE = {
+  luna: {
+    greet: 'Hi there! Want to explore with me?', cheer: 'Wow, nice jump!', sprint: 'Ooh, where are you zooming off to?',
+    heard: 'I heard you! Here I come!', play: 'Tag! Catch me if you can!', boop: 'Boop! Hello, sister!',
+    friend: 'Hi there, little friend!', catcher: 'Uh-oh, watch out for the catcher!', sleepy: 'Time for a cozy little nap.',
+  },
+  lexie: {
+    greet: 'Hi... it is so nice to see you.', cheer: 'Yay... that was a lovely jump!', sprint: 'Oh... you are so fast!',
+    heard: 'I heard you. Hello!', play: 'Hehe... you cannot catch me!', boop: 'Boop... hello, sister.',
+    friend: 'Hi, little friend.', catcher: 'Oh no... watch out for the catcher.', sleepy: 'So cozy... time for a little nap.',
+  },
+  lavender: {
+    greet: 'Hi, hi! Want to play?', cheer: 'Woohoo! Awesome jump!', sprint: 'Zoom! Race you!',
+    heard: 'I heard that! Coming!', play: "Tag, you're it! Zoom!", boop: 'Boop! Hi, sister!',
+    friend: 'Hi, little friend! Want to race?', catcher: 'Uh-oh! Watch out for the catcher!', sleepy: 'Okay... maybe a tiny nap.',
+  },
+};
+const PARK_VOICE = {
+  park1: {   // Park Person #1 — ElevenLabs "Lily"
+    cat: [['cat1', 'Hey there, sweet kitty!'], ['cat2', 'Aww, look how cute you are!'], ['cat3', 'Hi little friend, want to play?']],
+    npcCat: [['cat4', 'Look at them play! So sweet!'], ['cat2', 'Aww, look how cute you are!']],
+    pup: [['pup1', 'Aww, what a happy pup!'], ['pup2', 'Hey there, little puppy!']],
+    chat: [['chat1', 'What a lovely day in Purrvale!'], ['chat2', 'Hey! Did you see those cute cats?'], ['chat3', 'The park is so nice today!']],
+    day: ['day', 'Such a sunny afternoon!'], dusk: ['dusk', 'The evening sky looks so pretty!'], night: ['night', 'What a peaceful, cozy night.'],
+  },
+  park2: {   // Park Person #2 (pink hoodie, PR #130) — ElevenLabs "Matilda"
+    cat: [['cat1', 'Hello, little kitty!'], ['cat2', 'You are so fluffy and sweet!'], ['cat3', 'Hi there! Want to say hi?']],
+    npcCat: [['cat4', 'Look at the kitties playing! So cute!'], ['cat2', 'You are so fluffy and sweet!']],
+    pup: [['pup1', 'Oh, what a happy little puppy!'], ['pup2', 'Hi, puppy! You are adorable!']],
+    chat: [['chat3', 'Yes, it is a beautiful day!'], ['chat1', 'Hi! It is so nice to see you!'], ['chat2', 'I love watching the cats play!']],
+    day: ['day', 'What a pretty, sunny day!'], dusk: ['dusk', 'The sunset is so lovely tonight!'], night: ['night', 'The stars are coming out. So cozy!'],
+  },
+};
+const FOLK_VOICE = {
+  bakerTreat: ['voice/npc/baker/treat.mp3', 'Here is a yummy treat for you!'],
+  bakerHi: ['voice/npc/baker/hi.mp3', 'Hello, sweet friend! Welcome to the bakery!'],
+  police_female: [['voice/npc/police_female/hi1.mp3', 'Hello there, little friend!'], ['voice/npc/police_female/hi2.mp3', 'Have a lovely day in Purrvale!']],
+  police_male: [['voice/npc/police_male/hi1.mp3', 'Hi there! Enjoy your day in town!'], ['voice/npc/police_male/hi2.mp3', 'What a nice day for a walk!']],
+  kidHi: ['voice/npc/kid/hi.mp3', 'Hi, kitty! Want to play?'],
+  kidPet: ['voice/npc/kid/pet.mp3', 'You are such a good kitty!'],
+};
+
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
@@ -117,6 +163,9 @@ export function createNpcLife(ctx) {
     personUpdate,
     mumble,
     socialBusy,
+    playVoiceClip,
+    voiceBusy,
+    FOLK,
   } = ctx;
 
   const stats = {
@@ -140,6 +189,47 @@ export function createNpcLife(ctx) {
   let playerSpeed = 0;
   let wasAirborne = false;
   let scanT = 0;
+
+  // One NPC voice at a time, never interrupting the narrator / cat talk already playing in the shared
+  // single-voice player (VQ), with a global pause between NPC lines and a per-NPC cooldown.
+  const voice = { why: { earshot: 0, zone: 0, cooldown: 0, npcBusy: 0, otherBusy: 0, noplay: 0 }, globalCd: 0, cur: null, curT: 0, log: [], started: 0, skipped: 0 };
+  function sameZoneAsPlayer(ax, az) {
+    const cat = getCat();
+    if (!cat || !cat.pos) return false;
+    const playerInside = !W.isAway();
+    const anchorInside = !!(W.inHome && W.inHome(ax, az));
+    return playerInside === anchorInside;
+  }
+  function npcSpeak(anchor, url, perCd = 18, opts = {}) {
+    if (!anchor || !url || typeof playVoiceClip !== 'function') return false;
+    const cat = getCat();
+    const ax = anchor.pos ? anchor.pos.x : anchor.x;
+    const az = anchor.pos ? anchor.pos.z : anchor.z;
+    if (!Number.isFinite(ax) || !Number.isFinite(az) || !cat || !cat.pos) return false;
+    if (Math.hypot(ax - cat.pos.x, az - cat.pos.z) > (opts.earshot || 9.5)) { voice.skipped++; voice.why.earshot++; return false; }
+    if (!sameZoneAsPlayer(ax, az)) { voice.skipped++; voice.why.zone++; return false; }
+    if (voice.globalCd > 0 || (anchor._voiceCd || 0) > 0) { voice.skipped++; voice.why.cooldown++; return false; }
+    if (voice.cur && !voice.cur.ended && !voice.cur.paused && voice.curT < 6) { voice.skipped++; voice.why.npcBusy++; return false; }
+    try { if (typeof voiceBusy === 'function' && voiceBusy()) { voice.skipped++; voice.why.otherBusy++; return false; } } catch (e) {}
+    let el = null;
+    try { el = playVoiceClip(url); } catch (e) { el = null; }
+    if (!el) { voice.skipped++; voice.why.noplay++; return false; }
+    voice.cur = el; voice.curT = 0;
+    voice.globalCd = opts.gap || 5.5;
+    anchor._voiceCd = perCd * (0.85 + Math.random() * 0.4);
+    voice.started++;
+    voice.log.push({ t: +(performance.now() / 1000).toFixed(1), url });
+    if (voice.log.length > 40) voice.log.shift();
+    return true;
+  }
+  function sisterVoice(n, key) {
+    if (!n || !SISTER_VOICE[n.id]) return false;
+    return npcSpeak(n, 'voice/' + n.id + '/life-' + key + '.mp3', 16);
+  }
+  function parkVoiceOf(v) {
+    const i = PARKV.list.indexOf(v);
+    return i % 2 === 1 ? 'park2' : 'park1';
+  }
 
   function showNpcBubble(anchor, icon, label = '', secs = 2.4, opts = {}) {
     if (!anchor) return false;
@@ -356,7 +446,8 @@ export function createNpcLife(ctx) {
         n._meowReactCd = 6;
         const prof = getProfile(n.id);
         n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);
-        showNpcBubble(n, pick(prof.meowIcons), pick(prof.meowWords), 2.2);
+        if (sisterVoice(n, 'heard')) showNpcBubble(n, pick(prof.meowIcons), SISTER_VOICE[n.id].heard, 2.6);
+        else showNpcBubble(n, pick(prof.meowIcons), pick(prof.meowWords), 2.2);
         spawnHeart(n.pos.x, n.pos.y + 0.95, n.pos.z, '🐾');
         stats.sisterReactions++;
         logEvt('sister_meow_react', n.id, 'heard player meow');
@@ -391,7 +482,8 @@ export function createNpcLife(ctx) {
         n._cheerCd = 11 + Math.random() * 6;
         const prof = getProfile(n.id);
         if (n.phase !== 'go') n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);
-        showNpcBubble(n, pick(prof.cheerIcons), pick(prof.cheerWords), 2.1);
+        if (sisterVoice(n, 'cheer')) showNpcBubble(n, pick(prof.cheerIcons), SISTER_VOICE[n.id].cheer, 2.6);
+        else showNpcBubble(n, pick(prof.cheerIcons), pick(prof.cheerWords), 2.1);
         stats.sisterReactions++;
         logEvt('sister_cheer', n.id, kind);
       }
@@ -402,7 +494,8 @@ export function createNpcLife(ctx) {
         if (d > 7.5 || (n._sprintCd || 0) > 0) continue;
         n._sprintCd = 12;
         const prof = getProfile(n.id);
-        showNpcBubble(n, pick(prof.sprintIcons), pick(prof.sprintWords), 2.0);
+        if (sisterVoice(n, 'sprint')) showNpcBubble(n, pick(prof.sprintIcons), SISTER_VOICE[n.id].sprint, 2.6);
+        else showNpcBubble(n, pick(prof.sprintIcons), pick(prof.sprintWords), 2.0);
         stats.sisterReactions++;
         logEvt('sister_zoomies_react', n.id, 'zoomies');
       }
@@ -424,6 +517,7 @@ export function createNpcLife(ctx) {
       n._catcherAlertCd = Math.max(0, (n._catcherAlertCd || 0) - dt);
       n._socialLifeCd = Math.max(0, (n._socialLifeCd || 0) - dt);
       n._bubbleCd = Math.max(0, (n._bubbleCd || 0) - dt);
+      n._voiceCd = Math.max(0, (n._voiceCd || 0) - dt);
 
       if (isSisterBusy(n)) continue;
 
@@ -449,6 +543,10 @@ export function createNpcLife(ctx) {
             showNpcBubble(n, b[0], b[1], 2.0);
             n._bubbleCd = 7;
           }
+          if ((n.task.kind === 'nap' || n.task.kind === 'parkNap') && SISTER_VOICE[n.id]) {
+            const dd = safeTimeOfDay();
+            if ((dd.night > 0.35 || dd.dusk > 0.4) && sisterVoice(n, 'sleepy')) showNpcBubble(n, '💤', SISTER_VOICE[n.id].sleepy, 2.8);
+          }
         }
       }
 
@@ -469,7 +567,8 @@ export function createNpcLife(ctx) {
         const ch = nearestChaserTo({ x: n.pos.x, z: n.pos.z }, 8.5);
         if (ch) {
           n._catcherAlertCd = 9;
-          showNpcBubble(n, '❗', 'Uh-oh!', 2.0);
+          if (sisterVoice(n, 'catcher')) showNpcBubble(n, '❗', SISTER_VOICE[n.id].catcher, 2.8);
+          else showNpcBubble(n, '❗', 'Uh-oh!', 2.0);
           logEvt('sister_catcher_alert', n.id, 'spotted catcher');
         }
       }
@@ -489,7 +588,8 @@ export function createNpcLife(ctx) {
       if (dCat < 3.6 && n._greetPlayerCd <= 0 && n._bubbleCd <= 0) {
         n._greetPlayerCd = 18 + Math.random() * 10;
         n._bubbleCd = 5;
-        showNpcBubble(n, pick(prof.greetIcons), pick(prof.greetWords), 2.3);
+        if (sisterVoice(n, 'greet')) showNpcBubble(n, pick(prof.greetIcons), SISTER_VOICE[n.id].greet, 2.8);
+        else showNpcBubble(n, pick(prof.greetIcons), pick(prof.greetWords), 2.3);
         stats.sisterReactions++;
         logEvt('sister_greet_player', n.id, 'greeted player');
       }
@@ -499,7 +599,8 @@ export function createNpcLife(ctx) {
         n._sprintCd = 14 + Math.random() * 6;
         n._bubbleCd = 5;
         if (n.phase !== 'go') n.yaw = Math.atan2(cat.pos.x - n.pos.x, cat.pos.z - n.pos.z);
-        showNpcBubble(n, pick(prof.sprintIcons), pick(prof.sprintWords), 2.0);
+        if (sisterVoice(n, 'sprint')) showNpcBubble(n, pick(prof.sprintIcons), SISTER_VOICE[n.id].sprint, 2.6);
+        else showNpcBubble(n, pick(prof.sprintIcons), pick(prof.sprintWords), 2.0);
         stats.sisterReactions++;
         logEvt('sister_sprint_react', n.id, 'noticed sprint');
       }
@@ -533,7 +634,8 @@ export function createNpcLife(ctx) {
               // Playful mini chase/tag!
               const chaser = a.id === 'lavender' ? a : b;
               const runner = chaser === a ? b : a;
-              showNpcBubble(chaser, '🐾', 'Tag!', 2.0);
+              if (sisterVoice(chaser, 'play')) showNpcBubble(chaser, '🐾', SISTER_VOICE[chaser.id].play, 2.8);
+              else showNpcBubble(chaser, '🐾', 'Tag!', 2.0);
               showNpcBubble(runner, '⚡', 'Hehe!', 2.0);
               finishTask(chaser);
               startTask(chaser, { kind: 'playwith', friend: runner, x: runner.pos.x, z: runner.pos.z, h: 0, run: true, dur: 3.2, pose: 'cute', fx: '🐾' });
@@ -543,7 +645,8 @@ export function createNpcLife(ctx) {
               // Cute nose-boop greeting
               a.yaw = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
               b.yaw = Math.atan2(a.pos.x - b.pos.x, a.pos.z - b.pos.z);
-              showNpcBubble(a, '💕', '', 2.0);
+              if (sisterVoice(a, 'boop')) showNpcBubble(a, '💕', SISTER_VOICE[a.id].boop, 2.6);
+              else showNpcBubble(a, '💕', '', 2.0);
               showNpcBubble(b, '🐾', '', 2.0);
               spawnHeart((a.pos.x + b.pos.x) / 2, a.pos.y + 0.95, (a.pos.z + b.pos.z) / 2, '💕');
               stats.sisterSocials++;
@@ -567,7 +670,8 @@ export function createNpcLife(ctx) {
             r.yaw = Math.atan2(n.pos.x - r.x, n.pos.z - r.z);
             r.wait = Math.max(r.wait || 0, 2.4);
             r.lifeAct = 'greet';
-            showNpcBubble(n, '🐾', 'Hi friend!', 2.2);
+            if (sisterVoice(n, 'friend')) showNpcBubble(n, '🐾', SISTER_VOICE[n.id].friend, 2.6);
+            else showNpcBubble(n, '🐾', 'Hi friend!', 2.2);
             showNpcBubble(r, '💕', '', 2.2, { yOff: 0.95 });
             spawnHeart((n.pos.x + r.x) / 2, groundY(r.x, r.z) + 0.9, (n.pos.z + r.z) / 2, '💕');
             stats.sisterSocials++;
@@ -607,8 +711,13 @@ export function createNpcLife(ctx) {
             b.chatCd = 28 + Math.random() * 12;
             a.waveT = 1.6;
             const pair = pick(PARKV_CHAT_PAIRS);
-            showNpcBubble(a, pair[0][0], pair[0][1], 2.8, { yOff: 2.15 });
+            const va = PARK_VOICE[parkVoiceOf(a)], vb = PARK_VOICE[parkVoiceOf(b)];
+            const la = pick(va.chat), lb = pick(vb.chat);
+            if (npcSpeak(a, 'voice/npc/' + parkVoiceOf(a) + '/' + la[0] + '.mp3', 26)) showNpcBubble(a, pair[0][0], la[1], 3.0, { yOff: 2.15 });
+            else showNpcBubble(a, pair[0][0], pair[0][1], 2.8, { yOff: 2.15 });
             showNpcBubble(b, pair[1][0], pair[1][1], 2.8, { yOff: 2.15 });
+            // the second visitor answers a moment later (only if no other voice is playing by then)
+            b._replyIn = 3.1; b._reply = ['voice/npc/' + parkVoiceOf(b) + '/' + lb[0] + '.mp3', lb[1], pair[1][0]];
             stats.parkvChats++;
             logEvt('parkv_chat', 'visitors', pair[0][1]);
           }
@@ -623,6 +732,14 @@ export function createNpcLife(ctx) {
       v.animalGreetCd = Math.max(0, (v.animalGreetCd || 0) - dt);
       v.chatCd = Math.max(0, (v.chatCd || 0) - dt);
       v.vibeCd = Math.max(0, (v.vibeCd || 0) - dt);
+      v._voiceCd = Math.max(0, (v._voiceCd || 0) - dt);
+      if (v._replyIn > 0) {
+        v._replyIn -= dt;
+        if (v._replyIn <= 0 && v._reply) {
+          if (npcSpeak(v, v._reply[0], 26)) showNpcBubble(v, v._reply[2], v._reply[1], 3.0, { yOff: 2.15 });
+          v._reply = null;
+        }
+      }
 
       const dc = Math.hypot(cat.pos.x - v.x, cat.pos.z - v.z);
       let moving = false, waving = false;
@@ -641,7 +758,9 @@ export function createNpcLife(ctx) {
           mumble(0.05);
           spawnHeart(v.x, 2.0, v.z, '👋');
           const line = pick(PARKV_CAT_LINES);
-          showNpcBubble(v, line[0], line[1], 2.6, { yOff: 2.15 });
+          const vk = parkVoiceOf(v), vl = pick(PARK_VOICE[vk].cat);
+          if (npcSpeak(v, 'voice/npc/' + vk + '/' + vl[0] + '.mp3', 20)) showNpcBubble(v, line[0], vl[1], 3.0, { yOff: 2.15 });
+          else showNpcBubble(v, line[0], line[1], 2.6, { yOff: 2.15 });
           stats.parkvReactions++;
           logEvt('parkv_greet_player', 'visitor', line[1]);
         }
@@ -665,7 +784,9 @@ export function createNpcLife(ctx) {
             v.pauseT = 1.0;
             v.lookTarget = target;
             const line = pick(targetIsDog ? PARKV_PUP_LINES : PARKV_CAT_LINES);
-            showNpcBubble(v, line[0], line[1], 2.6, { yOff: 2.15 });
+            const vk = parkVoiceOf(v), vl = pick(targetIsDog ? PARK_VOICE[vk].pup : PARK_VOICE[vk].npcCat);
+            if (npcSpeak(v, 'voice/npc/' + vk + '/' + vl[0] + '.mp3', 20)) showNpcBubble(v, line[0], vl[1], 3.0, { yOff: 2.15 });
+            else showNpcBubble(v, line[0], line[1], 2.6, { yOff: 2.15 });
             spawnHeart(v.x, 2.0, v.z, '💖');
             // The noticed NPC cat or roamer reacts back gently!
             if (targetRef && (targetRef._bubbleCd || 0) <= 0) {
@@ -690,8 +811,12 @@ export function createNpcLife(ctx) {
           // Occasional time-of-day vibe bubble while resting/pausing at a waypoint
           if (v.vibeCd <= 0 && dc < 14 && Math.random() < dt * 0.25) {
             v.vibeCd = 28 + Math.random() * 14;
-            if (di.night > 0.45) showNpcBubble(v, '🌙', 'Peaceful night...', 2.5, { yOff: 2.15 });
-            else if (di.dusk > 0.45) showNpcBubble(v, '🌅', 'Pretty sunset!', 2.5, { yOff: 2.15 });
+            const vk = parkVoiceOf(v), pv = PARK_VOICE[vk];
+            const tod = di.night > 0.45 ? 'night' : di.dusk > 0.45 ? 'dusk' : 'day';
+            const spoke = npcSpeak(v, 'voice/npc/' + vk + '/' + pv[tod][0] + '.mp3', 40);
+            if (spoke) showNpcBubble(v, tod === 'night' ? '🌙' : tod === 'dusk' ? '🌅' : '☀️', pv[tod][1], 2.9, { yOff: 2.15 });
+            else if (tod === 'night') showNpcBubble(v, '🌙', 'Peaceful night...', 2.5, { yOff: 2.15 });
+            else if (tod === 'dusk') showNpcBubble(v, '🌅', 'Pretty sunset!', 2.5, { yOff: 2.15 });
             else showNpcBubble(v, '☀️', 'Lovely day!', 2.4, { yOff: 2.15 });
           }
         } else {
@@ -845,6 +970,51 @@ export function createNpcLife(ctx) {
     }
   }
 
+  // ---------- Townsfolk voices (baker, friendly police officers, park kid) ----------
+  // Watches the existing townsfolk timers for the moments they already greet / toss a treat / pet a cat,
+  // and adds a spoken line + matching bubble. Never changes their behaviour.
+  function updateFolkVoices(dt) {
+    if (!FOLK || !FOLK.made || !W.isAway()) return;
+    const B = FOLK.baker;
+    if (B) {
+      B._voiceCd = Math.max(0, (B._voiceCd || 0) - dt);
+      if (B._prevBakerT != null && FOLK.bakerT > B._prevBakerT + 5) {
+        const L = FOLK_VOICE.bakerTreat;
+        if (npcSpeak(B, L[0], 22)) showNpcBubble(B, '🍪', L[1], 2.8, { yOff: 2.1 });
+      } else if (Math.hypot(cat0().pos.x - B.x, cat0().pos.z - B.z) < 6 && (B._hiCd || 0) <= 0) {
+        B._hiCd = 45;
+        const L = FOLK_VOICE.bakerHi;
+        if (npcSpeak(B, L[0], 30)) showNpcBubble(B, '👋', L[1], 3.0, { yOff: 2.1 });
+      }
+      B._hiCd = Math.max(0, (B._hiCd || 0) - dt);
+      B._prevBakerT = FOLK.bakerT;
+    }
+    for (const o of FOLK.police || []) {
+      o._voiceCd = Math.max(0, (o._voiceCd || 0) - dt);
+      if (o._prevGreetT != null && o.greetT > o._prevGreetT + 5) {
+        const list = FOLK_VOICE[o.slot] || FOLK_VOICE.police_male;
+        const L = pick(list);
+        if (npcSpeak(o, L[0], 24)) showNpcBubble(o, '👮', L[1], 2.9, { yOff: 2.2 });
+      }
+      o._prevGreetT = o.greetT;
+    }
+    for (const k of FOLK.kids || []) {
+      k._voiceCd = Math.max(0, (k._voiceCd || 0) - dt);
+      const petting = k.pet > 0;
+      if (petting && !k._wasPetting) {
+        const L = FOLK_VOICE.kidPet;
+        if (npcSpeak(k, L[0], 20)) showNpcBubble(k, '💖', L[1], 2.7, { yOff: 1.6 });
+      } else if (!petting && Math.hypot(cat0().pos.x - k.x, cat0().pos.z - k.z) < 4 && (k._hiCd || 0) <= 0) {
+        k._hiCd = 30;
+        const L = FOLK_VOICE.kidHi;
+        if (npcSpeak(k, L[0], 24)) showNpcBubble(k, '👋', L[1], 2.7, { yOff: 1.6 });
+      }
+      k._hiCd = Math.max(0, (k._hiCd || 0) - dt);
+      k._wasPetting = petting;
+    }
+  }
+  function cat0() { return getCat(); }
+
   // ---------- Main per-frame update ----------
   function update(dt) {
     const cat = getCat();
@@ -858,8 +1028,11 @@ export function createNpcLife(ctx) {
     wasAirborne = airborne;
     prevCatX = cat.pos.x; prevCatZ = cat.pos.z; prevCatY = cat.pos.y;
 
+    voice.globalCd = Math.max(0, voice.globalCd - dt); voice.ticks = (voice.ticks || 0) + 1; voice.dtSum = (voice.dtSum || 0) + dt;
+    if (voice.curT != null) voice.curT += dt;
     updateSistersLife(dt);
     updateRoamerLife(dt);
+    try { updateFolkVoices(dt); } catch (e) {}
   }
 
   function debug() {
@@ -870,6 +1043,7 @@ export function createNpcLife(ctx) {
     for (const v of PARKV.list) if (!Number.isFinite(v.x) || !Number.isFinite(v.z)) nanCheck.push('parkv');
     return {
       stats,
+      voice: { ticks: voice.ticks, dtSum: voice.dtSum, why: voice.why, gcd: voice.globalCd, started: voice.started, skipped: voice.skipped, log: voice.log.slice(-20) },
       nanCheck,
       sisters: npcs.map(n => ({
         id: n.id,
