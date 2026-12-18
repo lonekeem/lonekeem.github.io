@@ -168,13 +168,13 @@ export function createWorld(ctx) {
   W.ceilingAt = function (x, z, y) { const s = structAt(x, z); return !!s && vBand(s.V, x, z, y + 0.36, y + 0.52, 0.12); };
   // Water zones (pond, lake, town fountain). Returns null on dry land / on the lake dock.
   W.waterAt = function (x, z) {
-    if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.1) return { kind: 'pond', y: 0.0, surface: 0.04 };
+    if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.1) return { kind: 'pond', y: 0.0, surface: 0.3 };
     const dx = (x - LAKE.cx) / (LAKE.rx - 0.3), dz = (z - LAKE.cz) / (LAKE.rz - 0.3);
     if (dx * dx + dz * dz < 1) {
       const dz0 = LAKE.cz + LAKE.rz + 1.5, dz1 = LAKE.cz + 4;
-      if (!(x > LAKE.cx - 1.2 && x < LAKE.cx + 1.2 && z > dz1 && z < dz0 + 1)) return { kind: 'lake', y: 0.0, surface: 0.04 };
+      if (!(x > LAKE.cx - 1.2 && x < LAKE.cx + 1.2 && z > dz1 && z < dz0 + 1)) return { kind: 'lake', y: 0.0, surface: 0.34 };
     }
-    if (Math.hypot(x - TOWN.cx, z - TOWN.cz) < 2.35) return { kind: 'fountain', y: 0.6, surface: 0.6 };
+    if (Math.hypot(x - TOWN.cx, z - TOWN.cz) < 2.35) return { kind: 'fountain', y: 0.6, surface: 0.9 };
     return null;
   };
   W.blockAt = function (x, z, y, r = 0.3) {
@@ -861,6 +861,132 @@ export function createWorld(ctx) {
     coin(g, 27, -27, 0.6); coin(g, 40, -27, 0.6); coin(g, 53, -27, 0.6);
   }
 
+  // ------------------------------------------------------------------ realistic animated water (GFA-43 upgrade)
+  // One lightweight procedural ShaderMaterial per surface: layered ripple normals, fresnel sky reflection, sun glints,
+  // shallow->deep colour with translucency (see the pebble bed / fish below), underwater caustics and soft shoreline foam.
+  // Pure math in the fragment shader (no render targets), WebGL1/WebGL2 compatible, mobile friendly.
+  const WATER_VERT = `
+    varying vec3 vWPos;
+    #include <fog_pars_vertex>
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWPos = wp.xyz;
+      vec4 mvPosition = viewMatrix * wp;
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`;
+  const WATER_FRAG = `
+    uniform float uTime, uNight, uRadius, uRadiusZ, uFoamW, uCaustic, uAlpha;
+    uniform vec4 uDock;   // dock rectangle (x0, x1, z0, z1) for foam around the dock; x0 > x1 = none
+    uniform vec3 uSunDir, uSunColor, uSky, uShallow, uDeep, uCenter;
+    varying vec3 vWPos;
+    #include <fog_pars_fragment>
+    // cheap hash noise for foam breakup
+    float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    // layered directional sine waves -> slope (analytic derivative) of the surface height
+    vec2 waveSlope(vec2 p, float t) {
+      vec2 s = vec2(0.0);
+      vec2 d1 = normalize(vec2(1.0, 0.6)), d2 = normalize(vec2(-0.5, 1.0)), d3 = normalize(vec2(0.8, -0.7)), d4 = normalize(vec2(-0.9, -0.4));
+      s += d1 * cos(dot(d1, p) * 2.1 + t * 1.3) * 0.070;
+      s += d2 * cos(dot(d2, p) * 3.3 - t * 1.7) * 0.050;
+      s += d3 * cos(dot(d3, p) * 5.2 + t * 2.3) * 0.030;
+      s += d4 * cos(dot(d4, p) * 8.1 - t * 2.9) * 0.018;
+      // fine ripple detail (dynamic normal perturbation)
+      s += vec2(cos(p.x * 11.0 + p.y * 4.0 + t * 3.1), cos(p.y * 12.0 - p.x * 3.0 - t * 2.6)) * 0.012;
+      return s;
+    }
+    float caustic(vec2 p, float t) {
+      float a = sin(p.x * 3.1 + t * 0.9) + sin(p.y * 2.7 - t * 0.7) + sin((p.x + p.y) * 2.2 + t * 1.1);
+      float b = sin(p.x * 4.3 - p.y * 3.6 - t * 1.3) + sin(p.y * 5.1 + p.x * 1.4 + t * 0.8);
+      float c = pow(clamp(1.0 - abs(a) * 0.36, 0.0, 1.0), 6.0) + pow(clamp(1.0 - abs(b) * 0.5, 0.0, 1.0), 8.0);
+      return c;
+    }
+    void main() {
+      vec2 p = vWPos.xz;
+      float t = uTime;
+      vec2 sl = waveSlope(p, t);
+      vec3 N = normalize(vec3(-sl.x, 1.0, -sl.y));
+      vec3 V = normalize(cameraPosition - vWPos);
+      vec3 L = normalize(uSunDir);
+      float ndv = clamp(dot(N, V), 0.0, 1.0);
+      float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+      fres = clamp(fres * 1.6, 0.0, 0.85);
+      // depth: 0 at the rim/shore, 1 in the middle
+      vec2 q = p - uCenter.xz;
+      float r = length(vec2(q.x / uRadius, q.y / uRadiusZ));
+      float depth = smoothstep(1.0, 0.25, r);
+      vec3 body = mix(uShallow, uDeep, depth);
+      // underwater caustic shimmer on the bed, fades in deeper/with distance look
+      float cau = caustic(p * 1.15 + sl * 2.0, t) * uCaustic;
+      body += vec3(0.55, 0.85, 0.9) * cau * (0.35 + 0.4 * (1.0 - depth)) * (1.0 - uNight * 0.7);
+      // sky reflection (tinted by the current day / sunset / night fog-sky colour)
+      vec3 R = reflect(-V, N);
+      float skyUp = clamp(R.y, 0.0, 1.0);
+      vec3 skyRef = mix(uSky * 0.92, uSky * 1.12 + vec3(0.04), skyUp);
+      vec3 col = mix(body, skyRef, fres * 0.55 + 0.06);
+      // sun specular sparkles: tight glints + softer sheen
+      vec3 H = normalize(L + V);
+      float ndh = clamp(dot(N, H), 0.0, 1.0);
+      float glint = pow(ndh, 260.0) * 2.2 + pow(ndh, 48.0) * 0.18;
+      float sparkleMask = smoothstep(0.35, 0.9, vnoise(p * 6.0 + vec2(t * 0.7, -t * 0.5)));
+      col += uSunColor * (glint * (0.55 + 0.9 * sparkleMask)) * (1.0 - uNight * 0.55);
+      // moon glints at night (soft, bluish)
+      col += vec3(0.55, 0.65, 1.0) * pow(ndh, 90.0) * 0.35 * uNight;
+      // shoreline foam: soft frothy ring hugging the edge, gently lapping
+      float edge = 1.0 - r;                       // 0 at rim
+      float lap = 0.5 + 0.5 * sin(t * 1.6 + r * 9.0 + vnoise(p * 1.5) * 4.0);
+      float fw = uFoamW * (0.75 + 0.45 * lap);
+      float foam = smoothstep(fw, 0.0, edge);
+      float froth = vnoise(p * 7.0 + vec2(t * 0.35, t * 0.25)) * 0.6 + vnoise(p * 17.0 - vec2(t * 0.5, 0.0)) * 0.4;
+      foam *= smoothstep(0.25, 0.75, froth + foam * 0.45);
+      foam = clamp(foam, 0.0, 1.0) * 0.85;
+      if (uDock.x < uDock.y) {
+        vec2 d = max(max(vec2(uDock.x, uDock.z) - p, p - vec2(uDock.y, uDock.w)), vec2(0.0));
+        float dd = length(d);
+        float inside = step(uDock.x, p.x) * step(p.x, uDock.y) * step(uDock.z, p.y) * step(p.y, uDock.w);
+        float df = smoothstep(0.55, 0.0, dd) * smoothstep(0.2, 0.7, froth + 0.25) * (1.0 - inside);
+        foam = max(foam, df * 0.8);
+      }
+      col = mix(col, vec3(0.96, 0.99, 1.0), foam);
+      // translucency: shallows clearer (see pebbles/fish), deep a bit richer; foam opaque
+      float alpha = mix(uAlpha * 0.66, uAlpha, depth);
+      alpha = mix(alpha, 0.92, foam);
+      alpha = clamp(alpha + fres * 0.15, 0.0, 1.0);
+      gl_FragColor = vec4(col, alpha);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`;
+  const waterMats = [];
+  function waterMaterial(cx, cz, radius, o = {}) {
+    const m = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+        uTime: { value: 0 }, uNight: { value: 0 }, uRadius: { value: radius }, uRadiusZ: { value: o.radiusZ ?? radius }, uDock: { value: new THREE.Vector4(1, -1, 0, 0) }, uFoamW: { value: o.foamW ?? 0.08 },
+        uCaustic: { value: o.caustic ?? 0.5 }, uAlpha: { value: o.alpha ?? 0.72 },
+        uSunDir: { value: new THREE.Vector3(6, 14, 8).normalize() },
+        uSunColor: { value: new THREE.Color('#fff4dc') }, uSky: { value: new THREE.Color('#bfe3f5') },
+        uShallow: { value: new THREE.Color(o.shallow || '#5fd8d2') }, uDeep: { value: new THREE.Color(o.deep || '#1565b8') },
+        uCenter: { value: new THREE.Vector3(cx, 0, cz) },
+      }]),
+      vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
+    });
+    waterMats.push(m); return m;
+  }
+  let waterT = 0;
+  function updateWaterLook(dt) {
+    waterT += dt;
+    const night = W.env ? W.env.night : 0;
+    for (const m of waterMats) {
+      const u = m.uniforms; u.uTime.value = waterT; u.uNight.value = night;
+      if (scene.fog) u.uSky.value.copy(scene.fog.color);
+    }
+    if (W.fountainFx) W.fountainFx(dt, waterT);
+  }
+  W.waterMats = waterMats;
   // ------------------------------------------------------------------ town: plaza, fountain, 4 shops you can walk into, more shop fronts
   function buildTown() {
     const gt = grp('town', TOWN.cx, TOWN.cz, 40);
@@ -889,7 +1015,43 @@ export function createWorld(ctx) {
     const f = new THREE.Group(); f.position.set(TOWN.cx, 0, TOWN.cz); f.userData.keep = true; gt.add(f);
     const stone = pbr('stone', { color: '#f0ece4' });
     const base = new THREE.Mesh(scaleUV(new THREE.CylinderGeometry(2.6, 2.7, 0.6, 32), 6, 0.5), stone); base.position.y = 0.3; base.castShadow = true; base.receiveShadow = true; f.add(base);
-    const water = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.35, 0.05, 32), new THREE.MeshStandardMaterial({ color: '#6cc4f0', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.88 })); water.position.y = 0.56; f.add(water);
+    // raised stone basin wall so the fountain holds real water above the old stone top (cats stand on the basin floor at 0.6)
+    const ftnWall = new THREE.Mesh(scaleUV(new THREE.CylinderGeometry(2.68, 2.62, 0.42, 40, 1, true), 6, 0.5), stone); ftnWall.position.y = 0.79; ftnWall.castShadow = true; ftnWall.receiveShadow = true; f.add(ftnWall);
+    const ftnLip = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.11, 8, 48), stone); ftnLip.rotation.x = -Math.PI / 2; ftnLip.position.y = 1.0; f.add(ftnLip);
+    const ftnFloor = new THREE.Mesh(scaleUV(new THREE.CircleGeometry(2.6, 40), 3, 3), pbr('w_tiles', { color: '#bfe3ee' })); ftnFloor.rotation.x = -Math.PI / 2; ftnFloor.position.y = 0.605; ftnFloor.receiveShadow = true; f.add(ftnFloor);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(2.58, 48), waterMaterial(TOWN.cx, TOWN.cz, 2.58, { foamW: 0.07, caustic: 0.55, alpha: 0.66, shallow: '#6fe0dc', deep: '#1f78c4' }));
+    water.rotation.x = -Math.PI / 2; water.position.y = 0.9; water.renderOrder = 2; f.add(water); W.fountainWater = water;
+    // animated translucent spray: jets arcing from the top bowl out into the basin + mist
+    const sprayMat = new THREE.MeshStandardMaterial({ color: '#d8f6ff', emissive: '#9fdcff', emissiveIntensity: 0.25, roughness: 0.1, transparent: true, opacity: 0.55, depthWrite: false });
+    const jets = [];
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2 + 0.2;
+      const p0 = new THREE.Vector3(Math.cos(a) * 0.22, 2.35, Math.sin(a) * 0.22), p1 = new THREE.Vector3(Math.cos(a) * 0.95, 2.95, Math.sin(a) * 0.95), p2 = new THREE.Vector3(Math.cos(a) * 1.75, 0.92, Math.sin(a) * 1.75);
+      const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+      const jm = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.035, 6, false), sprayMat); jm.renderOrder = 3; f.add(jm); jets.push(jm);
+    }
+    const dropsN = 90, dpos = new Float32Array(dropsN * 3), dseed = [];
+    for (let i = 0; i < dropsN; i++) dseed.push({ a: rnd() * 6.28, k: rnd(), sp: 0.7 + rnd() * 0.6, r: 1.4 + rnd() * 0.6 });
+    const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+    const drops = new THREE.Points(dg, new THREE.PointsMaterial({ color: '#eafaff', size: 0.09, transparent: true, opacity: 0.8, depthWrite: false })); drops.frustumCulled = false; drops.renderOrder = 3; f.add(drops);
+    const rippleRings = [];
+    for (let i = 0; i < 3; i++) { const rr = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 40), new THREE.MeshBasicMaterial({ color: '#f0fcff', transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide })); rr.rotation.x = -Math.PI / 2; rr.position.y = 0.915; rr.renderOrder = 3; f.add(rr); rippleRings.push(rr); }
+    const mist = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshBasicMaterial({ color: '#e8f8ff', transparent: true, opacity: 0.16, depthWrite: false })); mist.position.y = 2.55; f.add(mist);
+    W.fountainFx = (dt, t) => {
+      const arr = dg.attributes.position.array;
+      for (let i = 0; i < dropsN; i++) {
+        const d = dseed[i]; const u = (t * d.sp + d.k) % 1;
+        // along the jet arc (quadratic bezier), then splash
+        const a = d.a, r0 = 0.22, r1 = 0.95, r2 = d.r;
+        const rr = (1 - u) * (1 - u) * r0 + 2 * (1 - u) * u * r1 + u * u * r2;
+        const yy = (1 - u) * (1 - u) * 2.35 + 2 * (1 - u) * u * 2.95 + u * u * 0.92;
+        arr[i * 3] = Math.cos(a) * rr; arr[i * 3 + 1] = yy; arr[i * 3 + 2] = Math.sin(a) * rr;
+      }
+      dg.attributes.position.needsUpdate = true;
+      sprayMat.opacity = 0.5 + Math.sin(t * 5.0) * 0.07;
+      rippleRings.forEach((rr, i) => { const u = (t * 0.55 + i / 3) % 1; rr.scale.setScalar(0.3 + u * 1.5); rr.material.opacity = 0.45 * (1 - u); });
+      mist.scale.setScalar(1 + Math.sin(t * 1.7) * 0.12);
+    };
     const col = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 1.6, 14), stone); col.position.y = 1.1; f.add(col);
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.8, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), stone); bowl.rotation.x = Math.PI; bowl.position.y = 2.0; f.add(bowl);
     const cat = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), stone); cat.position.y = 2.2; f.add(cat);
@@ -1027,20 +1189,22 @@ export function createWorld(ctx) {
     const g = grp('lake', LAKE.cx, LAKE.cz, 34);
     const sand = new THREE.Mesh(new THREE.CircleGeometry(1, 48), M.dirt()); sand.scale.set(LAKE.rx + 3, LAKE.rz + 3, 1); sand.rotation.x = -Math.PI / 2; sand.position.set(LAKE.cx, -0.004, LAKE.cz); sand.receiveShadow = true; g.add(sand);
     scaleUV(sand.geometry, 10, 10);
-    const water = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshStandardMaterial({ color: '#3d9fd8', roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.9, normalMap: tx('w_tiles_n', false), normalScale: new THREE.Vector2(0.15, 0.15) }));
-    water.scale.set(LAKE.rx, LAKE.rz, 1); water.rotation.x = -Math.PI / 2; water.position.set(LAKE.cx, 0.02, LAKE.cz); water.userData.keep = true; g.add(water); W.lakeWater = water;
+    const lakeBed = new THREE.Mesh(scaleUV(new THREE.CircleGeometry(1, 48), 9, 9), pbr('w_dirt', { color: '#b9b39a' })); lakeBed.scale.set(LAKE.rx, LAKE.rz, 1); lakeBed.rotation.x = -Math.PI / 2; lakeBed.position.set(LAKE.cx, 0.0, LAKE.cz); lakeBed.receiveShadow = true; g.add(lakeBed);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(1, 72), waterMaterial(LAKE.cx, LAKE.cz, LAKE.rx, { radiusZ: LAKE.rz, foamW: 0.045, caustic: 0.45, alpha: 0.74, shallow: '#62d2c8', deep: '#12539f' }));
+    water.scale.set(LAKE.rx, LAKE.rz, 1); water.rotation.x = -Math.PI / 2; water.position.set(LAKE.cx, 0.34, LAKE.cz); water.renderOrder = 2; water.userData.keep = true; g.add(water); W.lakeWater = water;
+    water.material.uniforms.uDock.value.set(LAKE.cx - 1.2, LAKE.cx + 1.2, LAKE.cz + 4, LAKE.cz + LAKE.rz + 1.5);
     // the dock goes out over the water (a hole in the lake's collider lets cats walk on it)
     const dz0 = LAKE.cz + LAKE.rz + 1.5, dz1 = LAKE.cz + 4, dx = LAKE.cx;
     const plank = plankM();
-    tbox(g, dx, 0.1, (dz0 + dz1) / 2, 2.4, 0.15, dz0 - dz1, plank, 1);
-    for (let z = dz1 + 0.3; z < dz0; z += 2) for (const s of [-1, 1]) tbox(g, dx + s * 1.1, -0.4, z, 0.16, 0.6, 0.16, woodM(), 1);
-    topC(dx - 1.2, dx + 1.2, dz1, dz0, 0.25, 'dock');
+    tbox(g, dx, 0.1, (dz0 + dz1) / 2, 2.4, 0.34, dz0 - dz1, plank, 1);   // deck top 0.44, above the raised lake water (0.34)
+    for (let z = dz1 + 0.3; z < dz0; z += 2) for (const s of [-1, 1]) tbox(g, dx + s * 1.1, -0.4, z, 0.16, 0.8, 0.16, woodM(), 1);
+    topC(dx - 1.2, dx + 1.2, dz1, dz0, 0.44, 'dock');
     ellipses.push({ water: true, cx: LAKE.cx, cz: LAKE.cz, rx: LAKE.rx - 0.3, rz: LAKE.rz - 0.3, holes: [{ x0: dx - 1.2, x1: dx + 1.2, z0: dz1, z1: dz0 + 1 }] });
     // dock end: things that can roll into... no, they stop at the edge (kid-safe: nothing is lost)
     benchP(g, dx, dz1 + 1.2, Math.PI);
     hideBox(g, dx + 0.6, dz1 + 3.0);
     // lily pads, reeds and rocks around the shore
-    for (let i = 0; i < 16; i++) { const a = rnd() * 6.28, rr = 0.5 + rnd() * 0.4; const lily = new THREE.Mesh(new THREE.CircleGeometry(0.5 + rnd() * 0.3, 14, 0.3, Math.PI * 1.8), mat('#5fae55')); lily.rotation.x = -Math.PI / 2; lily.position.set(LAKE.cx + Math.cos(a) * LAKE.rx * rr, 0.04, LAKE.cz + Math.sin(a) * LAKE.rz * rr); g.add(lily); }
+    for (let i = 0; i < 16; i++) { const a = rnd() * 6.28, rr = 0.5 + rnd() * 0.4; const lily = new THREE.Mesh(new THREE.CircleGeometry(0.5 + rnd() * 0.3, 14, 0.3, Math.PI * 1.8), mat('#5fae55')); lily.rotation.x = -Math.PI / 2; lily.position.set(LAKE.cx + Math.cos(a) * LAKE.rx * rr, 0.355, LAKE.cz + Math.sin(a) * LAKE.rz * rr); g.add(lily); }
     const reeds = []; for (let i = 0; i < 40; i++) { const a = rnd() * 6.28; const x = LAKE.cx + Math.cos(a) * (LAKE.rx + 1), z = LAKE.cz + Math.sin(a) * (LAKE.rz + 1); if (Math.abs(x - dx) < 3 && z > LAKE.cz) continue; reeds.push({ x, z, s: 0.5 + rnd() * 0.3 }); }
     plantTrees('lake', 'bush_b', reeds);
     const tr = []; for (let i = 0; i < 26; i++) { const a = i / 26 * 6.28; const x = LAKE.cx + Math.cos(a) * (LAKE.rx + 7 + rnd() * 6), z = LAKE.cz + Math.sin(a) * (LAKE.rz + 6 + rnd() * 5); if (z > LAKE.cz + LAKE.rz && Math.abs(x - dx) < 6) continue; if (z > BOUNDS.z0 + 2) tr.push({ x, z, s: 0.9 + rnd() * 0.5 }); }
@@ -1339,13 +1503,33 @@ export function createWorld(ctx) {
 
   // ------------------------------------------------------------------ fish pond (boop the jumping fish, kid-safe)
   function buildPond(parent) {
-    const w = new THREE.Mesh(new THREE.CircleGeometry(POND.r, 40), new THREE.MeshStandardMaterial({ color: '#4fb3e8', roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 }));
-    w.rotation.x = -Math.PI / 2; w.position.set(POND.x, 0.02, POND.z); parent.add(w); W.pondWater = w;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(POND.r + 0.15, 0.28, 8, 40), mat('#b8b2a6')); rim.rotation.x = -Math.PI / 2; rim.position.set(POND.x, 0.05, POND.z); parent.add(rim);
+    // pebble / stone bed under the translucent water (visible through the ripples)
+    const bed = new THREE.Mesh(scaleUV(new THREE.CircleGeometry(POND.r + 0.05, 40), 3, 3), pbr('w_dirt', { color: '#c8bfa4' }));
+    bed.rotation.x = -Math.PI / 2; bed.position.set(POND.x, 0.004, POND.z); bed.receiveShadow = true; parent.add(bed);
+    const pebGeo = new THREE.SphereGeometry(1, 8, 6), pebCols = ['#9a948a', '#b7ab97', '#7f8488', '#c9bda5', '#8d7f6c', '#a9a294'];
+    const pebbles = new THREE.InstancedMesh(pebGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 }), 70);
+    { const mm = new THREE.Matrix4(), q = new THREE.Quaternion(), cc = new THREE.Color();
+      for (let i = 0; i < 70; i++) { const a = rnd() * 6.28, rr = Math.sqrt(rnd()) * (POND.r - 0.15), sxy = 0.09 + rnd() * 0.13;
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+        mm.compose(new THREE.Vector3(POND.x + Math.cos(a) * rr, 0.01, POND.z + Math.sin(a) * rr), q, new THREE.Vector3(sxy * (0.8 + rnd() * 0.5), sxy * 0.45, sxy));
+        pebbles.setMatrixAt(i, mm); pebbles.setColorAt(i, cc.set(pebCols[i % pebCols.length])); }
+      pebbles.instanceMatrix.needsUpdate = true; if (pebbles.instanceColor) pebbles.instanceColor.needsUpdate = true; }
+    pebbles.receiveShadow = true; parent.add(pebbles);
+    const w = new THREE.Mesh(new THREE.CircleGeometry(POND.r + 0.08, 56), waterMaterial(POND.x, POND.z, POND.r + 0.08, { foamW: 0.07, caustic: 0.6, alpha: 0.68, shallow: '#5fdcd4', deep: '#1668b8' }));
+    w.rotation.x = -Math.PI / 2; w.position.set(POND.x, 0.3, POND.z); w.renderOrder = 2; parent.add(w); W.pondWater = w;
+    // natural stone rim (real stone texture) raised so it holds the deeper water
+    const rim = new THREE.Mesh(scaleUV(new THREE.TorusGeometry(POND.r + 0.15, 0.3, 10, 48), 8, 1), pbr('stone', { color: '#d8d2c6', rough: 0.85 })); rim.rotation.x = -Math.PI / 2; rim.position.set(POND.x, 0.1, POND.z); rim.castShadow = true; rim.receiveShadow = true; parent.add(rim);
+    const rimStones = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), pbr('stone', { color: '#cfc8ba', rough: 0.9 }), 26);
+    { const mm = new THREE.Matrix4(), q = new THREE.Quaternion();
+      for (let i = 0; i < 26; i++) { const a = i / 26 * 6.28 + rnd() * 0.1, sxy = 0.2 + rnd() * 0.1;
+        q.setFromEuler(new THREE.Euler(rnd(), rnd() * 6.28, rnd()));
+        mm.compose(new THREE.Vector3(POND.x + Math.cos(a) * (POND.r + 0.16), 0.2 + rnd() * 0.04, POND.z + Math.sin(a) * (POND.r + 0.16)), q, new THREE.Vector3(sxy * 1.3, sxy * 0.75, sxy));
+        rimStones.setMatrixAt(i, mm); } }
+    rimStones.castShadow = true; rimStones.receiveShadow = true; parent.add(rimStones);
     circles.push({ x: POND.x, z: POND.z, r: POND.r - 0.1, h: 9, water: true });   // pond water: walkable (splash/swim)
     for (let i = 0; i < 6; i++) {
       const lily = new THREE.Mesh(new THREE.CircleGeometry(0.4 + rnd() * 0.2, 16, 0.3, Math.PI * 1.8), mat('#5fae55'));
-      lily.rotation.x = -Math.PI / 2; const a = rnd() * 6.28, rr = rnd() * (POND.r - 1); lily.position.set(POND.x + Math.cos(a) * rr, 0.04, POND.z + Math.sin(a) * rr); parent.add(lily);
+      lily.rotation.x = -Math.PI / 2; const a = rnd() * 6.28, rr = rnd() * (POND.r - 1); lily.position.set(POND.x + Math.cos(a) * rr, 0.315, POND.z + Math.sin(a) * rr); parent.add(lily);
     }
     const fishMat = new THREE.MeshStandardMaterial({ color: '#ff9a3c', roughness: 0.5 });
     for (let i = 0; i < 5; i++) {
@@ -1617,6 +1801,7 @@ export function createWorld(ctx) {
   let tvT = 0, cullT = 0;
   W.update = function (dt, hooks) {
     const c = ctx.getCat(); const t = performance.now() / 1000;
+    updateWaterLook(dt);
     updateExtras(dt, c, hooks);
     if (W.treehouseBuilt) { try { updateGiantTreehouse(dt, { getCat: ctx.getCat, soundOn: ctx.soundOn, camera: ctx.camera, sparkle: hooks && hooks.sparkle }); } catch (e) { console.warn('treehouse update', e); } }
     // stream areas when you walk close
@@ -1635,7 +1820,8 @@ export function createWorld(ctx) {
       f.a += f.sp * dt; const x = POND.x + Math.cos(f.a) * f.r, z = POND.z + Math.sin(f.a) * f.r;
       if (f.jump > 0) f.jump -= dt;
       const jy = f.jump > 0 ? Math.sin((1 - f.jump / 0.9) * Math.PI) * 1.0 : 0;
-      f.obj.position.set(x, -0.02 + jy, z); f.obj.rotation.y = -f.a; f.obj.rotation.x = f.jump > 0 ? -0.6 + (1 - f.jump / 0.9) * 1.2 : 0;
+      f.obj.position.set(x, 0.1 + jy * 1.15, z);   // swim above the pebble bed, under the translucent surface
+      f.obj.rotation.y = -f.a; f.obj.rotation.x = f.jump > 0 ? -0.6 + (1 - f.jump / 0.9) * 1.2 : 0;
       if (f.jump <= 0 && Math.random() < dt * 0.04) f.jump = 0.9;
     }
     // coins + yarn + hoops spin and collect

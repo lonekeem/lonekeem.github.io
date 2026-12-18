@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218ws';
-import { createCatcherNav } from './nav.js?v=20261218ws';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218ws';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218ws';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218ws';
+import { createWorld } from './world.js?v=20261218ws2';
+import { createCatcherNav } from './nav.js?v=20261218ws2';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218ws2';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218ws2';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218ws2';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -8232,6 +8232,25 @@ function waterTrack(key, x, z, moved, w, surfY, allowSound) {
   } else WATER.tracked.set(key, { inside, x, z, acc: 0 });
   return inside;
 }
+// soft white waterline ripple / foam ring at the surface around each wading cat & catcher
+const waterlines = new Map();
+let wlGeo = null, wlMat = null;
+function waterlineUpdate(key, on, x, z, surfY, rad) {
+  let wl = waterlines.get(key);
+  if (!on) { if (wl) wl.m.visible = false; return; }
+  if (!wlGeo) {
+    wlGeo = new THREE.RingGeometry(0.78, 1.0, 36);
+    wlMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform float uTime; varying vec2 vUv; void main(){ float a = atan(vUv.y - 0.5, vUv.x - 0.5); float rr = length(vUv - 0.5) * 2.0; float wob = 0.5 + 0.5 * sin(a * 7.0 + uTime * 3.0) * sin(a * 3.0 - uTime * 2.1); float band = smoothstep(0.78, 0.86, rr) * (1.0 - smoothstep(0.93, 1.0, rr)); float al = band * (0.45 + 0.4 * wob); gl_FragColor = vec4(0.95, 0.99, 1.0, al);\n#include <colorspace_fragment>\n }',
+    });
+  }
+  if (!wl) { const m = new THREE.Mesh(wlGeo, wlMat); m.rotation.x = -Math.PI / 2; m.renderOrder = 4; scene.add(m); wl = { m }; waterlines.set(key, wl); }
+  wlMat.uniforms.uTime.value = WATER.t;
+  const pulse = 1 + Math.sin(WATER.t * 2.6 + x) * 0.05;
+  wl.m.visible = true; wl.m.position.set(x, surfY + 0.012, z); wl.m.scale.setScalar(rad * pulse);
+}
 function waterSinkFor(w) { return w.kind === 'fountain' ? 0.07 : 0.15; }
 function updateWater(dt) {
   if (!W.waterAt) return;
@@ -8247,7 +8266,8 @@ function updateWater(dt) {
     waterTrack('player', cat.pos.x, cat.pos.z, moved > 3 ? 0 : moved, inW ? w : null, w ? w.surface : 0.04, true);
     WATER.playerIn = inW ? w.kind : null;
     cat.inWater = inW;
-    if (inW) cat.root.position.y = cat.pos.y - waterSinkFor(w) + bob;   // wading: lower only the visual mesh
+    waterlineUpdate('player', inW, cat.pos.x, cat.pos.z, w ? w.surface : 0.3, 0.62);
+    if (inW) cat.root.position.y = cat.pos.y + bob * 0.6;   // wading: feet stay on the bed so the raised translucent water covers legs & belly
   }
   // ---- NPC pet cats (sisters etc.) ----
   for (const n of npcs) {
@@ -8262,7 +8282,8 @@ function updateWater(dt) {
     const inW = !!(w && Math.abs(n.pos.y - w.y) < 0.25 && !(n.acHeld));
     waterTrack(key, n.pos.x, n.pos.z, moved > 3 ? 0 : moved, inW ? w : null, w ? w.surface : 0.04, false);
     n.inWater = inW;
-    if (inW && n.root.visible) n.root.position.y = n.pos.y - waterSinkFor(w) + Math.sin(WATER.t * 3.2 + 1.3) * 0.03;
+    waterlineUpdate(key, inW && n.root.visible, n.pos.x, n.pos.z, w ? w.surface : 0.3, 0.58);
+    if (inW && n.root.visible) n.root.position.y = n.pos.y + Math.sin(WATER.t * 3.2 + 1.3) * 0.018;
     else if (n.root.position.y !== n.pos.y && !inW) n.root.position.y = n.pos.y;
   }
   // ---- Animal Catchers ----
@@ -8275,9 +8296,10 @@ function updateWater(dt) {
       const moved = prev ? Math.hypot(c.x - prev.x, c.z - prev.z) : 0;
       waterTrack(key, c.x, c.z, moved > 3 ? 0 : moved, w, w ? w.surface : 0.04, false);
       c.inWater = !!w;
+      waterlineUpdate(key, !!w && c.P.root.visible, c.x, c.z, w ? w.surface : 0.3, 0.6);
       if (w && c.P.root.visible) {
         const base = w.kind === 'fountain' ? 0.6 : groundY(c.x, c.z);
-        c.P.root.position.y = base - (w.kind === 'fountain' ? 0.1 : 0.22) + Math.sin(WATER.t * 3.0 + i) * 0.025;
+        c.P.root.position.y = base + Math.sin(WATER.t * 3.0 + i) * 0.015;   // boots on the bed; water covers boots & shins
       }
     });
   }
