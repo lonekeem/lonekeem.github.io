@@ -3,10 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#bfe3f5">
-<title>Cat House (working title)</title>
-<link rel="stylesheet" href="style.css?v=20261218a">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
+<meta name="theme-color" content="#ffd98a">
+<title>Purrvale</title>
+<meta name="description" content="Purrvale — a cute, cozy pet adventure with Luna, Lexie, Lavender and all their animal friends. By Lone Keem Studios.">
+<meta name="apple-mobile-web-app-title" content="Purrvale">
+<meta name="application-name" content="Purrvale">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css?v=20261218b">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/icons/favicon.png?v=20261218b">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png?v=20261218b">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261218b">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
 </script>
@@ -155,7 +164,7 @@
 <div id="credits" class="screen hidden">
   <div class="card small">
     <h2>ℹ️ Credits</h2>
-    <p>Cat House (working title) — Lone Keem Studios</p>
+    <p>Purrvale — Lone Keem Studios</p>
     <p>Luna, Lexie, Lavender and furniture: 3D models made with Meshy</p><p>Stone texture: ambientCG (CC0)</p>
     <p>House, furniture, food and yard: Kenney Furniture Kit, Nature Kit and Food Kit (kenney.nl), CC0</p>
     <p>Made with three.js (MIT)</p>
@@ -166,12 +175,13 @@
 
 <div id="loading" class="hidden">
   <div class="ldBokeh"></div>
+  <div class="ldBrand"><span class="ldSpark s1">✨</span><img class="ldBadge" src="assets/icons/icon-192.png?v=20261218b" alt="" width="96" height="96"><span class="ldSpark s2">🐾</span><div class="ldName">Purrvale</div></div>
   <div class="tipCard cozyCard">
     <div class="tipHead"><span>💡</span> Cat Tip</div>
     <div id="tip"><span id="tipIco">🐾</span><span id="tipText"></span></div>
     <img id="tipPic" alt="" src="assets/pics/luna.webp">
   </div>
-  <div class="ldBarWrap"><div id="loadbar"><div></div><span class="loadPaw">🧶</span></div><div id="loadPct">0%</div></div>
+  <div class="ldBarWrap"><div id="loadbar"><div></div><span class="loadPaw">🧶</span></div><div class="ldStatusRow"><span id="loadStatus">Waking up the pets… 🐾</span><span id="loadPct">0%</span></div></div>
 </div>
 
 <!-- Tutorial -->
@@ -196,8 +206,8 @@
   </div>
   <div class="titleWrap">
     <div class="titleCats"><img src="assets/pics/lexie.webp" alt=""><img src="assets/pics/luna.webp" alt="" class="mid"><img src="assets/pics/lavender.webp" alt=""></div>
-    <h1 class="gameTitle">Cat House</h1>
-    <p class="sub">working title</p>
+    <div class="logoLockup"><img class="logoBadge" src="assets/icons/icon-192.png?v=20261218b" alt="" width="84" height="84"><h1 class="gameTitle"><span class="gtPaw" aria-hidden="true">🐾</span>Purrvale<span class="gtSpark" aria-hidden="true">✨</span></h1></div>
+    <p class="sub">🐾 Luna, Lexie &amp; Lavender's sunny pet valley ✨</p>
     <div class="titleBtns">
       <button id="btnTitlePlay" class="picBtn bigPlay" aria-label="play alone"><span class="pbIco">🐱</span><span class="pbLbl">Play Alone</span></button>
       <button id="btnTitleMp" class="picBtn bigPlay mpPlay" aria-label="play together"><span class="pbIco">🌍</span><span class="pbLbl">Play Together</span><span class="mpOnlineBadge" id="mpTitleOnline">🟢 Open</span></button>
@@ -314,6 +324,42 @@
   <div id="wheelBubbles"></div>
 </div>
 
-<script type="module" src="js/game.js?v=20261218a"></script>
+<!-- Always-sideways: friendly rotate reminder on phones held upright -->
+<div id="rotateOverlay" class="hidden" role="dialog" aria-label="Turn your phone sideways">
+  <div class="rotCard">
+    <img class="rotBadge" src="assets/icons/icon-192.png?v=20261218b" alt="" width="72" height="72">
+    <div class="rotVisual" aria-hidden="true"><div class="rotPhone"><i></i></div><div class="rotArrow">↻</div></div>
+    <p class="rotTitle">Turn your phone sideways!</p>
+    <p class="rotSub">🐾 Purrvale is best played sideways 🐾</p>
+  </div>
+</div>
+<script>
+// Purrvale: ask for landscape where the browser allows it (installed app / fullscreen); never throws.
+(function () {
+  function lockLand() { try { var o = screen.orientation; if (o && o.lock) { var p = o.lock('landscape'); if (p && p.catch) p.catch(function () {}); } } catch (e) {} }
+  function checkRotate() {
+    var ov = document.getElementById('rotateOverlay'); if (!ov) return;
+    var portrait = window.innerHeight > window.innerWidth;
+    var touch = false;
+    try { touch = (window.matchMedia && (matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches)) || navigator.maxTouchPoints > 0; } catch (e) {}
+    var narrow = Math.min(window.innerWidth, window.innerHeight) <= 600;
+    var mobile = touch || narrow || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    // desktop windows (mouse, wide) are never blocked
+    var desktop = false;
+    try { desktop = matchMedia('(pointer: fine)').matches && matchMedia('(hover: hover)').matches && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''); } catch (e) {}
+    ov.classList.toggle('hidden', !(portrait && mobile && !desktop));
+  }
+  window.__purrvaleRotateCheck = checkRotate;
+  lockLand();
+  window.addEventListener('resize', checkRotate);
+  window.addEventListener('orientationchange', function () { setTimeout(checkRotate, 120); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', checkRotate);
+  var firstTap = function () { lockLand(); document.removeEventListener('pointerdown', firstTap, true); document.removeEventListener('touchend', firstTap, true); };
+  document.addEventListener('pointerdown', firstTap, true);
+  document.addEventListener('touchend', firstTap, true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checkRotate); else checkRotate();
+})();
+</script>
+<script type="module" src="js/game.js?v=20261218b"></script>
 </body>
 </html>

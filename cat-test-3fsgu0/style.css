@@ -777,3 +777,70 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 .mpWorldRow.full .mwBar i { background: #ff5f6d; }
 .mpWorldRow.here { border-color: #2fbf5b; background: linear-gradient(180deg, #efffee, #cdf5c8); box-shadow: 0 4px 0 #7fbf62; }
 .mpFriendToggle { margin: 2px auto 10px; }
+
+/* ===================== Purrvale branding (GFA-18) ===================== */
+:root { --pvInk: #6b3a1e; --pvPink: #ff7fb6; --pvPinkD: #d94f8c; }
+
+/* ---- loading screen: sunny Purrvale ---- */
+#loading:not(.inGame) { background: radial-gradient(circle at 50% 0%, #fff6c9 0%, #ffe29a 28%, #ffd1e6 62%, #bfe9ff 100%) !important; }
+#loading .ldBrand { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; margin-bottom: 26px; }
+#loading .ldBadge { width: 104px; height: 104px; border-radius: 28px; border: 5px solid #fff; box-shadow: 0 6px 0 #f0a93a, 0 12px 24px #0002; animation: pvBounce 1.6s ease-in-out infinite; background: #fff; }
+#loading .ldName { margin-top: 8px; font: 900 clamp(34px, 6vw, 52px)/1 ui-rounded, "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif; letter-spacing: 1px; color: #fff; -webkit-text-stroke: 2px #e0609a; paint-order: stroke fill; text-shadow: 0 4px 0 #d94f8c, 0 8px 16px #0002; }
+#loading .ldSpark { position: absolute; top: 6px; font-size: 28px; animation: pvTwinkle 1.8s ease-in-out infinite; }
+#loading .ldSpark.s1 { left: calc(50% - 92px); } #loading .ldSpark.s2 { right: calc(50% - 92px); top: 60px; animation-delay: .9s; }
+@keyframes pvBounce { 0%,100% { transform: translateY(0) scale(1); } 40% { transform: translateY(-12px) scale(1.04); } 60% { transform: translateY(-6px) scale(1.02); } }
+@keyframes pvTwinkle { 0%,100% { transform: scale(.8) rotate(-10deg); opacity: .6; } 50% { transform: scale(1.2) rotate(10deg); opacity: 1; } }
+#loading .tipCard { background: #ffffffd9; border: 4px solid #fff; border-radius: 34px; box-shadow: 0 6px 0 #ffc4df, 0 12px 26px #0002; }
+#loading #loadbar { background: #fff7fb; box-shadow: 0 0 0 4px #ffb3d4, 0 6px 0 4px #d94f8c44; border-radius: 24px; overflow: visible; }
+#loading #loadbar div { background: repeating-linear-gradient(45deg, #ffc93c 0 14px, #ffd966 14px 28px); background-size: 40px 40px; animation: pvStripe 1s linear infinite; transition: width .25s ease; }
+@keyframes pvStripe { from { background-position: 0 0; } to { background-position: 40px 0; } }
+#loading .loadPaw { animation: pvPawBob .9s ease-in-out infinite; }
+@keyframes pvPawBob { 0%,100% { margin-top: 0; } 50% { margin-top: -5px; } }
+.ldStatusRow { display: flex; justify-content: space-between; align-items: center; width: min(420px, 80vw); margin-top: 10px; gap: 10px; }
+#loadStatus { font: 900 19px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; color: #7a3e62; background: #ffffffc9; border: 3px solid #fff; border-radius: 999px; padding: 4px 16px; box-shadow: 0 3px 0 #ffc4df; }
+.ldStatusRow #loadPct { margin-top: 0; font-size: 20px; color: #7a3e62; }
+#loading.inGame .ldBrand { display: none; }
+@media (max-height: 430px) {
+  #loading .ldBrand { flex-direction: row; gap: 12px; margin-bottom: 18px; }
+  #loading .ldBadge { width: 64px; height: 64px; border-radius: 18px; }
+  #loading .ldName { margin-top: 0; font-size: 36px; }
+  #loading .ldSpark.s1 { left: -34px; } #loading .ldSpark.s2 { right: -34px; top: 30px; }
+  #loadStatus { font-size: 16px; }
+}
+
+/* ---- title screen: Purrvale logo lockup ---- */
+#title .titleWrap { background: #ffffffa8 !important; border: 4px solid #fff !important; border-radius: 40px !important; padding: 12px 30px 18px !important; box-shadow: 0 7px 0 #ffc9e2, 0 16px 34px #0002 !important; backdrop-filter: blur(3px); }
+.logoLockup { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.logoBadge { width: 84px; height: 84px; border-radius: 24px; border: 4px solid #fff; box-shadow: 0 5px 0 #f0a93a, 0 10px 18px #0002; background: #fff; animation: pvBounce 2.4s ease-in-out infinite; }
+#title .gameTitle { font: 900 clamp(52px, 9vw, 84px)/1.05 ui-rounded, "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif; letter-spacing: 1px; color: #fff !important; -webkit-text-stroke: 3px #e0609a; paint-order: stroke fill; text-shadow: 0 5px 0 #d94f8c, 0 9px 0 #b83a74, 0 14px 22px #0003 !important; position: relative; }
+#title .gameTitle .gtPaw { font-size: .45em; -webkit-text-stroke: 0; text-shadow: none; display: inline-block; transform: rotate(-18deg); margin-right: 4px; vertical-align: .35em; }
+#title .gameTitle .gtSpark { font-size: .45em; -webkit-text-stroke: 0; text-shadow: none; display: inline-block; vertical-align: .6em; animation: pvTwinkle 1.8s ease-in-out infinite; }
+#title .titleCats img { animation: bob 2.2s ease-in-out infinite; }
+#title .titleCats img.mid { animation-delay: .35s; }
+#title .titleCats img:last-child { animation-delay: .7s; }
+#title .sub { display: inline-block; margin: 8px auto 4px; padding: 4px 18px; border-radius: 999px; background: #fff3c4; border: 3px solid #fff; box-shadow: 0 3px 0 #f0c04a; color: #7a4a12 !important; font: 900 16px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; }
+#title .picBtn.bigPlay { border-radius: 32px; min-width: 220px; box-shadow: 0 8px 0 #6fb552, 0 12px 20px #0002; }
+#title .picBtn.bigPlay.mpPlay { box-shadow: 0 8px 0 #2a86c9, 0 12px 20px #0002; }
+#title .picBtn.bigPlay .pbLbl { font-family: ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; font-weight: 900; }
+@media (max-height: 430px) {
+  #title .titleWrap { padding: 6px 22px 10px !important; border-radius: 30px !important; }
+  .logoBadge { width: 58px; height: 58px; border-radius: 16px; }
+  #title .gameTitle { font-size: 50px; }
+  #title .titleCats img { width: 64px; height: 64px; } #title .titleCats img.mid { width: 84px; height: 84px; }
+  #title .sub { font-size: 13px; margin: 4px auto 2px; }
+}
+
+/* ---- rotate overlay: always sideways on phones ---- */
+#rotateOverlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, #fff6c9 0%, #ffd98a 40%, #ffc2df 100%); padding: 16px; box-sizing: border-box; touch-action: none; }
+#rotateOverlay.hidden { display: none !important; }
+.rotCard { text-align: center; background: #ffffffd9; border: 5px solid #fff; border-radius: 40px; padding: 18px 28px 22px; box-shadow: 0 8px 0 #f0a93a, 0 16px 30px #0002; max-width: 92vw; }
+.rotBadge { width: 72px; height: 72px; border-radius: 20px; border: 4px solid #fff; box-shadow: 0 4px 0 #f0a93a; }
+.rotVisual { position: relative; display: flex; align-items: center; justify-content: center; gap: 18px; margin: 10px 0 6px; height: 130px; }
+.rotPhone { width: 62px; height: 112px; border-radius: 14px; border: 5px solid #6b4b8a; background: linear-gradient(#bfe9ff, #d9f7c8); position: relative; animation: pvTilt 2.2s ease-in-out infinite; box-shadow: 0 4px 10px #0002; }
+.rotPhone i { position: absolute; left: 50%; bottom: 5px; width: 18px; height: 4px; border-radius: 3px; background: #6b4b8a; transform: translateX(-50%); }
+.rotArrow { font-size: 64px; color: #e0609a; font-weight: 900; animation: pvArrow 2.2s ease-in-out infinite; line-height: 1; }
+@keyframes pvTilt { 0%, 20% { transform: rotate(0deg); } 55%, 85% { transform: rotate(90deg); } 100% { transform: rotate(0deg); } }
+@keyframes pvArrow { 0%, 20% { transform: scale(1); opacity: .7; } 55%, 85% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1); opacity: .7; } }
+.rotTitle { margin: 6px 0 4px; font: 900 clamp(28px, 7vw, 40px)/1.1 ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; color: #fff; -webkit-text-stroke: 2px #e0609a; paint-order: stroke fill; text-shadow: 0 4px 0 #d94f8c; }
+.rotSub { margin: 6px 0 0; display: inline-block; padding: 4px 16px; border-radius: 999px; background: #fff3c4; border: 3px solid #fff; font: 900 16px ui-rounded, system-ui, sans-serif; color: #7a4a12; }
+@media (max-height: 430px) { #rotateOverlay { display: none !important; } }

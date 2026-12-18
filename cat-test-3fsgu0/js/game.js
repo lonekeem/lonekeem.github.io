@@ -1,11 +1,11 @@
-// Cat House (working title) - single-player prototype
+// Purrvale - single-player + multiplayer
 // Static files only (GitHub Pages friendly). Three.js r187 vendored in ./vendor.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261217f';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261217i';
+import { createWorld } from './world.js?v=20261218b';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218b';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -107,7 +107,13 @@ function setLoad() {
   const b = document.querySelector('#loadbar div'); if (b) b.style.width = pct + '%';
   const pw = document.querySelector('#loading .loadPaw'); if (pw) pw.style.left = pct + '%';
   const pc = document.getElementById('loadPct'); if (pc) pc.textContent = pct + '%';
+  setLoadStatus(pct);
 }
+function setLoadStatus(pct) {
+  const st = document.getElementById('loadStatus'); if (!st) return;
+  st.textContent = pct >= 100 ? 'Welcome to Purrvale! ✨' : pct >= 94 ? 'Waking up the voices… 🎙️' : pct >= 70 ? 'Almost ready! 🌟' : pct >= 35 ? 'Fluffing the cushions… 🧶' : 'Waking up the pets… 🐾';
+}
+
 const F = n => 'assets/furniture/' + n + '.glb';
 const N = n => 'assets/nature/' + n + '.glb';
 const D = n => 'assets/food/' + n + '.glb';
@@ -3940,6 +3946,7 @@ function setLoadPct(pct) {
   const b = document.querySelector('#loadbar div'); if (b) b.style.width = pct + '%';
   const pw = document.querySelector('#loading .loadPaw'); if (pw) pw.style.left = pct + '%';
   const pc = $('loadPct'); if (pc) pc.textContent = pct + '%';
+  setLoadStatus(pct);
 }
 async function finishLoading() {
   loadFrozen = true;
@@ -6609,7 +6616,7 @@ document.addEventListener('visibilitychange', () => audioAway(document.hidden));
 addEventListener('pointerdown', () => { if (AUDIO_AWAY) audioAway(false); }, true);
 try {
   if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Cat House', artist: 'Music' });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Purrvale', artist: 'Music' });
     navigator.mediaSession.setActionHandler('pause', () => { save.music = false; persist(); for (const id of ['home', 'outdoor', 'play']) musPause(id); try { refreshSettings && refreshSettings(); } catch (e) {} });
     navigator.mediaSession.setActionHandler('play', () => { save.music = true; persist(); try { refreshSettings && refreshSettings(); } catch (e) {} });
   }
@@ -7063,3 +7070,34 @@ function closeClanModal() { $('clanModal').classList.add('hidden'); }
 if ($('btnClan')) $('btnClan').onclick = openClanModal;
 if ($('mpChip')) $('mpChip').onclick = openMpRoomsModal;
 if ($('btnClanClose')) $('btnClanClose').onclick = closeClanModal;
+
+// ---------- Purrvale welcome: ElevenLabs chime + "Welcome to Purrvale!" (Luna), once per visit ----------
+// Plays on the first tap on the title screen (Play Alone / Play Together / anywhere), inside the tap so iPhone allows sound.
+// Goes through VQ as a narrator-kind clip, so only one voice is ever heard; other narrator lines wait until it finishes.
+const PV_WELCOME = { done: false, playing: false, later: [] };
+function purrvaleWelcome() {
+  if (PV_WELCOME.done) return;
+  PV_WELCOME.done = true;
+  if (save.sound === false && save.narrator === false) return;
+  try {
+    const el = VQ.play('voice/purrvale/welcome-startup.mp3', 'narr');
+    PV_WELCOME.playing = true;
+    const fin = () => { if (!PV_WELCOME.playing) return; PV_WELCOME.playing = false; const q = PV_WELCOME.later.splice(0); if (q.length) { try { narrate(q[q.length - 1]); } catch (e) {} } };
+    el.addEventListener('ended', fin); el.addEventListener('error', fin);
+    const op = el.pause; el.pause = function () { op.call(el); fin(); };
+    setTimeout(fin, 9000);
+  } catch (e) { PV_WELCOME.playing = false; }
+}
+{
+  const _narratePV = narrate;
+  narrate = function (name) {
+    // first button-name line on the title screen: start the Purrvale welcome first, then say the button name after it
+    if (!PV_WELCOME.done && !$('title').classList.contains('hidden')) purrvaleWelcome();
+    if (PV_WELCOME.playing) { PV_WELCOME.later.push(name); return; }
+    return _narratePV(name);
+  };
+  const t = $('title');
+  // runs before the button-name narrator (registered later), so the welcome starts first and "Play" waits its turn
+  t.addEventListener('pointerdown', () => { try { ac(); } catch (e) {} purrvaleWelcome(); }, true);
+  t.addEventListener('click', () => purrvaleWelcome(), true);
+}
