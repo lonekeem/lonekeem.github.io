@@ -1768,6 +1768,9 @@ function separateCats() {
   if (typeof MISO !== 'undefined' && MISO && MISO.ready && MISO.root && MISO.root.visible) {
     items.push({ kind: 'miso', obj: MISO, x: MISO.x, z: MISO.z, y: MISO.root.position.y || 0, r: 0.27, sleep: false });
   }
+  if (typeof REX !== 'undefined' && REX && REX.ready && REX.root && REX.root.visible) {
+    items.push({ kind: 'rex', obj: REX, x: REX.x, z: REX.z, y: REX.root.position.y || 0, r: 0.36, sleep: false });
+  }
   const applyMove = (it, nx, nz) => {
     if (it.kind === 'player') {
       if (solidAt(nx, nz, cat.pos.y, cat.radius, cat)) return false;
@@ -1794,6 +1797,12 @@ function separateCats() {
     if (it.kind === 'miso') {
       const m = it.obj;
       if (!freeAt(nx, nz, 0.27) || W.inHome(nx, nz)) return false;
+      m.x = nx; m.z = nz; it.x = nx; it.z = nz;
+      return true;
+    }
+    if (it.kind === 'rex') {
+      const m = it.obj;
+      if (!freeAt(nx, nz, 0.34) || W.inHome(nx, nz)) return false;
       m.x = nx; m.z = nz; it.x = nx; it.z = nz;
       return true;
     }
@@ -7757,7 +7766,7 @@ const _unstuck = unstuck;
 unstuck = function (...a) { if ((a[0] === cat || a[0] === undefined) && (cat.caught || CATCH.inCage)) return; return _unstuck(...a); };
 function updateActs(dt) {
   if (!started) return;
-  try { makeFolk(); makeParkVisitors(); makeMiso(); makeCritters(); if (!HIDE.made && W.isAway()) makeHideout(); } catch (e) { console.warn(e); }
+  try { makeFolk(); makeParkVisitors(); makeMiso(); makeRex(); makeCritters(); if (!HIDE.made && W.isAway()) makeHideout(); } catch (e) { console.warn(e); }
   if (!playing) return;
   try { updateFishing(dt); } catch (e) { console.warn(e); }
   try { updateCritters(dt); } catch (e) { console.warn(e); }
@@ -7766,6 +7775,7 @@ function updateActs(dt) {
   try { updateFolk(dt); } catch (e) { console.warn(e); }
   try { updateParkVisitors(dt); } catch (e) { console.warn(e); }
   try { updateMiso(dt); } catch (e) { console.warn(e); }
+  try { updateRex(dt); } catch (e) { console.warn(e); }
   try { updateDecor(dt); } catch (e) { console.warn(e); }
   try { updateCatchers(dt); } catch (e) { console.warn(e); }
   try { if (npcLife) npcLife.update(dt); } catch (e) { console.warn(e); }
@@ -8391,6 +8401,90 @@ function updateMiso(dt) {
       const nx = M.x + dx / dd * sp * dt, nz = M.z + dz / dd * sp * dt;
       M.yaw = Math.atan2(dx, dz);
       if (freeAt(nx, nz, 0.28) && Math.hypot(nx - cat.pos.x, nz - cat.pos.z) > 0.62) { M.x = nx; M.z = nz; moving = true; }
+      else if (dc < 1.0) { M.wait = 0.8; }
+      else { M.wp = (M.wp + 1) % M.route.length; M.wait = 0.6; }
+    }
+  }
+  M.moving = moving;
+  M.root.position.set(M.x, groundY(M.x, M.z), M.z);
+  let dy = M.yaw - M.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  M.root.rotation.y += dy * Math.min(1, dt * 6);
+  const b = M.body;
+  if (M.hopT > 0) {
+    const k = 1 - M.hopT / 1.6;
+    b.position.y = Math.abs(Math.sin(k * Math.PI * 2)) * 0.12;
+    b.rotation.z = Math.sin(k * Math.PI * 4) * 0.08;
+    b.rotation.x = 0; b.scale.set(1, 1, 1);
+  } else if (moving) {
+    M.phase += dt * 11;
+    b.position.y = Math.abs(Math.sin(M.phase)) * 0.035;
+    b.rotation.z = Math.sin(M.phase) * 0.045;
+    b.rotation.x = Math.sin(M.phase * 2) * 0.02;
+    b.scale.set(1, 1, 1);
+  } else {
+    const br = Math.sin(M.t * 2.2);
+    b.position.y = 0;
+    b.rotation.z *= 0.85;
+    b.rotation.x = 0;
+    b.scale.set(1 - br * 0.008, 1 + br * 0.015, 1 - br * 0.008);
+  }
+}
+
+// ---------- Rex: the German Shepherd pet from After the Quiet (red collar), a friendly neighborhood dog ----------
+// Static (unrigged) Meshy model (faces +Z), so it gets a gentle procedural walk / idle / happy hop instead of skeletal clips.
+var REX = { ready: false, loading: false, root: null, body: null, x: 0, z: 0, yaw: 0, route: [], wp: 1, wait: 1.2, greetCd: 0, hopT: 0, phase: 0, moving: false, t: 0 };
+const REX_HEIGHT = 1.10;   // ear-tip height in metres, a bit taller than the sister cats (~0.93 m)
+function makeRex() {
+  if (REX.ready || REX.loading) return; REX.loading = true;
+  load('models/rex.glb').then(g => {
+    const root = new THREE.Group(); root.name = 'rex';
+    const body = new THREE.Group(); root.add(body);
+    const m = g.scene.clone(true);
+    m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+    const bb = new THREE.Box3().setFromObject(m);
+    const s = REX_HEIGHT / Math.max(0.01, bb.max.y - bb.min.y);
+    m.scale.multiplyScalar(s);
+    m.position.set(-(bb.min.x + bb.max.x) / 2 * s, -bb.min.y * s, -(bb.min.z + bb.max.z) / 2 * s);
+    body.add(m);
+    REX.route = [[-8.0, -16.9], [-5.0, -16.9], [-2.0, -16.9], [1.0, -16.9], [-2.0, -16.9], [-5.0, -16.9]];   // far sidewalk by the park entrance (away from Miso, in front of the Houses at x 31..37)
+    const [sx, sz] = REX.route[0];
+    REX.x = sx; REX.z = sz;
+    root.position.set(sx, groundY(sx, sz), sz);
+    scene.add(root);
+    Object.assign(REX, { ready: true, root, body, model: m });
+    window.__rex = REX;
+  }).catch(e => { REX.loading = false; console.warn('[rex]', e); });
+}
+function updateRex(dt) {
+  if (!started) return;
+  if (!REX.ready) { makeRex(); return; }
+  const M = REX, away = W.isAway();
+  M.root.visible = away;
+  if (!away) return;
+  M.t += dt;
+  M.greetCd -= dt;
+  const dc = Math.hypot(cat.pos.x - M.x, cat.pos.z - M.z);
+  let moving = false;
+  if (M.hopT <= 0 && dc < 2.8 && M.greetCd <= 0 && !cat.caught) {
+    M.hopT = 1.6; M.greetCd = 12;
+    spawnHeart(M.x, REX_HEIGHT + 0.25, M.z, '\u{1F43E}');
+    try { tone(760, 0.18, 'sine', 0.08, 260); } catch (e) {}
+  }
+  if (M.hopT > 0) {
+    M.hopT -= dt;
+    M.yaw = Math.atan2(cat.pos.x - M.x, cat.pos.z - M.z);
+  } else if (M.wait > 0) {
+    M.wait -= dt;
+    if (dc < 4.5) M.yaw = Math.atan2(cat.pos.x - M.x, cat.pos.z - M.z);
+  } else {
+    const [tx, tz] = M.route[M.wp];
+    const dx = tx - M.x, dz = tz - M.z, dd = Math.hypot(dx, dz);
+    if (dd < 0.3) { M.wp = (M.wp + 1) % M.route.length; M.wait = 1.8 + Math.random() * 1.6; }
+    else {
+      const sp = 0.85;
+      const nx = M.x + dx / dd * sp * dt, nz = M.z + dz / dd * sp * dt;
+      M.yaw = Math.atan2(dx, dz);
+      if (freeAt(nx, nz, 0.32) && Math.hypot(nx - cat.pos.x, nz - cat.pos.z) > 0.68) { M.x = nx; M.z = nz; moving = true; }
       else if (dc < 1.0) { M.wait = 0.8; }
       else { M.wp = (M.wp + 1) % M.route.length; M.wait = 0.6; }
     }
