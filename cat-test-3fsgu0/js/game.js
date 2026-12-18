@@ -10,6 +10,7 @@ import { createLights } from './lights.js?v=20261218r';
 import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218r';
 import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218r';
 import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218r';
+import { initActionPack } from './action_pack.js?v=20261218x';
 import { createNpcLife } from './npc_life.js?v=20261218v';
 let npcLife = null;
 //-----------------------------------------------------
@@ -2406,6 +2407,7 @@ function loop() {
   safe('camera', () => updateCamera(dt));
   safe('music', () => updateMusic(dt));
   safe('course', () => updateCourseAssist(dt));
+  if (ACTION_PACK) safe('actionPack', () => ACTION_PACK.update(dt));
   safe('acc', () => updateAccessories());
   safe('rewards', () => rwTick(dt));
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
@@ -8513,3 +8515,28 @@ function updateRex(dt) {
     b.scale.set(1 - br * 0.008, 1 + br * 0.015, 1 - br * 0.008);
   }
 }
+
+// ---------- Action Pack: Yarn/Balloon Flick, Park Boss, Super Cat Moves, Trampolines/Parkour, Pet Rescue Squad ----------
+var ACTION_PACK = null;
+try {
+  ACTION_PACK = initActionPack({
+    THREE, scene, cat, save, persist, colliders, W,
+    sfx, sparkle: (x, y, z, e) => spawnHeart(x, y, z, e),
+    blocked: (x, z, y) => blocked(x, z, y),
+    solidAt: (x, z, y, r) => !!solidAt(x, z, y, r, cat),
+    groundY: (x, z) => groundY(x, z),
+    level: () => playerLevel(),
+    isPlaying: () => started && playing,
+    outdoors: () => W.isAway() && !W.inBuilding(cat.pos.x, cat.pos.z),
+    busy: () => !!(CATCH.held || CATCH.inCage || nap.on),
+    npcs: () => npcs,
+    activeId: () => activeId,
+    catchers: () => CATCH.list,
+    captiveCount: () => (HIDE && HIDE.cages ? HIDE.cages.filter(k => k.captive).length : 0) + (CATCH.inCage ? 1 : 0),
+    bubble: (c, ico) => { try { const sp = emojiSprite(ico, 0.5); sp.position.set(c.x, 2.6, c.z); scene.add(sp); setTimeout(() => scene.remove(sp), 1600); } catch (e) {} },
+    updateCoins: () => updateWorldHud(),
+    updateStatus: () => updateStatus(),
+  });
+  const _apClaw = clawHit;
+  clawHit = function () { const h = _apClaw(); try { ACTION_PACK.onClaw(); } catch (e) {} return h; };
+} catch (e) { console.warn('[actionPack]', e); }

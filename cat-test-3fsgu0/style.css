@@ -1035,3 +1035,36 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
   #pauseMenu .menuGrid .picBtn { min-height: 70px; }
   #pauseMenu .menuGrid .picBtn .pbIco { font-size: 32px; }
 }
+
+/* ---------- Action Pack ---------- */
+#apBar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(10px, var(--sab)); z-index: 7; display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; }
+#apBar.apHide { display: none !important; }
+#apBar .apBtn { pointer-events: auto; border: 3px solid #fff; border-radius: 18px; box-shadow: 0 4px 0 #0003; cursor: pointer; touch-action: manipulation; font-family: inherit; }
+#apToggle { width: 52px; height: 52px; border-radius: 50% !important; font-size: 28px; background: radial-gradient(circle at 35% 30%, #fff6b0, #ffb52e); }
+#apBar.apOpen #apToggle { background: radial-gradient(circle at 35% 30%, #fff, #ffd86b); }
+#apMoves { display: flex; gap: 6px; padding: 6px; border-radius: 22px; background: rgba(255,255,255,0.55); backdrop-filter: blur(3px); }
+#apBar.apClosed #apMoves { display: none; }
+#apMoves .apBtn { position: relative; width: 62px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(#ffffff, #ffe9f6); overflow: hidden; padding: 0; }
+#apMoves .apIco { font-size: 28px; line-height: 1; }
+#apMoves small { font-size: 11px; font-weight: 900; color: #5b3fa6; }
+#apMoves .apBtn.on { background: linear-gradient(#e6fff4, #8ff0c8); box-shadow: 0 0 0 3px #2ecc8f, 0 4px 0 #0003; }
+#apMoves .apBtn.locked { filter: grayscale(0.7); opacity: 0.8; }
+#apMoves .apCd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(60, 40, 110, 0.35); pointer-events: none; }
+#apMoves .apLock { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 10px; font-weight: 900; background: #5b3fa6; color: #fff; border-radius: 8px; padding: 1px 4px; }
+#apMoves .apLock.hidden { display: none; }
+#apMoves .apSwap { position: absolute; top: -4px; left: -4px; font-style: normal; font-size: 16px; background: #fff; border: 2px solid #5fc4ff; border-radius: 50%; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; }
+#apToast { position: absolute; left: 50%; transform: translateX(-50%); top: 64px; z-index: 8; background: rgba(255,255,255,0.94); color: #4a2c55; font-weight: 900; font-size: 16px; padding: 8px 16px; border-radius: 18px; box-shadow: 0 4px 0 #0002; pointer-events: none; white-space: nowrap; }
+#apToast.hidden { display: none; }
+#apBossBar { position: absolute; left: 50%; transform: translateX(-50%); top: 10px; z-index: 6; width: min(340px, 44vw); background: rgba(255,255,255,0.9); border: 3px solid #fff; border-radius: 16px; padding: 4px 10px 7px; pointer-events: none; box-shadow: 0 4px 0 #0002; }
+#apBossBar.hidden { display: none; }
+#apBossBar .apBossName { font-weight: 900; color: #5b3fa6; font-size: 14px; text-align: center; }
+#apBossBar .apBossTrack { height: 14px; border-radius: 8px; background: #eee0ff; overflow: hidden; border: 2px solid #b48cff; }
+#apBossFill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff6fb5, #ffd23f); transition: width .2s; }
+#apFishChip { position: absolute; right: 12px; top: 150px; z-index: 5; background: rgba(255,255,255,0.88); color: #8a5a00; font-weight: 900; font-size: 14px; padding: 3px 10px; border-radius: 14px; pointer-events: none; }
+#apFishChip.hidden { display: none; }
+@media (max-height: 430px) {
+  #apToggle { width: 44px; height: 44px; font-size: 24px; }
+  #apMoves .apBtn { width: 52px; height: 52px; }
+  #apMoves .apIco { font-size: 24px; }
+  #apToast { top: 56px; font-size: 14px; }
+}
