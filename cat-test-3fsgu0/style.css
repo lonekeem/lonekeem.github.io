@@ -988,3 +988,50 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
   #rwToast { top: 60px; font-size: 16px; }
   #rwTitleBadge { top: 60px; font-size: 12px; }
 }
+
+/* ===== ✨ What's New (title button, Pause menu button, popup list) ===== */
+.picBtn.wnBtn { position: relative; }
+.picBtn.wnTitleBtn { flex-basis: 100%; flex-direction: row; gap: 10px; min-width: 200px; min-height: 56px; margin: 4px auto 0; padding: 6px 22px; border-radius: 999px; background: linear-gradient(180deg, #fff3c4, #ffd76b); box-shadow: 0 6px 0 #d9a93a, 0 10px 16px #0002; }
+.picBtn.wnTitleBtn .pbIco { font-size: 30px; }
+.picBtn.wnTitleBtn .pbLbl { font-size: 21px; font-weight: 900; }
+.wnDot { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; background: #ff4f8b; border: 3px solid #fff; box-shadow: 0 0 0 3px #ff4f8b55, 0 2px 6px #0003; animation: wnPulse 1.4s ease-in-out infinite; }
+.wnDot[hidden] { display: none !important; }
+@keyframes wnPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
+#whatsNew { z-index: 60; background: #3a2a4a77; padding: 8px; box-sizing: border-box; }
+#whatsNew.hidden { display: none !important; }
+.wnPanel { display: flex; flex-direction: column; width: min(720px, 94vw); max-height: 94vh; max-height: 94dvh; padding: 18px 18px 14px; overflow: hidden; text-align: center; box-sizing: border-box; }
+.wnHead { flex: none; position: relative; z-index: 1; }
+.wnHead h2 { margin: 0; font-size: 30px; color: #7a3df0; text-shadow: 0 2px 0 #fff; }
+.wnLead { margin: 2px 0 8px; font-size: 16px; color: #6b4520; font-weight: bold; }
+.wnList { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; display: grid; gap: 10px; padding: 6px 8px 6px 4px; position: relative; z-index: 1; text-align: left; scrollbar-width: thin; }
+.wnCard { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; background: #fffdf6; border: 3px solid #ffd27a; border-radius: 20px; padding: 10px 12px; box-shadow: 0 3px 0 #f2c14e66; }
+.wnEmoji { font-size: 34px; line-height: 1.2; text-align: center; }
+.wnMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.wnTag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 900; line-height: 1.4; }
+.wnTag-new { background: #b8ee9c; color: #245c14; }
+.wnTag-fix { background: #bfe8ff; color: #14456b; }
+.wnTag-soon { background: #ffd6ec; color: #7a2454; }
+.wnDate { color: #b0701a; font-weight: 800; font-size: 14px; }
+.wnCard h3 { margin: 2px 0 0; font-size: 20px; color: #5b3fa6; }
+.wnCard ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.wnCard li { margin: 3px 0; font-size: 17px; line-height: 1.35; color: #4a3420; }
+.wnFoot { flex: none; position: relative; z-index: 1; padding-top: 10px; }
+.wnAwesome { min-width: 220px; min-height: 58px; padding: 8px 30px; border-radius: 999px; border: 5px solid #fff; background: #b8ee9c; box-shadow: 0 6px 0 #7fbf62; font-family: inherit; font-size: 24px; font-weight: 900; color: #245c14; cursor: pointer; }
+.wnAwesome:active { transform: translateY(4px); box-shadow: 0 2px 0 #7fbf62; }
+@media (max-height: 430px) {
+  .picBtn.wnTitleBtn { min-height: 46px; margin-top: 2px; padding: 4px 18px; }
+  .picBtn.wnTitleBtn .pbIco { font-size: 24px; }
+  .picBtn.wnTitleBtn .pbLbl { font-size: 18px; }
+  .wnPanel { padding: 12px 14px 10px; max-height: 96vh; max-height: 96dvh; }
+  .wnHead h2 { font-size: 22px; }
+  .wnLead { font-size: 14px; margin-bottom: 4px; }
+  .wnList { gap: 8px; }
+  .wnCard { grid-template-columns: 40px 1fr; padding: 7px 10px; }
+  .wnEmoji { font-size: 26px; }
+  .wnCard h3 { font-size: 17px; }
+  .wnCard li { font-size: 15px; }
+  .wnFoot { padding-top: 6px; }
+  .wnAwesome { min-height: 46px; font-size: 20px; }
+  #pauseMenu .menuGrid .picBtn { min-height: 70px; }
+  #pauseMenu .menuGrid .picBtn .pbIco { font-size: 32px; }
+}
