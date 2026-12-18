@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218f';
-import { FR, buildFamilyRooms, clearFamilyDoorways, updateFamilyDoors, inSistersHouse, inWingArea } from './familyrooms.js?v=20261218f';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218e';
+import { createWorld } from './world.js?v=20261218g';
+import { FR, buildFamilyRooms, clearFamilyDoorways, updateFamilyDoors, inSistersHouse, inWingArea } from './familyrooms.js?v=20261218g';
+import { inTreehouse, inTreehouseKeepOut } from './treehouse.js?v=20261218g';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218g';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -152,7 +153,7 @@ function addColBox(b, shrink = 0, top = false) { colliders.push({ x0: b.min.x + 
 const walls = { back: [], front: [], left: [], right: [] };
 const interact = {};                // named points of interest
 // the open world (street, park, town, woods, Cat Town); see js/world.js
-const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, get camera() { return camera; }, inHouse: () => inSistersHouse(cat.pos.x, cat.pos.z) });
+const W = createWorld({ THREE, scene, load: u => load(u), place: (...a) => place(...a), N: n => N(n), F: n => F(n), colliders, get TEX() { return TEX; }, getCat: () => cat, getNpcs: () => npcs, get camera() { return camera; }, soundOn: () => save.sound !== false, inHouse: () => inSistersHouse(cat.pos.x, cat.pos.z) });
 
 function canvasTexture(draw, w = 256, h = 256) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -5499,7 +5500,7 @@ function hpBar() {
 }
 function groundY(x, z) { try { return Math.max(0, W.groundAt ? (W.groundAt(x, z, 0) || 0) : 0); } catch (e) { return 0; } }
 function freeAt(x, z, r = 0.45) { const g = cat.grounded; cat.grounded = true; const b = blocked(x, z, 0); cat.grounded = g; return !b && !W.blockAt(x, z, 0, r); }
-function outdoorsNow() { return W.isAway() && !W.inBuilding(cat.pos.x, cat.pos.z); }
+function outdoorsNow() { return W.isAway() && !W.inBuilding(cat.pos.x, cat.pos.z) && !inTreehouse(cat.pos.x, cat.pos.z); }   // the giant treehouse is a safe zone: catchers lose track of cats inside
 function actSay(line) {
   // a sister says it (only the sisters talk); other animals: the line shows as a picture bubble only
   const sis = ['luna', 'lexie', 'lavender'];
@@ -6621,6 +6622,13 @@ function updateCatchers(dt) {
       let ok = false;
       for (const da of [0, 0.6, -0.6, 1.2, -1.2]) { const a = c.yaw + da, nx = c.x + Math.sin(a) * speed * dt, nz = c.z + Math.cos(a) * speed * dt; if (freeAt(nx, nz, 0.35) && !(W.inHome(nx, nz))) { c.x = nx; c.z = nz; ok = true; break; } }
       if (!ok) moving = false;
+    }
+    if (inTreehouseKeepOut(c.x, c.z)) {
+      // giant treehouse = safe zone: catchers never go inside; they back off to the nearest outside edge
+      const K = 1.2, X0 = -119.6 - K, X1 = -102.4 + K, Z0 = -121.2 - K, Z1 = -106.8 + K;
+      const dW = c.x - X0, dE = X1 - c.x, dN = c.z - Z0, dS = Z1 - c.z, mn = Math.min(dW, dE, dN, dS);
+      if (mn === dS) c.z = Z1 + 0.05; else if (mn === dW) c.x = X0 - 0.05; else if (mn === dE) c.x = X1 + 0.05; else c.z = Z0 - 0.05;
+      if (c.state === 'sneak' || c.state === 'grab') { c.state = 'leave'; c.t = 5; c.chaseT = 0; }
     }
     c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw;
     personUpdate(c.P, dt, moving);
