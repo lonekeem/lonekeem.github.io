@@ -6485,6 +6485,10 @@ function meowDistractCatchers() {
 
 function swatCatcher(c, by = cat) {
   if (c.state === 'flee' || c.state === 'leave' || c.state === 'exitCenter') return false;
+  if (by === cat && acsFollower()) {
+    acsEnsureNid(c);
+    acsSendAct({ k: 'bop', c: c.nid });
+  }
   if (catcherCarryingAnimal(c)) {
     if (by === cat) dq('swat');
     rescueCarriedAnimal(c, by === cat);
@@ -6519,6 +6523,7 @@ function catcherDizzy(c) {
 }
 
 function freeCat(how) {
+  try { if (acsOnline() && CATCH.held) { if (acsIsHost()) delete ACS.caught[MP.pid]; else acsSendAct({ k: 'freed' }); } } catch (e) {}
   const c = CATCH.held; CATCH.held = null; CATCH.ride = null; cat.caught = false; CATCH.wig = 0; hideTap(); unchip();
   if (CATCH.reservedCage) { if (CATCH.reservedCage.occupant === 'player') CATCH.reservedCage.occupant = null; CATCH.reservedCage = null; }
   if (W.animalControl && W.animalControl.b) W.animalControl.b.forceOpen = false;
@@ -6549,7 +6554,7 @@ function wiggleTap() {
   try { tone(540 + CATCH.wig * 360, 0.07, 'triangle', 0.08, 110); } catch (e) {}
   spawnHeart(cat.pos.x, cat.pos.y + 0.7, cat.pos.z, '🐾');
   chip('🐾 <span class="wig"><i style="width:' + Math.round(CATCH.wig * 100) + '%"></i></span>');
-  if (CATCH.wig >= 1) { freeCat('wiggle'); try { rwEvent('escape'); } catch (e) {} }
+  if (CATCH.wig >= 1) { const wasFollower = acsFollower(); freeCat('wiggle'); if (wasFollower) acsSendAct({ k: 'release', how: 'wiggle' }); try { rwEvent('escape'); } catch (e) {} }
 }
 
 function hasEscapeKey() { return playerLevel() >= ESCAPE_KEY_LVL; }
@@ -6909,6 +6914,17 @@ function vanDriveToward(V, tx, tz, dt, isLast = false, maxSpeed = 7.6) {
 
 function updateCatchers(dt) {
   if (!started) return;
+  if (acsFollower()) {
+    updateDodgeHud();
+    for (const k of HIDE.cages) {
+      const want = (k.opening || k.rescued) ? 1 : 0; k.open += (want - k.open) * Math.min(1, dt * 5); k.door.rotation.y = -k.open * 1.7;
+      if (k.pet && k.pet.free > 0) { k.pet.free -= dt; k.pet.root.position.z += dt * 1.4; try { playAnimOn(k.pet, 'run'); } catch (e) {} if (k.pet.free <= 0) { scene.remove(k.pet.root); k.pet = null; } }
+      if (k.pet && k.pet.mixer) k.pet.mixer.update(dt);
+    }
+    try { updateRoamers(dt); separateCats(); } catch (e) { console.warn(e); }
+    if (CATCH.inCage) { friendRescue(dt); if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12); }
+    return;
+  }
   for (const k of HIDE.cages) {
     const want = (k.opening || k.rescued) ? 1 : 0; k.open += (want - k.open) * Math.min(1, dt * 5); k.door.rotation.y = -k.open * 1.7;
     if (k.pet && k.pet.free > 0) { k.pet.free -= dt; k.pet.root.position.z += dt * 1.4; try { playAnimOn(k.pet, 'run'); } catch (e) {} if (k.pet.free <= 0) { scene.remove(k.pet.root); k.pet = null; } }
@@ -6920,15 +6936,18 @@ function updateCatchers(dt) {
   if (CATCH.inCage) {
     friendRescue(dt);
     if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12);
-    for (const c of CATCH.list.slice()) {
+    for (const c of (acsOnline() ? [] : CATCH.list.slice())) {
       if (c.state === 'exitCenter') updateExitCenterCatcher(c, dt);
       else if (c.state === 'npcCarry') { updateNpcChase(c, dt); c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw; personUpdate(c.P, dt, true); }
       else if (c.P && c.P.mixer) personUpdate(c.P, dt, false);
     }
-    try { updateRoamers(dt); } catch (e) { console.warn(e); }
-    return;
+    if (!acsOnline()) {
+      try { updateRoamers(dt); } catch (e) { console.warn(e); }
+      return;
+    }
+  } else {
+    CATCH.t -= dt * (isCalm() ? 0.45 : 1);
   }
-  CATCH.t -= dt * (isCalm() ? 0.45 : 1);
   const roaming = CATCH.list.filter(x => x.role !== 'guard' && x.state !== 'exitCenter').length;
   if (CATCH.t <= 0 && catchersAllowed() && roaming < (isCalm() ? 1 : 2)) { CATCH.t = 55 + Math.random() * 40; spawnCatcher(); }
 
@@ -6946,7 +6965,13 @@ function updateCatchers(dt) {
       const prey = catcherPickPrey(c);
       if (prey && !prey.player) { c.prey = prey; c.state = 'npcChase'; c.chaseT = 0; c.path = null; }
     }
-    const dx = cat.pos.x - c.x, dz = cat.pos.z - c.z, d = Math.hypot(dx, dz);
+    let dx = cat.pos.x - c.x, dz = cat.pos.z - c.z, d = Math.hypot(dx, dz);
+    let T = null;
+    if (acsOnline() && !CATCH.held) {
+      T = acsPickTarget(c);
+      if (T && !T.local) { dx = T.x - c.x; dz = T.z - c.z; d = Math.hypot(dx, dz); }
+    }
+    const tRemote = !!(T && !T.local);
     let moving = false, speed = 0;
     const giveUp = (c.chaseT || 0) > 16;
     const lost = !outdoorsNow() || catHidden() || d > 26 || giveUp || save.catchers === false;
@@ -6987,7 +7012,7 @@ function updateCatchers(dt) {
         else if (c.fromVan) { c.state = 'returnVan'; c.t = 0; c.chaseT = 0; }
         else { c.state = 'leave'; c.t = 7; c.chaseT = 0; }
         spawnHeart(c.x, 2.1, c.z, '❓'); mumble();
-      } else if (d < 1.2 && !(cat.dodgeT > 0)) {
+      } else if (d < 1.2 && (tRemote || !(cat.dodgeT > 0))) {
         c.state = 'grab'; c.t = 0.75; personAnim(c.P, 'grab');
       } else {
         c.yaw = Math.atan2(dx, dz); moving = false;
@@ -7006,8 +7031,11 @@ function updateCatchers(dt) {
     } else if (c.state === 'grab') {
       c.t -= dt; c.yaw = Math.atan2(dx, dz);
       if (c.t <= 0) {
-        if (d < 1.35 && !catHidden() && !(cat.dodgeT > 0) && (c.role === 'guard' || outdoorsNow())) {
+        if (tRemote && d < 1.35 && MP.remotes.has(T.pid) && !acsRemoteCaught(T.pid)) {
+          acsCatchRemote(c, T.pid);
+        } else if (!tRemote && d < 1.35 && !catHidden() && !(cat.dodgeT > 0) && (c.role === 'guard' || outdoorsNow())) {
           catchPlayer(c);
+          if (acsOnline()) { acsEnsureNid(c); ACS.caught[MP.pid] = { by: c.nid, cage: -1, ph: 'struggle' }; }
         } else {
           // Missed grab (e.g. player dodged or ran out of reach) -> catcher stumbles briefly!
           c.state = 'stumble'; c.t = 1.5; personAnim(c.P, 'stumble');
@@ -7021,19 +7049,21 @@ function updateCatchers(dt) {
       // Full un-rushed, road-following capture & drop-off state machine (NO teleporting off-road, NO 2s cutoffs!)
       makeHideout(); makePatrolVan();
       const V = VAN_PATROL;
-      if (!CATCH.ride) {
+      const RC = !!(c.heldPid && CATCH.held !== c);
+      if (RC ? !c.ride : !CATCH.ride) {
         const distToAC = Math.hypot(HIDE.x - c.x, HIDE.z - c.z);
         const useVan = c.role !== 'guard' && (!!c.fromVan || distToAC > 18);
         const rp = nearestRoadPoint(c.x, c.z);
         // Van already close by (<= 14 m) or the catcher came out of it: it simply waits, stopped (never re-"approach" a van that is already here)
         const vanNear = Math.hypot(V.x - rp.x, V.z - rp.z) <= 14 || Math.hypot(V.x - c.x, V.z - c.z) <= 14;
         const approachPts = useVan && !c.fromVan && !vanNear && Math.hypot(V.x - rp.x, V.z - rp.z) > 4.5 ? buildRoadPath(V.x, V.z, rp.x, rp.z) : [];
-        CATCH.ride = {
+        const rideObj = {
           phase: 'struggle', t: 0, useVan,
           rp, approachPts, approachIdx: 0,
           drivePts: [], driveIdx: 0,
           cageStep: 0,
         };
+        if (RC) c.ride = rideObj; else CATCH.ride = rideObj;
         if (useVan) {
           V.obj.visible = true;
           if (!V.carrier || V.carrier === c) {
@@ -7043,7 +7073,8 @@ function updateCatchers(dt) {
           }
         }
       }
-      const R = CATCH.ride; R.t += dt;
+      const R = RC ? c.ride : CATCH.ride; R.t += dt;
+      if (!R) { c.state = c.role === 'guard' ? 'guard' : 'sneak'; continue; }
 
       // Keep the van approaching on the asphalt road during struggle/toVan if it wasn't already right there
       if (R.useVan && V.state === 'approach' && R.approachPts.length) {
@@ -7101,6 +7132,7 @@ function updateCatchers(dt) {
           R.phase = 'loadVan'; R.t = 0; personAnim(c.P, 'grab');
         }
       } else if (R.phase === 'loadVan') {
+        if (RC && ACS.caught[c.heldPid]) ACS.caught[c.heldPid].ph = R.phase;
         // Phase 3 (~0.9s): Pause beside the van to visibly load the pet carrier inside, then step in
         personAnim(c.P, 'grab'); moving = false;
         c.yaw = Math.atan2(V.x - c.x, V.z - c.z);
@@ -7188,7 +7220,8 @@ function updateCatchers(dt) {
               [HIDE.x, HIDE.z + HIDE.d / 2 + 1.0],
               [V.x, V.z - 2.0],
             ];
-            finishInCage(c, cage);
+            if (RC) acsFinishRemoteInCage(c, cage);
+            else finishInCage(c, cage);
             continue;
           }
         }
@@ -7230,7 +7263,7 @@ function updateCatchers(dt) {
     }
     c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw;
     personUpdate(c.P, dt, moving);
-    if (!cat.caught && d < 0.55 && d > 0.001) { const push = (0.55 - d); const nx = cat.pos.x + dx / d * push, nz = cat.pos.z + dz / d * push; if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; } }
+    if (!tRemote && !cat.caught && d < 0.55 && d > 0.001) { const push = (0.55 - d); const nx = cat.pos.x + dx / d * push, nz = cat.pos.z + dz / d * push; if (freeAt(nx, nz)) { cat.pos.x = nx; cat.pos.z = nz; } }
     c.bar.visible = c.state !== 'carry';
     if (c.cue) c.cue.visible = (c.state === 'sneak' || c.state === 'grab');
   }
@@ -7781,6 +7814,7 @@ function updateActs(dt) {
   try { updateDecor(dt); } catch (e) { console.warn(e); }
   try { updateCatchers(dt); } catch (e) { console.warn(e); }
   try { if (npcLife) npcLife.update(dt); } catch (e) { console.warn(e); }
+  try { acsFrame(dt); } catch (e) { console.warn('world sync', e); }
 }
 const _uca = updateCourseAssist;
 updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
@@ -8022,7 +8056,9 @@ const MP = createMultiplayer({
   unchipIf: needle => { if (actHud.innerHTML.includes(needle)) { unchip(); return true; } return false; },
   validAnimal: id => !!ANIMALS[id],
   sanitizeName: mpSanitizeName,
+  onWorldEvent: (ev, p) => { try { acsOnWorldEvent(ev, p); } catch (e) { console.warn('world sync', e); } },
   onRescuedByFriend: byName => {
+    try { if (acsOnline() && !acsIsHost()) acsSendAct({ k: 'freed' }); else if (acsOnline()) delete ACS.caught[MP.pid]; } catch (e) {}
     if (CATCH.inCage) openCage(CATCH.inCage, false);
     chip('💖 ' + byName + ' 🔓');
     setTimeout(() => { if (actHud.innerHTML.includes(byName)) unchip(); }, 3500);
@@ -8540,3 +8576,418 @@ try {
   const _apClaw = clawHit;
   clawHit = function () { const h = _apClaw(); try { ACTION_PACK.onClaw(); } catch (e) {} return h; };
 } catch (e) { console.warn('[actionPack]', e); }
+
+// ===================== SHARED MULTIPLAYER WORLD: ANIMAL CATCHERS + VAN LIVE SYNC =====================
+// In a multiplayer room ONE host simulates the Animal Catchers, the patrol van and street animals, and publishes
+// compact snapshots (~9 Hz + instantly on catch / bop / rescue / van changes). Everyone else renders exactly that
+// state (smoothly interpolated), so every player sees the same catchers in the same spot at the same time.
+// Solo "Play Alone" (MP not enabled) never enters this path: local AI runs exactly as before.
+const ACS = {
+  nidSeq: 1, epoch: Math.random().toString(36).slice(2, 8), seq: 0,
+  wasHost: null, hostId: null, snapHost: null, lastSnapAt: 0, lastSnapSeq: -1,
+  sendAt: 0, lastSig: '', buf: [], acts: [], seenActs: new Set(), caught: {}, caughtSent: {},
+  claimed: null, snapCount: 0, actCount: 0, failovers: 0,
+};
+const ACS_SNAP_MS = 110;
+function acsOnline() { try { return typeof MP !== 'undefined' && MP && MP.enabled && MP.connected; } catch (e) { return false; } }
+function acsHostId() {
+  if (!acsOnline()) return null;
+  const ids = MP.roomPlayers();
+  if (ACS.snapHost && ids.includes(ACS.snapHost)) return ACS.snapHost;
+  return MP.worldHostId();
+}
+function acsIsHost() { const h = acsHostId(); return !!h && h === MP.pid; }
+function acsFollower() { return acsOnline() && !acsIsHost(); }
+function acsEnsureNid(c) { if (!c.nid) c.nid = ACS.epoch + '_' + (ACS.nidSeq++); return c.nid; }
+function acsByNid(id) { return CATCH.list.find(c => c.nid === id) || null; }
+const acsR2 = v => Math.round((+v || 0) * 100) / 100;
+
+function acsActId() { return MP.pid + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6); }
+function acsSendAct(act) {
+  if (!acsOnline()) return;
+  act.id = act.id || acsActId();
+  MP.sendWorld('ac_act', { act });
+}
+
+// ---------- host: who is caught ----------
+function acsSetCaught(pid, info) {
+  if (!pid) return;
+  if (info) ACS.caught[pid] = info; else delete ACS.caught[pid];
+}
+function acsRemoteCaught(pid) { const k = ACS.caught[pid]; return !!k; }
+
+// ---------- snapshot ----------
+function acsBuildSnap() {
+  const cs = [];
+  for (const c of CATCH.list) {
+    if (!c.P || !c.P.root) continue;
+    acsEnsureNid(c);
+    let ct = 0, cid = null;
+    if (CATCH.held === c) { ct = 1; cid = MP.pid; }
+    else if (c.heldPid) { ct = 1; cid = c.heldPid; }
+    else if (c.prey && (c.state === 'npcCarry')) { ct = 2; cid = c.prey.key; }
+    cs.push([c.nid, acsR2(c.x), acsR2(c.z), acsR2(c.yaw), c.state, acsR2(c.t), Math.round(c.hp), c.role || 'patrol',
+      c.P.root.visible ? 1 : 0, c.carrier ? 1 : 0, ct, cid, c.tgtPid || null, c.fromVan ? 1 : 0, c.P.slot || 'catcher',
+      c.hx != null ? acsR2(c.hx) : null, c.hz != null ? acsR2(c.hz) : null,
+      (c.ride && c.ride.phase) || (CATCH.held === c && CATCH.ride && CATCH.ride.phase) || (c.npcRide && c.npcRide.phase) || null]);
+  }
+  const V = VAN_PATROL;
+  const van = [acsR2(V.x), acsR2(V.z), acsR2(V.yaw), V.state, V.obj && V.obj.visible ? 1 : 0, V.made ? 1 : 0, V.wp | 0,
+    V.officer && V.officer.nid ? V.officer.nid : null, V.carrier && V.carrier.nid ? V.carrier.nid : null, acsR2(V.cd)];
+  const held = {};
+  for (const [pid, info] of Object.entries(ACS.caught)) held[pid] = info;
+  if (CATCH.held) held[MP.pid] = { by: CATCH.held.nid || null, cage: -1, ph: CATCH.ride ? CATCH.ride.phase : null };
+  else if (CATCH.inCage) held[MP.pid] = { by: null, cage: CATCH.inCage.i, ph: 'cage' };
+  const cages = HIDE.cages.map(k => k.occupant || (k.captive ? k.captive : null));
+  const prey = [];
+  for (const a of allPreyAnimals()) {
+    if (!a || a.state === 'roam' && !a.by) { /* still include caged/carried below */ }
+    if (a.state === 'carried' || a.state === 'caged') prey.push([a.key, a.state, a.cage ? a.cage.i : -1, a.by && a.by.nid ? a.by.nid : null, acsR2(a.x), acsR2(a.z)]);
+  }
+  return { h: MP.pid, q: ++ACS.seq, cs, van, held, cages, prey, claim: ACS.claimed || null };
+}
+function acsSig(s) {
+  return s.cs.map(c => c[0] + c[4] + c[8] + c[9] + c[10] + c[11]).join('|') + '#' + s.van[3] + s.van[4] + '#' + JSON.stringify(s.held) + '#' + s.cages.join(',') + '#' + JSON.stringify(s.prey);
+}
+function acsHostPublish(force) {
+  const now = performance.now();
+  if (!force && now < ACS.sendAt) return;
+  const snap = acsBuildSnap();
+  const sig = acsSig(snap);
+  const changed = sig !== ACS.lastSig;
+  if (!force && !changed && now < ACS.sendAt) return;
+  ACS.sendAt = now + ACS_SNAP_MS;
+  ACS.lastSig = sig;
+  MP.sendWorld('ac_snap', { s: snap });
+}
+
+// ---------- host: apply actions from other players ----------
+function acsApplyAct(fromPid, act) {
+  if (!act || typeof act.id !== 'string' || ACS.seenActs.has(act.id)) return;
+  ACS.seenActs.add(act.id);
+  if (ACS.seenActs.size > 400) ACS.seenActs = new Set([...ACS.seenActs].slice(-200));
+  ACS.actCount++;
+  const r = MP.remotes.get(fromPid);
+  if (act.k === 'bop') {
+    const c = acsByNid(act.c);
+    if (!c || !r) return;
+    if (Math.hypot(r.pos.x - c.x, r.pos.z - c.z) > 4.5) return;
+    // a remote player's paw bop: same playful swat as the local one, without moving the local rewards
+    const heldLocal = CATCH.held === c;
+    swatCatcher(c, { pos: r.pos, remote: true });
+    if (heldLocal) { /* swatCatcher -> catcherDizzy already dropped the local cat */ }
+    if (c.heldPid && (c.state === 'flee' || c.state === 'stumble')) acsReleaseRemote(c, 'bop');
+  } else if (act.k === 'release') {
+    const c = CATCH.list.find(k => k.heldPid === fromPid);
+    if (c) acsReleaseRemote(c, act.how || 'wiggle');
+  } else if (act.k === 'caged') {
+    if (Number.isInteger(act.cage) && act.cage >= 0) ACS.caught[fromPid] = { by: null, cage: act.cage, ph: 'cage' };
+  } else if (act.k === 'freed') {
+    delete ACS.caught[fromPid];
+    const c = CATCH.list.find(k => k.heldPid === fromPid);
+    if (c) { c.heldPid = null; }
+  } else if (act.k === 'rescueCage') {
+    // someone opened a cage holding a caught player: handled by existing rescue broadcast; clear our record
+    if (act.p && ACS.caught[act.p]) delete ACS.caught[act.p];
+  }
+  acsHostPublish(true);
+}
+
+function acsReleaseRemote(c, how) {
+  const pid = c.heldPid; if (!pid) return;
+  c.heldPid = null; c.ride = null;
+  if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw) * 0.7, 0, c.z + Math.cos(c.yaw) * 0.7); scene.add(cr); setTimeout(() => scene.remove(cr), 3500); c.carrier = null; }
+  if (how === 'wiggle' && c.state === 'carry') { c.state = 'stumble'; c.t = 2.2; c.chaseT = 0; personAnim(c.P, 'stumble'); }
+  if (VAN_PATROL.carrier === c) { VAN_PATROL.carrier = null; VAN_PATROL.state = 'drive'; VAN_PATROL.cd = 16; }
+  if (c.reservedCage && c.reservedCage.occupant === 'mp:' + pid) c.reservedCage.occupant = null;
+  c.reservedCage = null;
+  delete ACS.caught[pid];
+}
+
+// host catches a remote player
+function acsCatchRemote(c, pid) {
+  c.heldPid = pid; c.state = 'carry'; c.t = 0; c.ride = null; c.chaseT = 0;
+  try { makeHideout(); const rc = freeCage(); if (rc) rc.occupant = 'mp:' + pid; c.reservedCage = rc; } catch (e) {}
+  if (!c.carrier) { c.carrier = makeCarrier(); c.P.root.add(c.carrier); }
+  c.carrier.position.set(0, 0.02, 0.85); c.carrier.rotation.y = Math.PI / 2;
+  personAnim(c.P, 'grab'); mumble();
+  ACS.caught[pid] = { by: c.nid, cage: -1, ph: 'struggle' };
+  acsHostPublish(true);
+}
+
+// ---------- host: choose which player a catcher chases (local cat or any remote player) ----------
+function acsPickTarget(c) {
+  const list = [];
+  list.push({ pid: MP.pid, local: true, x: cat.pos.x, z: cat.pos.z });
+  for (const r of MP.remotes.values()) {
+    if (r.cageIdx >= 0 || acsRemoteCaught(r.pid)) continue;
+    list.push({ pid: r.pid, local: false, x: r.pos.x, z: r.pos.z, r });
+  }
+  if (c.tgtPid) { const keep = list.find(t => t.pid === c.tgtPid); if (keep && Math.hypot(keep.x - c.x, keep.z - c.z) < 28) return keep; }
+  let best = list[0], bd = Math.hypot(list[0].x - c.x, list[0].z - c.z);
+  if (cat.caught || CATCH.held || CATCH.inCage) bd = 1e9;
+  for (const t of list) { const d = Math.hypot(t.x - c.x, t.z - c.z); if (d < bd) { bd = d; best = t; } }
+  c.tgtPid = best.pid;
+  return best;
+}
+
+// ---------- network events ----------
+function acsOnWorldEvent(ev, p) {
+  if (!p || typeof p !== 'object') return;
+  if (ev === 'ac_snap') {
+    const s = p.s; if (!s || !Array.isArray(s.cs)) return;
+    // only accept snapshots from the current host (or a host we have not heard from yet)
+    const ids = MP.roomPlayers();
+    if (ACS.snapHost && ACS.snapHost !== p.pid && ids.includes(ACS.snapHost)) return;
+    if (p.pid === ACS.snapHost && s.q <= ACS.lastSnapSeq) return;
+    if (p.pid !== ACS.snapHost) ACS.lastSnapSeq = -1;
+    ACS.snapHost = p.pid; ACS.lastSnapSeq = s.q; ACS.lastSnapAt = performance.now(); ACS.snapCount++;
+    if (s.claim) MP.worldClaim = s.claim;
+    ACS.buf.push({ at: performance.now(), s });
+    if (ACS.buf.length > 6) ACS.buf.shift();
+    ACS.latest = s;
+  } else if (ev === 'ac_act') {
+    if (acsIsHost() && p.act) ACS.acts.push({ from: p.pid, act: p.act });
+  } else if (ev === 'ac_claim') {
+    if (typeof p.claim === 'string') {
+      const ids = MP.roomPlayers();
+      if (!(ACS.snapHost && ids.includes(ACS.snapHost) && ACS.snapHost !== p.claim)) MP.worldClaim = p.claim;
+    }
+  }
+}
+
+// ---------- follower rendering ----------
+function acsMakeRemoteCatcher(e) {
+  const slot = typeof e[14] === 'string' ? e[14] : 'catcher';
+  const P = makePerson(ACT_MODELS[slot] ? slot : 'catcher', 0);
+  const bar = hpBar(); bar.position.y = 2.15; P.root.add(bar);
+  const cue = emojiSprite('🚐', 0.55); cue.position.y = 2.55; P.root.add(cue);
+  const role = e[7] || 'patrol';
+  const c = { P, nid: e[0], x: e[1], z: e[2], yaw: e[3], hp: e[6], state: e[4], t: e[5] || 0, chaseT: 0, bar, cue, carrier: null, role };
+  if (role === 'guard') { c.hx = e[15] != null ? e[15] : e[1]; c.hz = e[16] != null ? e[16] : e[2]; if (!HIDE.guard) HIDE.guard = c; }
+  P.root.position.set(c.x, groundY(c.x, c.z), c.z); P.root.rotation.y = c.yaw;
+  CATCH.list.push(c);
+  return c;
+}
+function acsDropCatcher(c) {
+  if (c.carrier) { try { c.carrier.parent && c.carrier.parent.remove(c.carrier); } catch (e) {} c.carrier = null; }
+  removePerson(c.P);
+  const i = CATCH.list.indexOf(c); if (i >= 0) CATCH.list.splice(i, 1);
+  if (HIDE.guard === c) HIDE.guard = null;
+  if (CATCH.held === c) { /* handled by held sync */ }
+}
+function acsLerpAng(a, b, f) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * f; }
+
+function acsApplyHeldForMe(s) {
+  const me = s.held && s.held[MP.pid];
+  if (me) {
+    if (me.cage >= 0) {
+      if (!CATCH.inCage) {
+        const cage = HIDE.cages[me.cage];
+        if (cage) {
+          const c = CATCH.held;
+          if (CATCH.held) { CATCH.held = null; }
+          try { makeHideout(); finishInCage(c || null, cage); } catch (e) {}
+        }
+      }
+    } else if (me.by) {
+      const c = acsByNid(me.by);
+      if (c && CATCH.held !== c && !CATCH.inCage) {
+        if (CATCH.held) { CATCH.held = c; }
+        else { catchPlayer(c); }
+        ACS.myHeldBy = me.by;
+      }
+      if (c) {
+        if (!CATCH.ride || CATCH.ride.remotePhase !== me.ph) CATCH.ride = { phase: me.ph || 'struggle', remotePhase: me.ph, t: 0, useVan: true };
+        else CATCH.ride.phase = me.ph || CATCH.ride.phase;
+        if (me.ph !== 'struggle' && ACS.struggleChip !== me.by + me.ph) { ACS.struggleChip = me.by + me.ph; try { hideTap(); chip('🚐 🔒'); } catch (e) {} }
+      }
+    }
+  } else if (ACS.wasHeldByHost) {
+    // host says we are free again
+    if (CATCH.held) { try { freeCat('drop'); } catch (e) {} }
+  }
+  ACS.wasHeldByHost = !!me;
+}
+
+function acsFollowerTick(dt) {
+  const s = ACS.latest;
+  if (!s) { for (const c of CATCH.list) if (c.P && c.P.mixer) personUpdate(c.P, dt, false); return; }
+  const now = performance.now();
+  // interpolation target: blend between the two snapshots around (now - delay)
+  const rt = now;
+  let a = null, b = null;
+  for (let i = 0; i < ACS.buf.length; i++) { if (ACS.buf[i].at <= rt) a = ACS.buf[i]; else { b = ACS.buf[i]; break; } }
+  let f = 1;
+  if (a && b) f = Math.max(0, Math.min(1, (rt - a.at) / Math.max(1, b.at - a.at)));
+  const src = b && a ? b.s : s;
+  const prevMap = new Map();
+  if (a && b) for (const e of a.s.cs) prevMap.set(e[0], e);
+
+  const seen = new Set();
+  for (const e of src.cs) {
+    seen.add(e[0]);
+    let c = acsByNid(e[0]);
+    if (!c) c = acsMakeRemoteCatcher(e);
+    let tx = e[1], tz = e[2], tyaw = e[3];
+    const pe = prevMap.get(e[0]);
+    if (pe) { tx = pe[1] + (e[1] - pe[1]) * f; tz = pe[2] + (e[2] - pe[2]) * f; }
+    else if (!b && ACS.buf.length >= 2) {
+      // no newer snapshot yet: extrapolate a little from the last two (max 0.25 s)
+      const l1 = ACS.buf[ACS.buf.length - 1], l0 = ACS.buf[ACS.buf.length - 2];
+      const e1 = l1.s.cs.find(q => q[0] === e[0]), e0 = l0.s.cs.find(q => q[0] === e[0]);
+      const span = (l1.at - l0.at) / 1000;
+      if (e1 && e0 && span > 0.03) {
+        const ex = Math.min(0.25, Math.max(0, (rt - l1.at) / 1000));
+        tx = e1[1] + (e1[1] - e0[1]) / span * ex; tz = e1[2] + (e1[2] - e0[2]) / span * ex;
+      }
+    }
+    const jump = Math.hypot(tx - c.x, tz - c.z) > 5;
+    const k = jump ? 1 : Math.min(1, dt * 30);
+    const ox = c.x, oz = c.z;
+    c.x += (tx - c.x) * k; c.z += (tz - c.z) * k;
+    c.yaw = acsLerpAng(c.yaw, tyaw, Math.min(1, dt * 14));
+    const prevState = c.state;
+    c.state = e[4]; c.t = e[5]; c.hp = e[6]; c.role = e[7] || c.role; c.fromVan = !!e[13];
+    c.P.root.visible = !!e[8];
+    if (e[9] && !c.carrier) { c.carrier = makeCarrier(); c.carrier.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z); c.carrier.rotation.y = Math.PI / 2; c.P.root.add(c.carrier); }
+    else if (!e[9] && c.carrier) { try { c.P.root.remove(c.carrier); } catch (er) {} c.carrier = null; }
+    c.carriedType = e[10]; c.carriedId = e[11]; c.tgtPid = e[12];
+    c.bar.userData.set(Math.max(0, c.hp) / 100);
+    c.bar.visible = c.state !== 'carry';
+    if (c.cue) c.cue.visible = (c.state === 'sneak' || c.state === 'grab');
+    if (c.state === 'flee' || c.state === 'leave') c.P.root.traverse(n => { if (n.material && n.isMesh) { n.material.transparent = true; n.material.opacity = Math.min(1, Math.max(0, c.t) / 1.5); } });
+    else if (prevState === 'flee' || prevState === 'leave') c.P.root.traverse(n => { if (n.material && n.isMesh) n.material.opacity = 1; });
+    const moved = Math.hypot(c.x - ox, c.z - oz) > 0.004;
+    const st = c.state;
+    const anim = st === 'carry' || st === 'npcCarry' ? (moved ? 'carry' : 'grab') : st === 'grab' ? 'grab' : (st === 'stumble' || st === 'flee') ? 'stumble'
+      : st === 'sneak' || st === 'npcChase' ? (moved ? 'run' : 'sneak') : moved ? 'walk' : 'idle';
+    personAnim(c.P, anim);
+    c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw;
+    personUpdate(c.P, dt, moved);
+  }
+  for (const c of CATCH.list.slice()) if (!seen.has(c.nid)) acsDropCatcher(c);
+
+  // van
+  const v = src.van;
+  if (v) {
+    if (v[5] && !VAN_PATROL.made) makePatrolVan();
+    const V = VAN_PATROL;
+    if (V.obj) {
+      let vx = v[0], vz = v[1];
+      if (a && b && a.s.van && b.s.van) { vx = a.s.van[0] + (b.s.van[0] - a.s.van[0]) * f; vz = a.s.van[1] + (b.s.van[1] - a.s.van[1]) * f; }
+      else if (!b && ACS.buf.length >= 2) {
+        const l1 = ACS.buf[ACS.buf.length - 1], l0 = ACS.buf[ACS.buf.length - 2];
+        const span = (l1.at - l0.at) / 1000;
+        if (l1.s.van && l0.s.van && span > 0.03) {
+          const ex = Math.min(0.25, Math.max(0, (rt - l1.at) / 1000));
+          vx = l1.s.van[0] + (l1.s.van[0] - l0.s.van[0]) / span * ex; vz = l1.s.van[1] + (l1.s.van[1] - l0.s.van[1]) / span * ex;
+        }
+      }
+      const jk = Math.hypot(vx - V.x, vz - V.z) > 8 ? 1 : Math.min(1, dt * 30);
+      V.x += (vx - V.x) * jk; V.z += (vz - V.z) * jk;
+      V.yaw = acsLerpAng(V.yaw, v[2], Math.min(1, dt * 14));
+      V.state = v[3]; V.wp = v[6] | 0;
+      V.officer = v[7] ? acsByNid(v[7]) : null;
+      V.carrier = v[8] ? acsByNid(v[8]) : null;
+      V.obj.visible = !!v[4];
+      V.obj.position.set(V.x, 0, V.z); V.obj.rotation.y = V.yaw;
+      vanPushOutOBB(V);
+    }
+  }
+  // carried street animals follow the synced catcher
+  for (const p of (s.prey || [])) {
+    const an = allPreyAnimals().find(q => q.key === p[0]);
+    if (!an) continue;
+    if (p[1] === 'carried') {
+      const c = p[3] ? acsByNid(p[3]) : null;
+      an.state = 'carried';
+      if (c) { if (c.carrier) { const w = new THREE.Vector3(); c.carrier.getWorldPosition(w); setAnimalPos(an, w.x, w.z, w.y + 0.04); } else setAnimalPos(an, c.x, c.z); }
+    }
+  }
+  acsApplyHeldForMe(s);
+}
+
+// ---------- per-frame driver (called after updateCatchers) ----------
+function acsFrame(dt) {
+  if (!started) return;
+  if (!acsOnline()) {
+    if (ACS.wasHost !== null) { ACS.wasHost = null; ACS.snapHost = null; ACS.latest = null; ACS.buf = []; }
+    return;
+  }
+  const host = acsIsHost();
+  if (ACS.wasHost === null) ACS.wasHost = host;
+  if (host && ACS.wasHost === false) {
+    // failover: take over from exactly what we were rendering (no reset)
+    ACS.failovers++;
+    ACS.claimed = MP.pid; MP.worldClaim = MP.pid;
+    MP.sendWorld('ac_claim', { claim: MP.pid });
+    ACS.snapHost = MP.pid;
+    for (const c of CATCH.list) { acsEnsureNid(c); c.chaseT = c.chaseT || 0; if (c.role === 'guard' && c.hx == null) { c.hx = c.x; c.hz = c.z; } }
+    // restore ride state for a catcher that was carrying the local player
+    if (CATCH.held && !CATCH.ride) CATCH.ride = null;
+    ACS.sendAt = 0;
+  }
+  if (!host && ACS.wasHost === true) {
+    // became a follower (e.g. another host is established): stop simulating, follow snapshots
+    ACS.latest = null; ACS.buf = [];
+  }
+  ACS.wasHost = host;
+  ACS.hostId = acsHostId();
+  if (host) {
+    if (ACS.acts.length) { const q = ACS.acts.splice(0); for (const it of q) acsApplyAct(it.from, it.act); }
+    // remote players that vanished while caught
+    for (const pid of Object.keys(ACS.caught)) if (pid !== MP.pid && !MP.remotes.has(pid)) { const c = CATCH.list.find(k => k.heldPid === pid); if (c) acsReleaseRemote(c, 'gone'); delete ACS.caught[pid]; }
+    acsHostPublish(false);
+  } else {
+    // if the host went silent, forget it so election can move on
+    if (ACS.snapHost && performance.now() - ACS.lastSnapAt > 6000 && ACS.lastSnapAt) ACS.snapHost = null;
+    acsFollowerTick(dt);
+  }
+}
+
+// Debug/test hook
+window.__acs = {
+  info() {
+    return {
+      online: acsOnline(), pid: MP.pid, host: acsHostId(), isHost: acsOnline() ? acsIsHost() : null, players: acsOnline() ? MP.roomPlayers() : [],
+      catchers: CATCH.list.map(c => ({ id: c.nid || null, x: +c.x.toFixed(3), z: +c.z.toFixed(3), yaw: +c.yaw.toFixed(3), st: c.state, hp: c.hp, role: c.role, heldPid: c.heldPid || (CATCH.held === c ? MP.pid : null), prey: c.prey ? c.prey.key : null })),
+      van: { x: +VAN_PATROL.x.toFixed(3), z: +VAN_PATROL.z.toFixed(3), yaw: +VAN_PATROL.yaw.toFixed(3), st: VAN_PATROL.state, vis: !!(VAN_PATROL.obj && VAN_PATROL.obj.visible) },
+      held: CATCH.held ? (CATCH.held.nid || true) : null, inCage: CATCH.inCage ? CATCH.inCage.i : -1, caught: !!cat.caught,
+      caughtMap: JSON.parse(JSON.stringify(ACS.caught)), snaps: ACS.snapCount, acts: ACS.actCount, failovers: ACS.failovers,
+      remotes: [...MP.remotes.values()].map(r => ({ pid: r.pid, x: +r.pos.x.toFixed(3), z: +r.pos.z.toFixed(3), an: r.anim, cage: r.cageIdx })),
+      cat: { x: +cat.pos.x.toFixed(3), z: +cat.pos.z.toFixed(3) },
+    };
+  },
+  spawn() { return spawnCatcher(); },
+  bopNearest() {
+    let best = null, bd = 1e9;
+    for (const c of CATCH.list) { const d = Math.hypot(c.x - cat.pos.x, c.z - cat.pos.z); if (d < bd) { bd = d; best = c; } }
+    if (!best) return null;
+    const ok = swatCatcher(best);
+    return { id: best.nid, d: +bd.toFixed(2), ok, st: best.state };
+  },
+  placeCatcherNear(dx = 1.2) {
+    const c = CATCH.list.find(k => k.role !== 'guard') || spawnCatcher();
+    if (!c) return null;
+    c.x = cat.pos.x + dx; c.z = cat.pos.z; c.state = 'sneak'; c.chaseT = 0;
+    return c.nid;
+  },
+};
+
+// host: a remote player carried by catcher c was delivered into a kennel cage
+function acsFinishRemoteInCage(c, cage) {
+  const pid = c.heldPid;
+  const usedVan = !!(c.ride && c.ride.useVan);
+  if (c.carrier) { try { c.P.root.remove(c.carrier); } catch (e) {} c.carrier = null; }
+  if (c.role === 'guard') { c.state = 'guard'; c.chaseT = 0; }
+  else if (usedVan) { c.state = 'exitCenter'; c.t = 0; c.exitStep = 0; }
+  else { c.state = 'leave'; c.t = 6; }
+  if (c.reservedCage && c.reservedCage !== cage && c.reservedCage.occupant === 'mp:' + pid) c.reservedCage.occupant = null;
+  c.reservedCage = null;
+  c.heldPid = null; c.ride = null;
+  if (pid) {
+    cage.occupant = 'mp:' + pid;
+    ACS.caught[pid] = { by: null, cage: cage.i, ph: 'cage' };
+  }
+}

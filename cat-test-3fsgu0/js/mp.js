@@ -156,6 +156,8 @@ export function createMultiplayer(hooks) {
     clanChat: [],       // [{ from, ico, label, badge, ts }]
     localScarf: null,
     lastCagedAlert: {},
+    worldSeen: {},     // pid -> last time we heard from that player (state or world message)
+    worldClaim: null,  // pid of a player that took over hosting after a failover (keeps hosting)
     _labelsWrap: null,
   };
 
@@ -216,6 +218,8 @@ export function createMultiplayer(hooks) {
 
   function clearRemotes() {
     MP.presence = {};
+    MP.worldSeen = {};
+    MP.worldClaim = null;
     for (const r of MP.remotes.values()) removeRemote(r);
     MP.remotes.clear();
     MP.knownClans.clear();
@@ -348,6 +352,7 @@ export function createMultiplayer(hooks) {
   function handleBroadcast(ev, payload) {
     if (!payload || payload.pid === MP.pid) return;
     if (ev === 'state') {
+      if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
       const prev = MP.remotes.get(payload.pid);
       const tnow = performance.now();
       ensureRemote(payload).then(r => {
@@ -387,6 +392,10 @@ export function createMultiplayer(hooks) {
       if (payload.targetPid === MP.pid) {
         hooks.onRescuedByFriend(hooks.sanitizeName(payload.byName));
       }
+    } else if (ev === 'ac_snap' || ev === 'ac_act' || ev === 'ac_claim') {
+      // Shared Animal Catchers / van world state (host snapshots + player actions)
+      if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
+      if (hooks.onWorldEvent) { try { hooks.onWorldEvent(ev, payload); } catch (e) { console.warn('world sync', e); } }
     } else if (ev === 'caged') {
       const r = MP.remotes.get(payload.pid);
       if (r && Number.isInteger(payload.cageIdx) && payload.cageIdx >= 0 && payload.cageIdx < 24) { r.cageIdx = payload.cageIdx; notifyCaged(r); }
@@ -678,6 +687,40 @@ export function createMultiplayer(hooks) {
       cg: hooks.getCageIdx(),
     });
   };
+
+  // ---- Shared world (Animal Catchers) sync transport ----
+  MP.sendWorld = function (event, payload) {
+    if (!MP.enabled || !MP.connected) return false;
+    broadcast(event, Object.assign({ pid: MP.pid }, payload || {}));
+    return true;
+  };
+
+  // Players currently in this room: self + presence members we have heard from recently.
+  // A member that stopped sending (crashed tab / lost network before presence leave) counts as stale.
+  MP.roomPlayers = function () {
+    const now = performance.now();
+    const ids = new Set([MP.pid]);
+    const add = (k) => {
+      if (typeof k !== 'string' || !k) return;
+      const r = MP.remotes.get(k);
+      const seen = Math.max(MP.worldSeen[k] || 0, r ? r.seenAt : 0);
+      if (seen && now - seen > 7000) return; // stale
+      ids.add(k);
+    };
+    for (const k of Object.keys(MP.presence || {})) add(k);
+    for (const k of MP.remotes.keys()) add(k);
+    return [...ids].sort();
+  };
+
+  // Deterministic host: lowest active player id, unless a failover claimant (still present) keeps the role,
+  // so a lower-id player joining later never yanks the simulation away from the current host.
+  MP.worldHostId = function () {
+    if (!MP.enabled || !MP.connected) return MP.pid;
+    const ids = MP.roomPlayers();
+    if (MP.worldClaim && ids.includes(MP.worldClaim)) return MP.worldClaim;
+    return ids[0] || MP.pid;
+  };
+  MP.isWorldHost = function () { return MP.worldHostId() === MP.pid; };
 
   MP.sendChat = function (itemId) {
     if (!MP.enabled || !MP.connected) return;
