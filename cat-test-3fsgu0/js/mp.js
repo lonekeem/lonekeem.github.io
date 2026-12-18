@@ -456,6 +456,7 @@ export function createMultiplayer(hooks) {
           r.rx = r.tx; r.rz = r.tz;
         } else { r.vx = 0; r.vz = 0; r.rx = r.tx; r.rz = r.tz; }
         r.rxAt = tnow;
+        if (typeof payload.role === 'string') r.polRole = payload.role === 'police';
         if (hooks.onRemoteState) { try { hooks.onRemoteState(r, payload); } catch (e) {} }
       }).catch(() => {});
       if (!prev && hooks.onRemoteState) setTimeout(() => { const rr = MP.remotes.get(payload.pid); if (rr) { try { hooks.onRemoteState(rr, payload); } catch (e) {} } }, 0);
@@ -483,6 +484,9 @@ export function createMultiplayer(hooks) {
       if (payload.targetPid === MP.pid) {
         hooks.onRescuedByFriend(hooks.sanitizeName(payload.byName));
       }
+    } else if (/^pol_/.test(ev || '')) {
+      // Purrvale Pet Police: role, Police Car, arrests and Time-Out Jail state
+      if (hooks.onWorldEvent) { try { hooks.onWorldEvent(ev, payload); } catch (e) { console.warn('police sync', e); } }
     } else if (ev === 'ac_snap' || ev === 'ac_act' || ev === 'ac_claim') {
       // Shared Animal Catchers / van world state (host snapshots + player actions)
       if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
@@ -783,8 +787,10 @@ export function createMultiplayer(hooks) {
         questIdx: MP.clan.questIdx, questN: MP.clan.questN,
       } : null,
       cg: hooks.getCageIdx(),
+      role: (() => { try { const P = typeof window !== 'undefined' && window.__pol; return P && P.on ? 'police' : 'pet'; } catch (e) { return 'pet'; } })(),
     };
     try { if (hooks.getExtraState) Object.assign(st, hooks.getExtraState() || {}); } catch (e) {}
+    try { if (typeof window !== 'undefined' && window.__pol && window.__pol.on) st.role = 'police'; } catch (e) {}
     broadcast('state', st);
   };
 
