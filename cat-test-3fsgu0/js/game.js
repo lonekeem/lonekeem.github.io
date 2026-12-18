@@ -4,14 +4,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218d';
-import { createCatcherNav } from './nav.js?v=20261218d';
-import { createLights } from './lights.js?v=20261218d';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218d';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218d';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218d';
-import { initActionPack } from './action_pack.js?v=20261218d';
-import { createNpcLife } from './npc_life.js?v=20261218d';
+import { createWorld } from './world.js?v=20261218pol';
+import { createCatcherNav } from './nav.js?v=20261218pol';
+import { createLights } from './lights.js?v=20261218pol';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218pol';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218pol';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218pol';
+import { initActionPack } from './action_pack.js?v=20261218pol';
+import { initPolice } from './police.js?v=20261218pol';
+import { createNpcLife } from './npc_life.js?v=20261218pol';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -2410,6 +2411,7 @@ function loop() {
   if (ACTION_PACK) safe('actionPack', () => ACTION_PACK.update(dt));
   safe('acc', () => updateAccessories());
   safe('rewards', () => rwTick(dt));
+  safe('police', () => { if (window.__pol) window.__pol.update(dt); });
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
@@ -6968,6 +6970,7 @@ function updateCatchers(dt) {
     friendRescue(dt);
     if (CATCH.wig > 0) CATCH.wig = Math.max(0, CATCH.wig - dt * 0.12);
     for (const c of (acsOnline() ? [] : CATCH.list.slice())) {
+      if (c.polLock) continue;   // in Time-Out (arrested by the Pet Police)
       if (c.state === 'exitCenter') updateExitCenterCatcher(c, dt);
       else if (c.state === 'npcCarry') { updateNpcChase(c, dt); c.P.root.position.set(c.x, groundY(c.x, c.z), c.z); c.P.root.rotation.y = c.yaw; personUpdate(c.P, dt, true); }
       else if (c.P && c.P.mixer) personUpdate(c.P, dt, false);
@@ -6984,6 +6987,7 @@ function updateCatchers(dt) {
 
   try { updateRoamers(dt); separateCats(); } catch (e) { console.warn(e); }
   for (const c of CATCH.list.slice()) {
+    if (c.polLock) continue;   // in Time-Out (arrested by the Pet Police)
     if (c.state === 'npcChase' || c.state === 'npcCarry') {
       updateNpcChase(c, dt);
       if (inTreehouseKeepOut(c.x, c.z)) { c.z = -106.8 + 1.2 + 0.05; }
@@ -8087,7 +8091,7 @@ const MP = createMultiplayer({
   unchipIf: needle => { if (actHud.innerHTML.includes(needle)) { unchip(); return true; } return false; },
   validAnimal: id => !!ANIMALS[id],
   sanitizeName: mpSanitizeName,
-  onWorldEvent: (ev, p) => { try { acsOnWorldEvent(ev, p); } catch (e) { console.warn('world sync', e); } },
+  onWorldEvent: (ev, p) => { if (/^pol_/.test(ev || '')) { try { if (window.__pol) window.__pol.onEvent(ev, p); } catch (e) { console.warn('police sync', e); } return; } try { acsOnWorldEvent(ev, p); } catch (e) { console.warn('world sync', e); } },
   onRescuedByFriend: byName => {
     try { if (acsOnline() && !acsIsHost()) acsSendAct({ k: 'freed' }); else if (acsOnline()) delete ACS.caught[MP.pid]; } catch (e) {}
     if (CATCH.inCage) openCage(CATCH.inCage, false);
@@ -9022,3 +9026,18 @@ function acsFinishRemoteInCage(c, cage) {
     ACS.caught[pid] = { by: null, cage: cage.i, ph: 'cage' };
   }
 }
+
+// ---- Purrvale Pet Police: Police Station, Jail Cell, Police Car, Playable Police Officer (GFA-46) ----
+try {
+  initPolice({
+    THREE, scene, camera, cat, W, input, keyAxis, chip, spawnHeart, sfx, save, persist, tone, accessories, napSpots,
+    makePerson, personAnim, personUpdate, actGlb, labelSprite, catName,
+    CATCH, catcherCarryingAnimal, rescueCarriedAnimal, freeCat,
+    get MP() { return MP; },
+    started: () => started, playing: () => playing,
+    getBuildPicker: () => buildPicker, setBuildPicker: f => { buildPicker = f; },
+    getChoosePlayer: () => choosePlayer, setChoosePlayer: f => { choosePlayer = f; },
+    getUpdateCat: () => updateCat, setUpdateCat: f => { updateCat = f; },
+    getCatchPlayer: () => catchPlayer, setCatchPlayer: f => { catchPlayer = f; },
+  });
+} catch (e) { console.warn('[police]', e); }

@@ -1068,3 +1068,30 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
   #apMoves .apIco { font-size: 24px; }
   #apToast { top: 56px; font-size: 14px; }
 }
+
+/* ---- Purrvale Pet Police (GFA-46) ---- */
+.pick.polPick { background: linear-gradient(180deg, #dcecff, #8fbcff); border-color: #2f6fe0; }
+.pick.polPick .polPickIco { font-size: 52px; line-height: 1; position: relative; display: block; margin-top: 6px; }
+.pick.polPick .polPickIco small { position: absolute; right: -12px; bottom: -6px; font-size: 26px; }
+.pick.polPick .pname { font-size: 14px; margin-top: 8px; font-weight: 800; color: #1f3f78; }
+#polBar { position: absolute; right: 14px; bottom: 118px; display: flex; flex-direction: column-reverse; gap: 10px; align-items: flex-end; z-index: 30; pointer-events: none; }
+#polBar.hidden { display: none; }
+.polBtn { pointer-events: auto; min-width: 84px; height: 84px; border-radius: 24px; border: 4px solid #fff; background: #8fbcff; box-shadow: 0 5px 0 #2f6fe0, 0 8px 16px #0003; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: inherit; color: #12294f; font-weight: 800; touch-action: none; padding: 4px 8px; }
+.polBtn.hidden { display: none; }
+.polBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #2f6fe0; }
+.polBtn .polIco { font-size: 34px; line-height: 1; }
+.polBtn .polLbl { font-size: 13px; margin-top: 2px; white-space: nowrap; }
+.polBtn.arrest, .polBtn.jail { background: #ffd23f; box-shadow: 0 5px 0 #c9971a, 0 8px 16px #0003; min-width: 110px; }
+.polBtn.siren { background: #ffb3c1; box-shadow: 0 5px 0 #d6446a, 0 8px 16px #0003; }
+.polBtn.out { background: #b9f0a5; box-shadow: 0 5px 0 #62b34a, 0 8px 16px #0003; }
+#polBanner { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 29; background: rgba(255,255,255,0.94); border: 3px solid #2f6fe0; border-radius: 18px; padding: 6px 14px; font-weight: 800; color: #1f3f78; font-size: 15px; pointer-events: none; max-width: 80vw; text-align: center; }
+#polBanner.hidden { display: none; }
+#polArrow { position: absolute; z-index: 29; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; }
+#polArrow.hidden { display: none; }
+#polArrow .paA { font-size: 44px; color: #2f6fe0; -webkit-text-stroke: 2px #fff; display: inline-block; line-height: 1; filter: drop-shadow(0 2px 2px #0004); }
+#polArrow .paT { font-size: 13px; font-weight: 800; color: #1f3f78; background: #fff; border: 2px solid #2f6fe0; border-radius: 10px; padding: 1px 6px; white-space: nowrap; }
+@media (orientation: landscape) and (max-height: 520px) {
+  #polBar { right: 10px; bottom: 96px; flex-direction: row-reverse; }
+  .polBtn { min-width: 72px; height: 72px; }
+  .polBtn .polIco { font-size: 28px; }
+}
