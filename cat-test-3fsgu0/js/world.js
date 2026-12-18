@@ -728,7 +728,9 @@ export function createWorld(ctx) {
   }
 
   // ------------------------------------------------------------------ outdoor props
+  W.lampPosts = [];
   function lampPost(parent, x, z) {
+    W.lampPosts.push({ x, z });
     const lg = new THREE.Group(); lg.position.set(x, 0, z); lg.userData.keep = true; parent.add(lg);
     const dark = mat('#3d4350', { rough: 0.5 });
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 3.4, 10), dark); pole.position.y = 1.7; pole.castShadow = true; lg.add(pole);

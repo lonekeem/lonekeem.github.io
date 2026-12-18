@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218q';
-import { createCatcherNav } from './nav.js?v=20261218q';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218q';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218q';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218q';
+import { createWorld } from './world.js?v=20261218r';
+import { createCatcherNav } from './nav.js?v=20261218r';
+import { createLights } from './lights.js?v=20261218r';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218r';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218r';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218r';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -4793,6 +4794,7 @@ $('statusPanel').addEventListener('pointerdown', e => {
 // Everything here is kid-safe: no thunder, no flashes, no scary sounds.
 // ===========================================================================
 var LIFE = { ready: false };
+var LIGHTS = null;
 function isCalm() { return !!save.calm; }
 function lifeInit() {
   if (LIFE.ready) return; LIFE.ready = true;
@@ -4929,6 +4931,11 @@ function updateLife(dt) {
   LIFE.stars.position.copy(camera.position); LIFE.stars.material.opacity = Math.max(0, di.night - 0.2) * (1 - rain * 0.8);
   { const a = di.ang, mx = Math.cos(a) * 90, my = Math.sin(a) * 60 + 10; LIFE.moon.position.set(camera.position.x + mx, camera.position.y + my, camera.position.z - 40); LIFE.moon.material.opacity = di.night * (1 - rain * 0.7); }
   if (W.setEnv) W.setEnv(di.night, WX.snowGround);
+  // street lights, indoor ceiling lights and cozy night lights (js/lights.js)
+  safe('lights', () => {
+    if (!LIGHTS) LIGHTS = createLights({ scene, W, camera });
+    LIGHTS.update(dt, { night: di.night, dusk: di.dusk, x: cat.pos.x, z: cat.pos.z, insideHome: ctx_inHouse(), building: W.inBuilding ? W.inBuilding(cat.pos.x, cat.pos.z) : null, inTreehouse: inTreehouse(cat.pos.x, cat.pos.z) });
+  });
   W.calm = isCalm();
   // particles (hidden indoors)
   const outside = !inside;
