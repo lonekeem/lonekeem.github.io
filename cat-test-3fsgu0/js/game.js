@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218n';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218n';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218n';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218n';
+import { createWorld } from './world.js?v=20261218o';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218o';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218o';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218o';
 
 // ---------------------------------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1845,7 +1845,7 @@ function houseClampBuildings(a, r) {
 function houseClamp() {
   if (cat.caught) return;
   houseClampOne(cat, cat.radius); houseClampBuildings(cat, cat.radius);
-  for (const n of npcs) { if (!n.pos || n.hop) continue; houseClampOne(n, 0.26); houseClampBuildings(n, 0.26); }
+  for (const n of npcs) { if (!n.pos || n.hop || n.acHeld) continue; houseClampOne(n, 0.26); houseClampBuildings(n, 0.26); }
 }
 
 const camOffset = new THREE.Vector3();
@@ -2316,7 +2316,7 @@ function loop() {
     safe('npcs', () => updateNpcs(dt));
     safe('sep', () => separateCats());
     safe('doorway', () => doorwayClear(dt));
-    safe('unstuck', () => { unstuck(cat, dt, cat.radius, true, dtRaw); for (const n of npcs) unstuck(n, dt, 0.26, false, dtRaw); });
+    safe('unstuck', () => { unstuck(cat, dt, cat.radius, true, dtRaw); for (const n of npcs) if (!n.acHeld) unstuck(n, dt, 0.26, false, dtRaw); });
     safe('houseClamp', () => { houseClamp(); for (const n of npcs) if (n.root && n.pos) n.root.position.copy(n.pos); });
     safe('buddies', () => updateBuddies(dt));
     safe('social', () => updateSocial(dt));
@@ -2814,18 +2814,37 @@ function chooseTask(n) {
   }
   return ACTIVITIES.wander(n);
 }
+const spawningNpcIds = new Set();
+function isCaptiveInAnyCage(id) {
+  try {
+    if (typeof HIDE !== 'undefined' && HIDE && HIDE.cages && HIDE.cages.some(k => k.captive === id)) return true;
+  } catch (e) {}
+  return false;
+}
 async function spawnNpc(id, x, z) {
-  const body = await buildBody(id);
-  const n = makeAgent(new THREE.Vector3(x, 0, z));
-  attachBody(n, body);
-  n.yaw = Math.random() * Math.PI * 2;
-  n.task = null; n.phase = 'think'; n.t = 0.5 + Math.random() * 1.5; n.hop = null; n.stuck = 0;
-  n.meowT = n.cfg.traits.meowEvery * (0.4 + Math.random() * 0.6);
-  n.root.position.copy(n.pos);
-  scene.add(n.root);
-  npcs.push(n);
-  spawnHeart(x, 1.0, z, '✨');
-  return n;
+  if (!id || id === activeId || isCaptiveInAnyCage(id)) return null;
+  const existing = npcs.find(o => o.id === id);
+  if (existing) return existing;
+  if (spawningNpcIds.has(id)) return null;
+  spawningNpcIds.add(id);
+  try {
+    const body = await buildBody(id);
+    if (id === activeId || isCaptiveInAnyCage(id)) return null;
+    const dup = npcs.find(o => o.id === id);
+    if (dup) return dup;
+    const n = makeAgent(new THREE.Vector3(x, 0, z));
+    attachBody(n, body);
+    n.yaw = Math.random() * Math.PI * 2;
+    n.task = null; n.phase = 'think'; n.t = 0.5 + Math.random() * 1.5; n.hop = null; n.stuck = 0;
+    n.meowT = n.cfg.traits.meowEvery * (0.4 + Math.random() * 0.6);
+    n.root.position.copy(n.pos);
+    scene.add(n.root);
+    npcs.push(n);
+    spawnHeart(x, 1.0, z, '✨');
+    return n;
+  } finally {
+    spawningNpcIds.delete(id);
+  }
 }
 function npcSay(n, key) {
   const text = L(key, n.id);
@@ -3111,7 +3130,7 @@ async function spawnSisters() {
   const spots = [[2.6, 1.8], [-4.5, 1.2], [3.5, -2.4], [-1.0, 3.0], [5.0, -3.5], [-5.5, -3.0]];
   let i = 0;
   for (const id of ANIMAL_ORDER) {
-    if (id === activeId || npcs.some(n => n.id === id)) continue;
+    if (id === activeId || npcs.some(n => n.id === id) || spawningNpcIds.has(id) || isCaptiveInAnyCage(id)) continue;
     if (!['luna', 'lexie', 'lavender'].includes(id)) continue;   // only the sisters roam together; other animals start alone
     if (npcs.length >= MAX_ROAMERS) break;           // keeps phones fast when the zoo grows
     const [x, z] = spots[i++ % spots.length];
@@ -4310,6 +4329,7 @@ function openMap() { playing = false; closeWheel(); $('pauseMenu').classList.add
 function closeMap(toPause = true) { $('mapScreen').classList.add('hidden'); if (toPause) $('pauseMenu').classList.remove('hidden'); }
 async function travelTo(id) {
   const p = W.placeById(id); if (!p) return;
+  if (cat.caught || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage))) { closeMap(false); $('pauseMenu').classList.add('hidden'); if (started && !onBreak) playing = true; try { chip('🔒 Escape or get rescued first!'); } catch (e) {} return; }
   try { narrate(p.label); } catch (e) {}
   closeMap(false); $('pauseMenu').classList.add('hidden');
   const f = $('worldFade'); f.classList.add('on');
@@ -4618,23 +4638,94 @@ async function spawnInHouse(id, n = 0) {
 window.__spawnInHouse = spawnInHouse; window.__openHousePick = openHousePick;
 $('btnPlay').addEventListener('click', () => { if (groupOf() || !housePicked) return; const id = housePicked; housePicked = null; setTimeout(() => spawnInHouse(id, 0), 300); });
 
-// switch sisters in the game: tap your portrait, pick a sister
+// switch sisters in the game: tap your portrait, pick a sister (strictly zero duplicates across cages & house)
+let sisterSwitching = false;
 async function switchSister(id) {
-  if (id === activeId || !groupOf() || !groupOf().members.includes(id)) return;
-  const n = npcs.find(x => x.id === id); if (!n) return;
-  try { stopFollowSister && stopFollowSister(true); } catch (e) {}
-  try { if (TAG.on) stopTag(); } catch (e) {}
-  const old = activeId, op = cat.pos.clone(), oyaw = cat.yaw, np = n.pos.clone(), nyaw = n.yaw;
-  scene.remove(n.root); npcs.splice(npcs.indexOf(n), 1);
-  await loadPlayer(id);
-  cat.pos.copy(np); cat.yaw = nyaw; cat.vy = 0; cat.grounded = true; if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
-  const nn = await spawnNpc(old, op.x, op.z); nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; }
-  persist(); updateStatus(); sfx.meow(id); spawnHeart(cat.pos.x, 1.1, cat.pos.z, '✨');
+  if (sisterSwitching || id === activeId || !groupOf() || !groupOf().members.includes(id)) return;
+  if (typeof CATCH !== 'undefined' && CATCH.held) return;
+  if (typeof CATCH !== 'undefined' && CATCH.inCage) {
+    if (typeof switchToRescuer === 'function') return switchToRescuer(id);
+    return;
+  }
+  sisterSwitching = true;
+  try {
+    try { stopFollowSister && stopFollowSister(true); } catch (e) {}
+    try { if (TAG.on) stopTag(); } catch (e) {}
+    const old = activeId, op = cat.pos.clone(), oyaw = cat.yaw;
+
+    // Case A: target sister is currently a captured player sitting in a cage (cage.captive)
+    const capCage = typeof HIDE !== 'undefined' && HIDE && HIDE.cages ? HIDE.cages.find(k => k.captive === id) : null;
+    if (capCage) {
+      if (capCage.pet) { scene.remove(capCage.pet.root); capCage.pet = null; }
+      capCage.captive = null;
+      if (CATCH.captive && CATCH.captive.cage === capCage) {
+        const otherCap = HIDE.cages.find(k => k.captive);
+        CATCH.captive = otherCap ? { id: otherCap.captive, cage: otherCap } : null;
+      }
+      for (let i = npcs.length - 1; i >= 0; i--) if (npcs[i].id === id) { scene.remove(npcs[i].root); npcs.splice(i, 1); }
+      await loadPlayer(id);
+      capCage.occupant = 'player'; capCage.door.rotation.y = 0; capCage.open = 0; capCage.opening = false;
+      CATCH.inCage = capCage; CATCH.cageT = 0; CATCH.wig = 0; cat.caught = true;
+      cat.pos.set(capCage.x, 0.09, capCage.z); cat.yaw = 0; cat.vy = 0; cat.grounded = true;
+      if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; }
+      const nn = await spawnNpc(old, op.x, op.z);
+      if (nn) { nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; } }
+      try { updateCamera(0, true); } catch (e) {}
+      if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
+      else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
+      persist(); updateStatus(); sfx.meow(id);
+      return;
+    }
+
+    const n = npcs.find(x => x.id === id); if (!n) return;
+    const sr = typeof ROAM !== 'undefined' && ROAM.sisters ? ROAM.sisters.find(s => s.n === n) : null;
+    if (sr && sr.state === 'carried') {
+      try { chip('🐾 ' + ANIMALS[id].name + ' is being carried!'); } catch (e) {}
+      return;
+    }
+
+    // Case B: target sister is currently a caged NPC in Animal Control -> move player into that cage cleanly
+    if (sr && sr.state === 'caged' && sr.cage) {
+      const cage = sr.cage;
+      scene.remove(n.root); npcs.splice(npcs.indexOf(n), 1);
+      ROAM.sisters = ROAM.sisters.filter(s => s !== sr && s.n !== n);
+      await loadPlayer(id);
+      cage.occupant = 'player'; cage.door.rotation.y = 0; cage.open = 0; cage.opening = false;
+      CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0; cat.caught = true;
+      cat.pos.set(cage.x, 0.09, cage.z); cat.yaw = 0; cat.vy = 0; cat.grounded = true;
+      if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; }
+      const nn = await spawnNpc(old, op.x, op.z);
+      if (nn) { nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; } }
+      try { updateCamera(0, true); } catch (e) {}
+      if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
+      else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
+      persist(); updateStatus(); sfx.meow(id);
+      return;
+    }
+
+    // Case C: normal switch between two free sisters
+    const np = n.pos.clone(), nyaw = n.yaw;
+    scene.remove(n.root); npcs.splice(npcs.indexOf(n), 1);
+    if (typeof ROAM !== 'undefined' && ROAM.sisters) ROAM.sisters = ROAM.sisters.filter(s => s.n !== n);
+    await loadPlayer(id);
+    cat.pos.copy(np); cat.yaw = nyaw; cat.vy = 0; cat.grounded = true; if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+    const nn = await spawnNpc(old, op.x, op.z);
+    if (nn) { nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; } }
+    persist(); updateStatus(); sfx.meow(id); spawnHeart(cat.pos.x, 1.1, cat.pos.z, '✨');
+  } finally {
+    sisterSwitching = false;
+  }
 }
 $('statusPanel').addEventListener('pointerdown', e => {
   e.stopPropagation(); if (!started || !groupOf()) return;
   const sw = $('sisSwitch'); if (!sw.classList.contains('hidden')) { sw.classList.add('hidden'); return; }
-  sw.innerHTML = ''; for (const id of groupOf().members) { const b = document.createElement('button'); b.className = 'swBtn' + (id === activeId ? ' sel' : ''); b.dataset.narrate = ANIMALS[id].name; b.setAttribute('aria-label', ANIMALS[id].name); b.innerHTML = '<img alt="" src="' + ANIMALS[id].pic + '">'; b.onpointerdown = ev => { ev.stopPropagation(); sw.classList.add('hidden'); switchSister(id); }; sw.appendChild(b); }
+  sw.innerHTML = ''; for (const id of groupOf().members) {
+    const caged = isCaptiveInAnyCage(id) || npcs.some(x => x.id === id && x.acHeld) || (id === activeId && typeof CATCH !== 'undefined' && !!CATCH.inCage);
+    const b = document.createElement('button'); b.className = 'swBtn' + (id === activeId ? ' sel' : ''); b.dataset.narrate = ANIMALS[id].name; b.setAttribute('aria-label', ANIMALS[id].name + (caged ? ' (in cage)' : ''));
+    b.innerHTML = '<img alt="" src="' + ANIMALS[id].pic + '">' + (caged ? '<span style="position:absolute;bottom:2px;right:2px;font-size:12px">🔒</span>' : '');
+    b.style.position = 'relative';
+    b.onpointerdown = ev => { ev.stopPropagation(); sw.classList.add('hidden'); switchSister(id); }; sw.appendChild(b);
+  }
   sw.classList.remove('hidden');
 });
 
@@ -6199,6 +6290,14 @@ function swatCatcher(c, by = cat) {
 }
 
 function catcherDizzy(c) {
+  if (c.prey && c.prey.state === 'carried') {
+    const a = c.prey;
+    if (a.cage && a.cage.occupant === a.key) a.cage.occupant = null;
+    a.cage = null; a.state = 'roam'; a.by = null;
+    if (a.sister && a.n) a.n.acHeld = false;
+    setAnimalPos(a, c.x, c.z); animalVisible(a, true);
+    c.prey = null; c.path = null;
+  }
   c.state = 'flee'; c.t = 6; personAnim(c.P, 'stumble');
   if (c.carrier) { const cr = c.carrier; c.P.root.remove(cr); cr.position.set(c.x + Math.sin(c.yaw) * 0.7, 0, c.z + Math.cos(c.yaw) * 0.7); scene.add(cr); setTimeout(() => scene.remove(cr), 4000); c.carrier = null; }
   if (CATCH.held === c) freeCat('drop');
@@ -6258,41 +6357,93 @@ function rescuerHomeSpot(id) {
   } catch (e) {}
   return { x: 0.5, z: 1.5 };
 }
-async function switchToRescuer() {
+let rescuerSwitching = false;
+async function switchToRescuer(preferredId = null) {
+  if (rescuerSwitching) return;
   const cage = CATCH.inCage; if (!cage) return;
   const captiveId = activeId;
-  const sis = groupOf && groupOf() ? groupOf().members.filter(id => id !== captiveId) : [];
-  const resId = sis[0] || (captiveId === 'kitten' ? 'puppy' : 'kitten');
-  CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
-  CATCH.captive = { id: captiveId, cage }; cage.occupant = captiveId;
+  const grp = groupOf && groupOf();
+  let resId = null, resNpc = null;
+
+  if (grp) {
+    // Only pick a sister who is FREE (not already in a cage or being carried)
+    const freeSis = grp.members.filter(id => {
+      if (id === captiveId || isCaptiveInAnyCage(id)) return false;
+      const n = npcs.find(x => x.id === id);
+      return n ? !n.acHeld : false;
+    });
+    if (preferredId && freeSis.includes(preferredId)) resId = preferredId;
+    else if (freeSis.length) resId = freeSis[0];
+    if (!resId) {
+      // Every sister is already captured -> break out of the cage instead of cloning a captured sister back home!
+      openCage(cage, true);
+      chip('🐾 You wiggled the latch open!');
+      return;
+    }
+    resNpc = npcs.find(x => x.id === resId) || null;
+  } else {
+    const cand = (preferredId && preferredId !== captiveId) ? preferredId : (captiveId === 'kitten' ? 'puppy' : 'kitten');
+    if (isCaptiveInAnyCage(cand)) {
+      openCage(cage, true);
+      chip('🐾 You wiggled the latch open!');
+      return;
+    }
+    resId = cand;
+  }
+
+  rescuerSwitching = true;
   try {
-    const b = await buildBody(captiveId);
-    const ag = makeAgent(new THREE.Vector3(cage.x, 0.09, cage.z)); Object.assign(ag, b);
-    ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cage.x, 0.09, cage.z); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.8);
-    scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {}
-    cage.pet = ag; cage.captive = captiveId;
-  } catch (e) {}
-  let switchedSis = false;
-  if (sis.length && npcs.some(x => x.id === resId)) { await switchSister(resId); switchedSis = true; const cn = npcs.find(x => x.id === captiveId); if (cn) { scene.remove(cn.root); npcs.splice(npcs.indexOf(cn), 1); } }
-  else { await loadPlayer(resId); }
-  // The rescuer stays exactly where that sister/pet really was (never magically moved next to the Animal Control Center):
-  // switchSister() already put us at her spot; if she wasn't roaming, start her at her own home.
-  if (!(sis.length && switchedSis)) {
-    const hs = rescuerHomeSpot(resId);
-    cat.pos.set(hs.x, groundY(hs.x, hs.z), hs.z); cat.yaw = Math.PI;
+    CATCH.inCage = null; cat.caught = false; hideTap(); unchip();
+    CATCH.captive = { id: captiveId, cage }; cage.occupant = captiveId; cage.captive = captiveId;
+    // Defensive: ensure no stray NPC copy of captiveId exists in the world
+    for (let i = npcs.length - 1; i >= 0; i--) {
+      if (npcs[i].id === captiveId) { scene.remove(npcs[i].root); npcs.splice(i, 1); }
+    }
+    if (typeof ROAM !== 'undefined' && ROAM.sisters) ROAM.sisters = ROAM.sisters.filter(s => s.n && npcs.includes(s.n));
+    // Place the single captive visual inside this cage (removing any stale pet mesh first)
+    if (cage.pet && cage.pet.root) { scene.remove(cage.pet.root); cage.pet = null; }
+    try {
+      const b = await buildBody(captiveId);
+      const ag = makeAgent(new THREE.Vector3(cage.x, 0.09, cage.z)); Object.assign(ag, b);
+      ag.root = new THREE.Group(); ag.root.add(b.model); ag.root.position.set(cage.x, 0.09, cage.z); ag.root.rotation.y = 0; ag.root.scale.setScalar(0.8);
+      scene.add(ag.root); try { playAnimOn(ag, 'idle'); } catch (e) {}
+      cage.pet = ag;
+    } catch (e) {}
+
+    // Swap directly into the free rescuer without spawning a temporary duplicate NPC of captiveId
+    let targetPos = null, targetYaw = Math.PI;
+    if (resNpc) {
+      targetPos = resNpc.pos.clone(); targetYaw = resNpc.yaw;
+      scene.remove(resNpc.root);
+      const idx = npcs.indexOf(resNpc); if (idx >= 0) npcs.splice(idx, 1);
+      if (typeof ROAM !== 'undefined' && ROAM.sisters) ROAM.sisters = ROAM.sisters.filter(s => s.n !== resNpc);
+    }
+    await loadPlayer(resId);
+    if (targetPos) {
+      cat.pos.copy(targetPos); cat.yaw = targetYaw;
+    } else {
+      const hs = rescuerHomeSpot(resId);
+      cat.pos.set(hs.x, groundY(hs.x, hs.z), hs.z); cat.yaw = Math.PI;
+    }
+    cat.vy = 0; cat.grounded = true;
+    if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+    // Hide any street-roaming copy of the new activeId (e.g. kitten/puppy)
+    if (typeof ROAM !== 'undefined' && ROAM.list) {
+      for (const r of ROAM.list) if (r.key === resId && r.state !== 'caged' && r.state !== 'carried' && r.ag && r.ag.root) r.ag.root.visible = false;
+    }
+    try { updateCamera(0, true); updateStatus(); persist(); } catch (e) {}
+    if (!CATCH.list.some(c => Math.hypot(c.x - HIDE.x, c.z - HIDE.z) < 12)) {
+      const ac = W.animalControl;
+      const P = makePerson('catcher_guard', 0); const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
+      const gx = ac ? ac.guardSpot.x : (HIDE.x + 4.2), gz = ac ? ac.guardSpot.z : (HIDE.z + 1.5);
+      const gc = { P, x: gx, z: gz, hx: gx, hz: gz, yaw: Math.PI, hp: 100, state: 'guard', t: 0, chaseT: 0, bar, carrier: null, role: 'guard' };
+      P.root.position.set(gc.x, 0.035, gc.z); CATCH.list.push(gc);
+    }
+    chip('🔓 ' + ANIMALS[captiveId].name); actNarr('Rescue');
+    if (resId === 'lexie') actSay("I'll open the cage... you're free."); else if (resId === 'lavender') actSay('Swat him! Go, go, go!'); else actSay("Hold on! We're coming to save you!");
+  } finally {
+    rescuerSwitching = false;
   }
-  cat.vy = 0; cat.grounded = true;
-  if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
-  try { updateCamera(0, true); updateStatus(); } catch (e) {}
-  if (!CATCH.list.some(c => Math.hypot(c.x - HIDE.x, c.z - HIDE.z) < 12)) {
-    const ac = W.animalControl;
-    const P = makePerson('catcher_guard', 0); const bar = hpBar(); bar.position.y = 2.1; P.root.add(bar);
-    const gx = ac ? ac.guardSpot.x : (HIDE.x + 4.2), gz = ac ? ac.guardSpot.z : (HIDE.z + 1.5);
-    const gc = { P, x: gx, z: gz, hx: gx, hz: gz, yaw: Math.PI, hp: 100, state: 'guard', t: 0, chaseT: 0, bar, carrier: null, role: 'guard' };
-    P.root.position.set(gc.x, 0.035, gc.z); CATCH.list.push(gc);
-  }
-  chip('🔓 ' + ANIMALS[captiveId].name); actNarr('Rescue');
-  if (resId === 'lexie') actSay("I'll open the cage... you're free."); else if (resId === 'lavender') actSay('Swat him! Go, go, go!'); else actSay("Hold on! We're coming to save you!");
 }
 
 function catchPlayer(c) {
@@ -6359,11 +6510,16 @@ function openCage(cage, self) {
     return;
   }
   if (cage.captive) {
-    const cid = cage.captive; cage.captive = null; CATCH.captive = null; cage.occupant = null; unchip(); dq('rescue');
+    const cid = cage.captive; cage.captive = null; cage.occupant = null;
+    const remCap = HIDE.cages.find(k => k.captive);
+    CATCH.captive = remCap ? { id: remCap.captive, cage: remCap } : null;
+    unchip(); dq('rescue');
     save.actXp = (save.actXp || 0) + 2; persist();
     setTimeout(async () => {
       if (cage.pet) { scene.remove(cage.pet.root); cage.pet = null; }
-      if (groupOf && groupOf() && groupOf().members.includes(cid)) { await spawnNpc(cid, cage.x, cage.z + 1.3); }
+      if (cid !== activeId && !npcs.some(n => n.id === cid) && groupOf && groupOf() && groupOf().members.includes(cid)) {
+        await spawnNpc(cid, cage.x, cage.z + 1.3);
+      }
       cage.opening = false; cage.open = 0;
       spawnHeart(cage.x, 1.2, cage.z + 1, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
     }, 500);
@@ -6799,13 +6955,13 @@ function sisterAnimals() {
     a.x = n.pos.x; a.z = n.pos.z;
     out.push(a);
   }
-  ROAM.sisters = ROAM.sisters.filter(s => npcs.includes(s.n) || s.state === 'caged' || s.state === 'carried');
-  for (const s of ROAM.sisters) if (!out.includes(s) && (s.state === 'caged' || s.state === 'carried')) out.push(s);
+  ROAM.sisters = ROAM.sisters.filter(s => s.n && npcs.includes(s.n) && s.n.id !== activeId);
   return out;
 }
 function allPreyAnimals() { return ROAM.list.concat(sisterAnimals()); }
 function animalCatchable(a) {
   if (a.state !== 'roam' && a.state !== 'flee') return false;
+  if (!a.sister && a.key === activeId) return false;
   if (a.sister && (!a.n || !npcs.includes(a.n) || a.n.pos.y > 0.6)) return false;
   if (roamSafe(a.x, a.z)) return false;
   return true;
@@ -6847,6 +7003,7 @@ function updateRoamers(dt) {
   const show = true;
   for (const a of ROAM.list) {
     if (a.ag && a.ag.mixer) a.ag.mixer.update(dt);
+    if (a.key === activeId && a.state !== 'caged' && a.state !== 'carried') { if (a.ag && a.ag.root) a.ag.root.visible = false; continue; }
     if (a.state === 'caged') { if (a.cage) { a.ag.root.position.set(a.cage.x, 0.09, a.cage.z); } animalAnim(a, 'idle'); continue; }
     if (a.state === 'carried') {
       const c = a.by;
@@ -7068,7 +7225,16 @@ updateCourseAssist = function (dt) { _uca(dt); updateActs(dt); };
   else setTimeout(treasureNew, 1500);
   if (!W.places.find(p => p.id === 'hideout')) W.places.push({ id: 'hideout', icon: '🚐', label: 'Animal Control', x: HIDE.x, z: HIDE.z + HIDE.d / 2 + 3.2, area: 'town' });
 })();
-window.__acts = { ROAM, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+function countBodies() {
+  const counts = {};
+  const add = id => { counts[id] = (counts[id] || 0) + 1; };
+  if (cat && cat.model && activeId) add(activeId);
+  for (const n of npcs) if (n.model && n.root && n.root.parent === scene) add(n.id);
+  if (HIDE && HIDE.cages) for (const k of HIDE.cages) if (k.captive && k.pet && k.pet.root && k.pet.root.parent === scene) add(k.captive);
+  for (const r of ROAM.list) if (r.ag && r.ag.root && r.ag.root.parent === scene && r.ag.root.visible) add(r.key);
+  return { counts, activeId, npcIds: npcs.map(n => ({ id: n.id, acHeld: !!n.acHeld, x: +n.pos.x.toFixed(1), z: +n.pos.z.toFixed(1) })), cagedPlayer: CATCH.inCage ? CATCH.inCage.i : null, captives: (HIDE.cages || []).filter(k => k.captive).map(k => ({ i: k.i, id: k.captive })), sisterRoam: ROAM.sisters.map(s => ({ id: s.n && s.n.id, state: s.state, cage: s.cage ? s.cage.i : null })) };
+}
+window.__acts = { ROAM, countBodies, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;

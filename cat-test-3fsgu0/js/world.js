@@ -1586,7 +1586,7 @@ export function createWorld(ctx) {
     c.pos.set(x, y, z); c.vy = 0; c.grounded = true; c.yaw = Math.PI;
     let i = 0;
     for (const n of ctx.getNpcs()) {
-      if (!n.model) continue;
+      if (!n.model || n.acHeld) continue;
       let placed = false;
       const baseA = Math.PI * (0.55 + 0.9 * i++);
       for (let k = 0; k < 10 && !placed; k++) {
