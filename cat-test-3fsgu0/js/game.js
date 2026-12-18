@@ -10,7 +10,7 @@ import { createLights } from './lights.js?v=20261218d';
 import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218d';
 import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218d';
 import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218d';
-import { initActionPack } from './action_pack.js?v=20261218d';
+import { initActionPack } from './action_pack.js?v=20261218rv';
 import { createNpcLife } from './npc_life.js?v=20261218d';
 let npcLife = null;
 //-----------------------------------------------------
