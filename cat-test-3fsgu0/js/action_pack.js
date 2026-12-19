@@ -254,7 +254,7 @@ export function initActionPack(api) {
   }
   function updatePreview() {
     if (!A.dots) return;
-    const show = playing() && canAct() && outdoors();
+    const show = playing() && canAct() && outdoors() && !humanRole();
     const [fx, fz] = fwd();
     let px = cat.pos.x + fx * 0.55, py = cat.pos.y + 0.55, pz = cat.pos.z + fz * 0.55, vy = 3.6;
     const dt = 0.07; let lx = px, lz = pz;

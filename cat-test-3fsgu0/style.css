@@ -1082,8 +1082,10 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 .pcBtn .pcIco { font-size: 34px; line-height: 1; }
 .pcBtn .pcLbl { font-size: 13px; margin-top: 2px; white-space: nowrap; }
 .pcBtn.net { background: #ff9ecb; box-shadow: 0 5px 0 #c5558f, 0 8px 16px #0003; }
-.pcBtn.veh, .pcBtn.out { background: #8fd0ff; box-shadow: 0 5px 0 #3f86c9, 0 8px 16px #0003; }
+.pcBtn.veh, .pcBtn.out { background: linear-gradient(180deg, #a6dcff, #5bb8ff); color: #0b2d52; min-width: 106px; height: 90px; border-width: 4px; box-shadow: 0 6px 0 #2673b8, 0 10px 20px #0004; font-weight: 900; }
+.pcBtn.veh .pcLbl, .pcBtn.out .pcLbl { font-size: 14px; font-weight: 900; }
 .pcBtn.load { background: #b9f0a5; box-shadow: 0 5px 0 #62b34a, 0 8px 16px #0003; }
+.pcBtn.unload { background: #ffe28a; box-shadow: 0 5px 0 #c98a12, 0 8px 16px #0003; min-width: 98px; }
 #pcWiggle { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 31; min-width: 120px; height: 92px; border-radius: 26px; border: 4px solid #fff; background: #ffb3d1; box-shadow: 0 5px 0 #c5558f; font-size: 18px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 #pcWiggle.hidden { display: none; }
 #pcWiggle .pcIco, #pcWiggle span:first-child { font-size: 36px; }
@@ -1092,7 +1094,9 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 @media (orientation: landscape) and (max-height: 520px) {
   #pcBar { right: 10px; bottom: 96px; flex-direction: row-reverse; }
   .pcBtn { min-width: 72px; height: 72px; }
+  .pcBtn.veh, .pcBtn.out { min-width: 88px; height: 76px; }
   .pcBtn .pcIco { font-size: 28px; }
+}
 
 /* ---- Purrvale Pet Police (GFA-46) ---- */
 .pick.polPick { background: linear-gradient(180deg, #dcecff, #8fbcff); border-color: #2f6fe0; }
