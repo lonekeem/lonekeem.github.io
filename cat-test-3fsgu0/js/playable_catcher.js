@@ -608,8 +608,15 @@ export function initPlayableCatcher(G) {
       G.setAnimalPos(a, cage.x, cage.z, 0.09); G.animalVisible(a, true);
     } else {
       cage.occupant = 'pc:' + item.pid;
+      cage.door.rotation.y = 0; cage.open = 0; cage.opening = false;
       const rr = (G.MP && G.MP.remotes) ? G.MP.remotes.get(item.pid) : null;
-      if (rr) { rr.pcHiddenInVeh = false; if (rr.root) rr.root.visible = true; }
+      if (rr) {
+        rr.pcHiddenInVeh = false;
+        rr.cageIdx = cage.i;
+        rr.tx = cage.x; rr.ty = 0.06; rr.tz = cage.z;
+        rr.pos.set(cage.x, 0.06, cage.z); rr.yaw = 0;
+        if (rr.root) { rr.root.visible = true; rr.root.position.copy(rr.pos); rr.root.rotation.y = 0; }
+      }
       sendEv('pc_cage', { target: item.pid, cageIdx: cage.i }); sendStateNow();
     }
     PC.delivered++; PC.coinsEarned += 10;
@@ -717,9 +724,56 @@ export function initPlayableCatcher(G) {
     } catch (e) {}
   }
 
+  // ---- enter kennel cage cleanly (never stays at house coords or stale wiggle)
+  function enterKennelFromCatcher(k, byPid) {
+    if (!k) return;
+    if (G.clearClampSides) G.clearClampSides();
+    PC.caughtBy = null; PC.inVeh = null;
+    PC.selfFreed = null; PC.selfFreedKennel = null; PC.selfFreedHold = false; PC.freedKennel = null;
+    k.pcMine = true; k.door.rotation.y = 0; k.open = 0; k.opening = false;
+    PC.cagedByCatcher = { cage: k, by: byPid };
+    cat.ride = { pc: true };
+    const C = G.CATCH;
+    C.inCage = k; C.cageT = 0; C.wig = 0;
+    cat.caught = true; PC.wig = 0; PC.capSeen = true; PC.capMissT = 0;
+    cat.pos.set(k.x, 0.09, k.z); cat.yaw = 0; cat.vy = 0; cat.grounded = true; cat.speed = 0;
+    if (cat.root) { cat.root.visible = true; cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; }
+    restoreMyPetVisible();
+    refreshVisual();
+    try { if (G.updateCamera) G.updateCamera(0, true); } catch (e) {}
+    sendStateNow();
+    if (G.openMathLock) G.openMathLock(k);
+    say('🔒 Solve 2 easy math questions to unlock your cage! Or wait for a friend 🔓');
+  }
+  function breakOutOfKennel(k) {
+    const cage = k || (PC.cagedByCatcher && PC.cagedByCatcher.cage);
+    const by = (PC.cagedByCatcher && PC.cagedByCatcher.by) || PC.caughtBy || null;
+    if (G.clearClampSides) G.clearClampSides();
+    if (G.closeMathLock) G.closeMathLock();
+    PC.wig = 0;
+    PC.selfFreed = by; PC.capSeen = false;
+    PC.selfFreedKennel = cage ? cage.i : null; PC.selfFreedHold = false;
+    PC.freedKennel = cage ? cage.i : null;
+    PC.cagedByCatcher = null; PC.caughtBy = null; PC.inVeh = null; cat.ride = null;
+    if (cage) {
+      CATCH_clearCage(cage);
+      if (cage.occupant && String(cage.occupant).startsWith('pc:')) cage.occupant = null;
+      cage.pcMine = false;
+      openKennelDoor(cage);
+      stepOutOfKennel(cage);
+    }
+    try { const C = G.CATCH; if (C && !C.held && C.inCage && C.inCage.pcMine) C.inCage = null; if (C && !C.inCage && !C.held) cat.caught = false; } catch (e) {}
+    refreshVisual();
+    restoreMyPetVisible();
+    try { btnWig.querySelector('.pcLbl').textContent = 'Wiggle!'; } catch (e) {}
+    sendEv('pc_wiggle', { by, kennel: cage ? cage.i : undefined, name: G.myName() }); sendStateNow();
+    try { heart(cat.pos.x, 1.2, cat.pos.z, '💖'); if (G.sfx && G.sfx.fanfare) G.sfx.fanfare(); } catch (e) {}
+    say('🎉 You unlocked the cage and got out!');
+  }
+
   // ---- caught player (multiplayer: I got scooped by a catcher player)
   function wiggle() {
-    if (!PC.caughtBy && !PC.cagedByCatcher) return;
+    if (!PC.caughtBy || PC.cagedByCatcher) return;
     PC.wig += 1 / 6;
     heart(cat.pos.x, 1.0, cat.pos.z, '🐾'); tone(540 + PC.wig * 300, 0.07, 'triangle', 0.07);
     try { btnWig.querySelector('.pcLbl').textContent = 'Wiggle! ' + Math.min(100, Math.round(PC.wig * 100)) + '%'; } catch (e) {}
@@ -781,7 +835,7 @@ export function initPlayableCatcher(G) {
   function show(b, on) { b.classList.toggle('hidden', !on); }
   function updateHud() {
     const active = PC.on && G.started() && G.playing();
-    const caught = !!(PC.caughtBy || PC.cagedByCatcher);
+    const caught = !!(PC.caughtBy && !PC.cagedByCatcher);
     btnWig.classList.toggle('hidden', !caught);
     if (!active) { bar.classList.add('hidden'); banner.classList.add('hidden'); return; }
     bar.classList.remove('hidden');
@@ -1089,6 +1143,8 @@ export function initPlayableCatcher(G) {
     PC.caughtBy = null; PC.inVeh = null; PC.cagedByCatcher = null; PC.wig = 0; PC.capSeen = false; PC.capMissT = 0;
     if (cat.ride && cat.ride.pc) cat.ride = null;
     CATCH_clearCage(k);
+    if (G.closeMathLock) G.closeMathLock();
+    if (G.clearClampSides) G.clearClampSides();
     if (k) { openKennelDoor(k); stepOutOfKennel(k); sendEv('pc_wiggle', { by, kennel: k.i, name: G.myName() }); }
     refreshVisual(); restoreMyPetVisible(); sendStateNow();
     if (msg) say(msg);
@@ -1123,12 +1179,7 @@ export function initPlayableCatcher(G) {
     if (kennel && !PC.cagedByCatcher) {
       try { G.makeHideout(); } catch (e) {}
       const k = G.HIDE.cages[kennel.i];
-      if (k) {
-        PC.caughtBy = null; PC.inVeh = null; k.pcMine = true; PC.cagedByCatcher = { cage: k, by: kennel.r.pid }; cat.ride = { pc: true };
-        G.CATCH.inCage = k; cat.caught = true; PC.wig = 0; PC.capSeen = true; PC.capMissT = 0;
-        refreshVisual(); sendStateNow();
-        say('🏠 You are in a cozy kennel! Wiggle 🐾 or wait for a friend to open it 🔓');
-      }
+      if (k) enterKennelFromCatcher(k, kennel.r.pid);
       return;
     }
     if (PC.cagedByCatcher) return;
@@ -1194,12 +1245,10 @@ export function initPlayableCatcher(G) {
       refreshVisual(); sendStateNow();
       say('🚐 You are riding in the cozy catcher vehicle! Wiggle to hop out 🐾');
     } else if (ev === 'pc_cage' && p.target === me) {
+      if (PC.on) return;
       try { G.makeHideout(); } catch (e) {}
       const k = G.HIDE.cages[p.cageIdx]; if (!k) return;
-      PC.caughtBy = null; PC.inVeh = null; k.pcMine = true; PC.cagedByCatcher = { cage: k, by: p.pid }; cat.ride = { pc: true };
-      const C = G.CATCH; C.inCage = k; cat.caught = true;
-      refreshVisual(); sendStateNow();
-      say('🏠 You are in a cozy kennel! Wiggle 🐾 or wait for a friend to open it 🔓');
+      enterKennelFromCatcher(k, p.pid);
     } else if (ev === 'pc_wiggle' && PC.carry && PC.carry.kind === 'mp' && PC.carry.pid === p.pid) {
       PC.carry = null; refreshVisual(); syncLoadedRemoteVisibility(); sendStateNow();
       say('🐾 ' + (p.name || 'Your friend') + ' wiggled free!');
@@ -1243,7 +1292,8 @@ export function initPlayableCatcher(G) {
   // keys: F = net, E = context (drive / hop out / load / sit / use), Space = wiggle when caught
   addEventListener('keydown', e => {
     if (e.repeat) return;
-    if (PC.caughtBy || PC.cagedByCatcher) { if (e.code === 'Space' || e.code === 'KeyF') { e.preventDefault(); e.stopImmediatePropagation(); wiggle(); } return; }
+    if (PC.caughtBy && !PC.cagedByCatcher) { if (e.code === 'Space' || e.code === 'KeyF') { e.preventDefault(); e.stopImmediatePropagation(); wiggle(); } return; }
+    if (PC.cagedByCatcher) return;
     if (!PC.on || !G.started() || !G.playing()) return;
     if (e.code === 'KeyF') { e.preventDefault(); e.stopImmediatePropagation(); swingNet(); return; }
     if (e.code === 'Space' && !PC.driving && !PC.sitting && PC.swingCd <= 0 && hasNetTarget()) { e.preventDefault(); e.stopImmediatePropagation(); swingNet(); return; }
@@ -1271,14 +1321,14 @@ export function initPlayableCatcher(G) {
   }
   // claw button while caught = wiggle; non-catcher claw near remote catcher = rescue bop
   const claw = $('clawBtn');
-  if (claw) claw.addEventListener('pointerdown', () => { if (PC.caughtBy || PC.cagedByCatcher) wiggle(); else PC.tryFriendRescue(); }, true);
+  if (claw) claw.addEventListener('pointerdown', () => { if (PC.caughtBy && !PC.cagedByCatcher) wiggle(); else if (!PC.cagedByCatcher) PC.tryFriendRescue(); }, true);
 
   // NPC catchers never scoop a player who is an Animal Catcher
   const _catchP = G.getCatchPlayer();
   G.setCatchPlayer(function (c) { if (PC.on) { if (c) { c.state = c.role === 'guard' ? 'guard' : 'leave'; c.t = 3; } return; } return _catchP.apply(this, arguments); });
 
   // test / debug API
-  Object.assign(PC, { setWant, applyRole, hopIn, hopOut, swingNet, doLoad, doUnload, sitDown, standUp, useProp, honk, wiggle, nearestVeh, distToVeh, vehBlocked, insideHQ, spawnAtHQ, pcCatchable,
+  Object.assign(PC, { setWant, applyRole, hopIn, hopOut, swingNet, doLoad, doUnload, sitDown, standUp, useProp, honk, wiggle, breakOutOfKennel, nearestVeh, distToVeh, vehBlocked, insideHQ, spawnAtHQ, pcCatchable,
     state() {
       return { on: PC.on, want: PC.want, driving: PC.driving ? PC.driving.id : null, sitting: PC.sitting ? PC.sitting.kind : null, carry: PC.carry ? carryName() : null,
         caughtBy: PC.caughtBy, caged: PC.cagedByCatcher ? PC.cagedByCatcher.cage.i : null, delivered: PC.delivered, coinsEarned: PC.coinsEarned,
