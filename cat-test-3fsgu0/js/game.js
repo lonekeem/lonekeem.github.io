@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218ri';
-import { createCatcherNav } from './nav.js?v=20261218ri';
-import { createLights } from './lights.js?v=20261218ri';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218ri';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218ri';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218ri';
-import { initActionPack } from './action_pack.js?v=20261218ri';
-import { createNpcLife } from './npc_life.js?v=20261218ri';
-import { initPolice } from './police.js?v=20261218ri';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218ri';
+import { createWorld } from './world.js?v=20261218cr';
+import { createCatcherNav } from './nav.js?v=20261218cr';
+import { createLights } from './lights.js?v=20261218cr';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cr';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cr';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cr';
+import { initActionPack } from './action_pack.js?v=20261218cr';
+import { createNpcLife } from './npc_life.js?v=20261218cr';
+import { initPolice } from './police.js?v=20261218cr';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218cr';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1888,8 +1888,10 @@ function separateCats() {
 
 // ---- hard house boundary: a cat inside a house can only leave through an OPEN doorway ----
 const _houseSide = new WeakMap(), _bldgSide = new WeakMap();
+function clearClampSides(a) { try { _houseSide.delete(a); _bldgSide.delete(a); } catch (e) {} }
 function houseClampOne(a, r) {
   if (!a || !a.pos || a.ride) return;
+  if (a === cat && (cat.caught || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage)))) { _houseSide.delete(a); return; }
   const x = a.pos.x, z = a.pos.z, m = r + 0.02;
   // main home room: x -HX..HX, z ZB..ZF, front door at x 0
   if (z > ZB - 1.2 && z < ZF + 1.2 && x > -HX - 1.2 && x < HX + 1.2) {
@@ -1923,6 +1925,7 @@ function houseClampOne(a, r) {
 }
 function houseClampBuildings(a, r) {
   if (!W.buildings || a.ride) return;
+  if (a === cat && (cat.caught || (typeof CATCH !== 'undefined' && (CATCH.held || CATCH.inCage)))) { _bldgSide.delete(a); return; }
   const x = a.pos.x, z = a.pos.z, m = r + 0.02;
   let st = _bldgSide.get(a);
   const b = W.buildings.find(b => x > b.x0 - 1.0 && x < b.x1 + 1.0 && z > b.z0 - 1.0 && z < b.z1 + 1.0);
@@ -4162,7 +4165,7 @@ $('splash').addEventListener('pointerdown', trySting);
 trySting();
 let skipSplashForMenu = false;
 try { skipSplashForMenu = sessionStorage.getItem('purrvale_mainMenu') === '1'; sessionStorage.removeItem('purrvale_mainMenu'); } catch (e) {}
-if (skipSplashForMenu) endSplash(); else setTimeout(endSplash, 4200);
+if (skipSplashForMenu) setTimeout(endSplash, 0); else setTimeout(endSplash, 4200);
 function showTitle() {
   stopTips();
   $('loading').classList.add('hidden');
@@ -4821,7 +4824,7 @@ async function switchSister(id) {
   if (sisterSwitching || id === activeId || !groupOf() || !groupOf().members.includes(id)) return;
   if (typeof CATCH !== 'undefined' && CATCH.held) return;
   if (typeof CATCH !== 'undefined' && CATCH.inCage) {
-    if (typeof switchToRescuer === 'function') return switchToRescuer(id);
+    try { chip('🔒 Solve the math questions to open the cage!'); openMathLock(CATCH.inCage); } catch (e) {}
     return;
   }
   sisterSwitching = true;
@@ -4842,14 +4845,14 @@ async function switchSister(id) {
       for (let i = npcs.length - 1; i >= 0; i--) if (npcs[i].id === id) { scene.remove(npcs[i].root); npcs.splice(i, 1); }
       await loadPlayer(id);
       capCage.occupant = 'player'; capCage.door.rotation.y = 0; capCage.open = 0; capCage.opening = false;
+      clearClampSides(cat);
       CATCH.inCage = capCage; CATCH.cageT = 0; CATCH.wig = 0; cat.caught = true;
       cat.pos.set(capCage.x, 0.09, capCage.z); cat.yaw = 0; cat.vy = 0; cat.grounded = true;
       if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; }
       const nn = await spawnNpc(old, op.x, op.z);
       if (nn) { nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; } }
       try { updateCamera(0, true); } catch (e) {}
-      if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
-      else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
+      hideTap(); openMathLock(capCage);
       persist(); updateStatus(); sfx.meow(id);
       return;
     }
@@ -4868,14 +4871,14 @@ async function switchSister(id) {
       ROAM.sisters = ROAM.sisters.filter(s => s !== sr && s.n !== n);
       await loadPlayer(id);
       cage.occupant = 'player'; cage.door.rotation.y = 0; cage.open = 0; cage.opening = false;
+      clearClampSides(cat);
       CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0; cat.caught = true;
       cat.pos.set(cage.x, 0.09, cage.z); cat.yaw = 0; cat.vy = 0; cat.grounded = true;
       if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; }
       const nn = await spawnNpc(old, op.x, op.z);
       if (nn) { nn.pos.y = op.y; nn.yaw = oyaw; if (nn.root) { nn.root.position.copy(nn.pos); nn.root.rotation.y = nn.yaw; } }
       try { updateCamera(0, true); } catch (e) {}
-      if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
-      else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
+      hideTap(); openMathLock(cage);
       persist(); updateStatus(); sfx.meow(id);
       return;
     }
@@ -6884,11 +6887,13 @@ function finishInCage(c, cage) {
   CATCH.reservedCage = null;
   cage.occupant = 'player';
   cage.door.rotation.y = 0; cage.open = 0; cage.opening = false; CATCH.inCage = cage; CATCH.cageT = 0; CATCH.wig = 0;
-  cat.pos.set(cage.x, 0.09, cage.z); cat.yaw = 0; try { updateCamera(0, true); } catch (e) {}
+  clearClampSides(cat);
+  cat.pos.set(cage.x, 0.09, cage.z); cat.yaw = 0; cat.vy = 0; cat.grounded = true;
+  if (cat.root) { cat.root.visible = true; cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; }
+  try { updateCamera(0, true); } catch (e) {}
   actNarr('Catcher Hideout');
   if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendCaged(cage.i);
-  if (hasEscapeKey()) { chip('🗝️ <span class="wig"><i style="width:0%"></i></span>'); showTap('🗝️', escapeKeyTap, 'Open'); }
-  else { chip('🔒 🗝️ Lv.' + ESCAPE_KEY_LVL); showTap('🐾', switchToRescuer, 'Rescue'); }
+  hideTap(); openMathLock(cage);
 }
 
 function toCage() {
@@ -6902,8 +6907,11 @@ function openCage(cage, self) {
   if (cage.opening) return; cage.opening = true;
   try { sfx.pop(); } catch (e) {} actNarr('Open');
   if (CATCH.inCage === cage) {
+    closeMathLock();
+    clearClampSides(cat);
     CATCH.inCage = null; cat.caught = false; hideTap(); unchip(); if (cage.occupant === 'player') cage.occupant = null;
-    setTimeout(() => { cat.pos.set(cage.x, 0.035, cage.z + 1.3); cat.yaw = 0; if (cat.root) { cat.root.visible = true; cat.root.position.copy(cat.pos); } if (cat.model && !(window.__pc && window.__pc.on) && !(window.__pol && window.__pol.on)) cat.model.visible = true; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
+    try { if (typeof acsOnline === 'function' && acsOnline()) { if (!acsIsHost()) acsSendAct({ k: 'freed' }); else delete ACS.caught[MP.pid]; } } catch (e) {}
+    setTimeout(() => { cat.pos.set(cage.x, 0.035, cage.z + 1.3); cat.yaw = 0; cat.vy = 0; cat.grounded = true; if (cat.root) { cat.root.visible = true; cat.root.position.copy(cat.pos); cat.root.rotation.y = 0; } if (cat.model && !(window.__pc && window.__pc.on) && !(window.__pol && window.__pol.on)) cat.model.visible = true; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); try { if (typeof MP !== 'undefined' && MP && MP.enabled) MP.sendStateNow(); } catch (e) {} }, 500);
     return;
   }
   if (cageHasAnimal(cage)) { cage.opening = false; rescueAnimalFromCage(cage); return; }
@@ -9419,6 +9427,146 @@ window.__playRole = currentPlayRole;
 window.__setPlayRole = setPlayRole;
 setPlayRole(currentPlayRole(), true);
 
+
+// ===================== EASY KIDS MATH LOCK: unlock Animal Control kennel cage with 2 simple math questions =====================
+const MATH_LOCK = { open: false, cage: null, step: 0, total: 2, ans: 0, lastQ: '', busy: false, el: null, hdr: null, eq: null, btns: [], msg: null };
+function ensureMathLockUi() {
+  if (MATH_LOCK.el) return;
+  const st = document.createElement('style');
+  st.textContent = `
+    #mathLockCard{position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:62;
+      width:min(92vw,360px);padding:10px 12px 11px;border-radius:18px;
+      background:rgba(20,28,48,0.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+      border:2.5px solid rgba(255,224,130,0.92);box-shadow:0 8px 24px rgba(0,0,0,0.42);
+      color:#fff;font-family:inherit;text-align:center;pointer-events:auto;user-select:none;-webkit-user-select:none}
+    #mathLockCard.hidden{display:none!important}
+    .mlTop{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+    .mlTitle{font-size:13px;font-weight:800;letter-spacing:.2px;color:#ffe27a}
+    .mlMsg{font-size:12px;font-weight:700;color:#d6f0ff;min-height:16px}
+    .mlEq{font-size:26px;font-weight:900;letter-spacing:1px;color:#fff;margin:2px 0 8px;text-shadow:0 2px 6px rgba(0,0,0,0.35)}
+    .mlRow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    .mlBtn{border:2.5px solid rgba(255,255,255,0.85);border-radius:14px;padding:10px 6px;font-size:22px;font-weight:900;
+      color:#fff;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,0.28);transition:transform .12s ease,filter .12s ease;touch-action:manipulation}
+    .mlBtn:active{transform:scale(0.94)}
+    .mlBtn.c0{background:linear-gradient(160deg,#4da6ff,#2672d9)}
+    .mlBtn.c1{background:linear-gradient(160deg,#ff85b3,#d94886)}
+    .mlBtn.c2{background:linear-gradient(160deg,#47d18c,#21995d)}
+    .mlBtn.ok{transform:scale(1.08);filter:brightness(1.18);border-color:#ffe873}
+    .mlBtn.wob{animation:mlWob .34s ease}
+    @keyframes mlWob{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-4px)}}
+    @media (max-height:460px){
+      #mathLockCard{bottom:max(6px,env(safe-area-inset-bottom));width:min(88vw,330px);padding:7px 10px 8px;border-radius:14px}
+      .mlTop{margin-bottom:2px}
+      .mlTitle{font-size:12px}
+      .mlMsg{font-size:11px}
+      .mlEq{font-size:20px;margin:1px 0 5px}
+      .mlRow{gap:6px}
+      .mlBtn{padding:6px 4px;font-size:18px;border-radius:11px}
+    }
+  `;
+  document.head.appendChild(st);
+  const card = document.createElement('div');
+  card.id = 'mathLockCard'; card.className = 'hidden';
+  card.innerHTML = '<div class="mlTop"><span class="mlTitle"></span><span class="mlMsg"></span></div><div class="mlEq"></div><div class="mlRow"></div>';
+  document.body.appendChild(card);
+  MATH_LOCK.el = card;
+  MATH_LOCK.hdr = card.querySelector('.mlTitle');
+  MATH_LOCK.msg = card.querySelector('.mlMsg');
+  MATH_LOCK.eq = card.querySelector('.mlEq');
+  const row = card.querySelector('.mlRow');
+  for (let i = 0; i < 3; i++) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'mlBtn c' + i;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); mathLockPick(b, Number(b.dataset.val)); });
+    row.appendChild(b); MATH_LOCK.btns.push(b);
+  }
+}
+function mathLockNextQ() {
+  let a = 2, b = 3, op = '+', ans = 5, key = '';
+  for (let tries = 0; tries < 12; tries++) {
+    const add = Math.random() < 0.6;
+    if (add) {
+      a = 1 + Math.floor(Math.random() * 8);
+      b = 1 + Math.floor(Math.random() * Math.min(7, 15 - a));
+      op = '+'; ans = a + b;
+    } else {
+      a = 3 + Math.floor(Math.random() * 8);
+      b = 1 + Math.floor(Math.random() * (a - 1));
+      op = '−'; ans = a - b;
+    }
+    key = a + op + b;
+    if (key !== MATH_LOCK.lastQ) break;
+  }
+  MATH_LOCK.lastQ = key; MATH_LOCK.ans = ans;
+  const opts = new Set([ans]);
+  const deltas = [-3, -2, -1, 1, 2, 3, 4];
+  let guard = 0;
+  while (opts.size < 3 && guard++ < 40) {
+    const d = deltas[Math.floor(Math.random() * deltas.length)];
+    const v = ans + d;
+    if (v >= 1 && v <= 16) opts.add(v);
+  }
+  const arr = [...opts];
+  for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  MATH_LOCK.hdr.textContent = '🔓 Unlock Cage (' + (MATH_LOCK.step + 1) + '/' + MATH_LOCK.total + ')';
+  MATH_LOCK.eq.textContent = a + ' ' + op + ' ' + b + ' = ?';
+  MATH_LOCK.msg.textContent = 'Tap the right answer!';
+  MATH_LOCK.btns.forEach((btn, idx) => {
+    btn.classList.remove('ok', 'wob');
+    btn.textContent = String(arr[idx]);
+    btn.dataset.val = String(arr[idx]);
+  });
+}
+function openMathLock(cage) {
+  if (!cage) return;
+  if (typeof humanRoleOn === 'function' && humanRoleOn()) return;
+  ensureMathLockUi();
+  if (MATH_LOCK.open && MATH_LOCK.cage === cage) return;
+  MATH_LOCK.open = true; MATH_LOCK.cage = cage; MATH_LOCK.step = 0; MATH_LOCK.busy = false;
+  hideTap();
+  mathLockNextQ();
+  MATH_LOCK.el.classList.remove('hidden');
+}
+function closeMathLock() {
+  MATH_LOCK.open = false; MATH_LOCK.cage = null; MATH_LOCK.busy = false;
+  if (MATH_LOCK.el) MATH_LOCK.el.classList.add('hidden');
+}
+function mathLockPick(btn, val) {
+  if (!MATH_LOCK.open || MATH_LOCK.busy) return;
+  if (val !== MATH_LOCK.ans) {
+    btn.classList.remove('wob'); void btn.offsetWidth; btn.classList.add('wob');
+    MATH_LOCK.msg.textContent = 'Try again! 💛';
+    try { tone(240, 0.11, 'sine', 0.07); } catch (e) {}
+    return;
+  }
+  MATH_LOCK.busy = true;
+  btn.classList.add('ok');
+  MATH_LOCK.step++;
+  try { tone(587 + MATH_LOCK.step * 140, 0.12, 'triangle', 0.09); } catch (e) {}
+  try { spawnHeart(cat.pos.x, 1.1, cat.pos.z, '⭐'); } catch (e) {}
+  if (MATH_LOCK.step < MATH_LOCK.total) {
+    MATH_LOCK.msg.textContent = '⭐ Great job! 1 more!';
+    setTimeout(() => {
+      if (!MATH_LOCK.open) return;
+      MATH_LOCK.busy = false;
+      mathLockNextQ();
+    }, 420);
+  } else {
+    MATH_LOCK.msg.textContent = '🎉 Cage unlocked!';
+    const cage = MATH_LOCK.cage;
+    setTimeout(() => {
+      closeMathLock();
+      const pc = window.__pc;
+      if (pc && pc.cagedByCatcher && pc.breakOutOfKennel) {
+        pc.breakOutOfKennel(pc.cagedByCatcher.cage || cage);
+      } else if (CATCH.inCage) {
+        openCage(CATCH.inCage, true);
+      }
+      try { rwEvent('escape'); } catch (e) {}
+    }, 360);
+  }
+}
+
 // ---- Playable Animal Catcher mode ----
 try {
   initPlayableCatcher({
@@ -9432,6 +9580,7 @@ try {
     getUpdateCat: () => updateCat, setUpdateCat: f => { updateCat = f; },
     getCatchPlayer: () => catchPlayer, setCatchPlayer: f => { catchPlayer = f; },
     updateCamera: (dt, snap) => updateCamera(dt, snap),
+    openMathLock, closeMathLock, clearClampSides: () => clearClampSides(cat),
   });
 } catch (e) { console.warn('[playable catcher]', e); }
 
@@ -9802,9 +9951,23 @@ function mpCageLockLate() {
         keep.add(r.root);
         continue;
       }
-      if (r.cageIdx >= 0 && HIDE && HIDE.cages && HIDE.cages[r.cageIdx]) {
+      let kLock = (r.cageIdx >= 0 && HIDE && HIDE.cages && HIDE.cages[r.cageIdx]) ? HIDE.cages[r.cageIdx] : null;
+      if (!kLock && HIDE && HIDE.cages) {
+        for (const k of HIDE.cages) if (k && k.occupant === 'pc:' + r.pid) { kLock = k; break; }
+      }
+      if (!kLock && mpOn && HIDE && HIDE.cages) {
+        for (const rc of MP.remotes.values()) {
+          if (!(rc.pc && rc.pc.role && Array.isArray(rc.pc.kennels))) continue;
+          const hit = rc.pc.kennels.find(it => it && it.p === r.pid && Number.isInteger(it.i));
+          if (hit && HIDE.cages[hit.i]) { kLock = HIDE.cages[hit.i]; break; }
+        }
+      }
+      if (kLock) {
+        r.pcHiddenInVeh = false;
+        r.root.visible = true;
         mpLockRemember(r.root);
-        placeKennel(r.root, HIDE.cages[r.cageIdx]);
+        placeKennel(r.root, kLock);
+        r.pos.set(kLock.x, 0.06, kLock.z);
         keep.add(r.root);
       }
     }
@@ -9824,6 +9987,13 @@ function mpCageLockLate() {
         cat.pos.copy(cat.root.position); cat.yaw = 0;
         keep.add(cat.root);
       }
+    }
+    // Keep Math Lock synced with kennel state (auto-open if caged, auto-close if freed)
+    const cagedNow = (typeof CATCH !== 'undefined' && CATCH.inCage) || (pc && pc.cagedByCatcher && pc.cagedByCatcher.cage) || null;
+    if (cagedNow && started && playing && !(typeof humanRoleOn === 'function' && humanRoleOn())) {
+      if (!MATH_LOCK.open) openMathLock(cagedNow);
+    } else if (MATH_LOCK.open) {
+      closeMathLock();
     }
   } catch (e) { window.__mpCageLockErr = String(e && e.stack || e); }
   for (const [root, o] of MP_CAGE_LOCK.held) {
