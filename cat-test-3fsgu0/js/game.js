@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218pm';
-import { createCatcherNav } from './nav.js?v=20261218pm';
-import { createLights } from './lights.js?v=20261218pm';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218pm';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218pm';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218pm';
-import { initActionPack } from './action_pack.js?v=20261218pm';
-import { createNpcLife } from './npc_life.js?v=20261218pm';
-import { initPolice } from './police.js?v=20261218pm';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218pm';
+import { createWorld } from './world.js?v=20261218ri';
+import { createCatcherNav } from './nav.js?v=20261218ri';
+import { createLights } from './lights.js?v=20261218ri';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218ri';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218ri';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218ri';
+import { initActionPack } from './action_pack.js?v=20261218ri';
+import { createNpcLife } from './npc_life.js?v=20261218ri';
+import { initPolice } from './police.js?v=20261218ri';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218ri';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -4601,7 +4601,7 @@ function showPickTab(which) {
   const me = which === 'me';
   $('tabPick').classList.toggle('on', !me); $('tabMe').classList.toggle('on', me);
   $('psPanelPick').classList.toggle('hidden', me); $('psPanelMe').classList.toggle('hidden', !me);
-  $('psTitle').textContent = me ? 'Your Cat' : 'Pick Your Cat';
+  $('psTitle').textContent = me ? 'Your Cat' : 'Pick Who You Play';
   try { narrate(me ? 'Your Cat' : 'Pick Your Cat'); } catch (e) {}
   if (me) buildMePanel();
 }
@@ -4791,9 +4791,9 @@ $('hpBack').onclick = () => $('housePick').classList.add('hidden');
 async function spawnInHouse(id, n = 0) {
   // Animal Catcher / Police Officer never start at a cat house: send them to their own station instead
   try {
-    const pc = window.__pc, pol = window.__pol;
-    if (pc && pc.want && pc.spawnAtHQ) { pc.applyRole(); pc.spawnAtHQ('start'); return; }
-    if (pol && pol.want && pol.spawnAtStation) { pol.applyRole(); pol.spawnAtStation('start'); return; }
+    const pc = window.__pc, pol = window.__pol, role = currentPlayRole();
+    if (role === 'catcher' && pc && pc.spawnAtHQ) { pc.applyRole(); pc.spawnAtHQ('start'); return; }
+    if (role === 'police' && pol && pol.spawnAtStation) { pol.applyRole(); pol.spawnAtStation('start'); return; }
   } catch (e) { console.warn('role spawn', e); }
   await travelTo('house_' + id);
   const sp = W.houseSpawn(id, n); if (!sp) return;
@@ -4808,9 +4808,9 @@ $('btnPlay').addEventListener('click', () => {
   setTimeout(() => {
     try {
       if (!started) return;
-      const pc = window.__pc, pol = window.__pol;
-      if (pc && pc.want && pc.spawnAtHQ) { pc.applyRole(); pc.spawnAtHQ('start'); }
-      else if (pol && pol.want && pol.spawnAtStation) { pol.applyRole(); pol.spawnAtStation('start'); }
+      const pc = window.__pc, pol = window.__pol, role = currentPlayRole();
+      if (role === 'catcher' && pc && pc.spawnAtHQ) { pc.applyRole(); pc.spawnAtHQ('start'); }
+      else if (role === 'police' && pol && pol.spawnAtStation) { pol.applyRole(); pol.spawnAtStation('start'); }
     } catch (e) { console.warn('role spawn', e); }
   }, 450);
 });
@@ -9393,6 +9393,32 @@ function acsFinishRemoteInCage(c, cage) {
   }
 }
 
+// ===================== ONE AUTHORITATIVE PLAY ROLE: 'cat' | 'catcher' | 'police' =====================
+// The Animal Catcher (save.pcRole) and Police Officer (save.polRole) used to keep separate saved flags, and picking
+// Police never cleared a saved Catcher. Both could be restored on the next start, so the Police Officer and the
+// Animal Catcher turned on together (overlapping models, Catcher HUD, spawn at Animal Control). Now exactly one role.
+function currentPlayRole() {
+  if (save.playRole === 'cat' || save.playRole === 'catcher' || save.playRole === 'police') return save.playRole;
+  // migrate older saves: if both old flags were set, the player had picked Police last (picking Catcher cleared Police)
+  if (save.polRole === 'police') return 'police';
+  if (save.pcRole === 'catcher') return 'catcher';
+  return 'cat';
+}
+function setPlayRole(role, quiet) {
+  role = (role === 'catcher' || role === 'police') ? role : 'cat';
+  save.playRole = role;
+  save.pcRole = role === 'catcher' ? 'catcher' : null;
+  save.polRole = role === 'police' ? 'police' : null;
+  try { const pc = window.__pc; if (pc) pc.want = role === 'catcher'; } catch (e) {}
+  try { const pol = window.__pol; if (pol) pol.want = role === 'police'; } catch (e) {}
+  try { persist(); } catch (e) {}
+  if (!quiet) { try { syncRolePickerUI(); } catch (e) {} }
+  return role;
+}
+window.__playRole = currentPlayRole;
+window.__setPlayRole = setPlayRole;
+setPlayRole(currentPlayRole(), true);
+
 // ---- Playable Animal Catcher mode ----
 try {
   initPlayableCatcher({
@@ -9415,6 +9441,7 @@ try {
     THREE, scene, camera, cat, W, input, keyAxis, chip, spawnHeart, sfx, save, persist, tone, accessories, napSpots,
     makePerson, personAnim, personUpdate, actGlb, labelSprite, catName,
     CATCH, catcherCarryingAnimal, rescueCarriedAnimal, freeCat,
+    get npcs() { return npcs; }, get ROAM() { return ROAM; },
     get MP() { return MP; },
     started: () => started, playing: () => playing,
     getBuildPicker: () => buildPicker, setBuildPicker: f => { buildPicker = f; },
@@ -9424,6 +9451,74 @@ try {
     updateCamera: (dt, snap) => updateCamera(dt, snap),
   });
 } catch (e) { console.warn('[police]', e); }
+
+// ===================== PICK SCREEN: Animals group + Catchers & Police group, "Playing as" indicator =====================
+function organizeRolePicker() {
+  const box = $('picker'); if (!box) return;
+  const kids = [...box.children];
+  let animals = box.querySelector(':scope > .pickGroup.animalsGroup');
+  let helpers = box.querySelector(':scope > .pickGroup.helpersGroup');
+  if (!animals) {
+    animals = document.createElement('div'); animals.className = 'pickGroup animalsGroup';
+    animals.innerHTML = '<div class="pgHead" data-narrate="Animals"><span class="pgIco">🐾</span><span class="pgTitle">Animals</span></div><div class="pgBody"></div>';
+  }
+  if (!helpers) {
+    helpers = document.createElement('div'); helpers.className = 'pickGroup helpersGroup';
+    helpers.innerHTML = '<div class="pgHead" data-narrate="Catchers and Police"><span class="pgIco">🚓</span><span class="pgTitle">Catchers &amp; Police</span></div><div class="pgBody"></div>';
+  }
+  const ab = animals.querySelector('.pgBody'), hb = helpers.querySelector('.pgBody');
+  for (const k of kids) {
+    if (k === animals || k === helpers) continue;
+    if (k.classList.contains('pcPick') || k.classList.contains('polPick')) hb.appendChild(k); else ab.appendChild(k);
+  }
+  // keep the Catcher card before the Police card
+  const pc = hb.querySelector('.pcPick'), pol = hb.querySelector('.polPick');
+  if (pc && pol && pc.nextSibling !== pol) hb.insertBefore(pc, pol);
+  box.appendChild(animals); box.appendChild(helpers);
+  box.classList.add('grouped');
+  syncRolePickerUI();
+}
+function syncRolePickerUI() {
+  const box = $('picker'); if (!box) return;
+  const role = currentPlayRole();
+  const pcB = box.querySelector('.pcPick'), polB = box.querySelector('.polPick');
+  if (pcB) pcB.classList.toggle('sel', role === 'catcher');
+  if (polB) polB.classList.toggle('sel', role === 'police');
+  if (role !== 'cat') {
+    box.querySelectorAll('.pick:not(.pcPick):not(.polPick), .groupCard').forEach(x => x.classList.remove('sel'));
+  }
+  const ag = box.querySelector('.animalsGroup'), hg = box.querySelector('.helpersGroup');
+  if (ag) ag.classList.toggle('active', role === 'cat');
+  if (hg) hg.classList.toggle('active', role !== 'cat');
+  // "Playing as" indicator above the big Play button
+  const ps = document.querySelector('#start .ps'); if (!ps) return;
+  let ind = $('playingAs');
+  if (!ind) {
+    ind = document.createElement('div'); ind.id = 'playingAs';
+    const bottom = ps.querySelector('.psBottom');
+    if (bottom) ps.insertBefore(ind, bottom); else ps.appendChild(ind);
+  }
+  let ico = '🐾', name = '';
+  if (role === 'catcher') { ico = '🚐'; name = 'Animal Catcher'; }
+  else if (role === 'police') { ico = '👮'; name = 'Pet Police'; }
+  else {
+    try {
+      const g = groupOf();
+      name = g ? g.members.map(id => ANIMALS[id].name).join(', ') : ((ANIMALS[activeId] && ANIMALS[activeId].name) || 'Animal');
+      if (g) name = (ANIMALS[activeId] && ANIMALS[activeId].name ? ANIMALS[activeId].name + ' · ' : '') + 'The Sisters';
+    } catch (e) { name = 'Animal'; }
+  }
+  ind.className = 'playingAs role-' + role;
+  ind.innerHTML = '<span class="paLbl">Playing as:</span><span class="paIco">' + ico + '</span><span class="paName"></span><span class="paOk">✅</span>';
+  ind.querySelector('.paName').textContent = name;
+  try { const t = $('psTitle'); if (t) t.textContent = 'Pick Who You Play'; } catch (e) {}
+}
+window.__syncRolePickerUI = syncRolePickerUI;
+{
+  const _bpRoles = buildPicker;
+  buildPicker = function () { const r = _bpRoles.apply(this, arguments); try { organizeRolePicker(); } catch (e) { console.warn('picker groups', e); } return r; };
+  buildPicker();
+}
 // ===================== CAGE POLISH: catchers hold the carrier with both hands, captured cats sit neatly inside =====================
 // Kid-safe cozy look: soft cushion in the carrier and in every Animal Control cage. Cats are scaled to fit, feet resting on the
 // cushion, facing out of the front grille/door, gently looking around. Original scale is restored the moment they are freed.

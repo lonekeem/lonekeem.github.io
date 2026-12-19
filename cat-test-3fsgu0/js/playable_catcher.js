@@ -59,15 +59,22 @@ export function initPlayableCatcher(G) {
     if (PC.want) box.querySelectorAll('.pick.sel, .groupCard.sel').forEach(x => { if (x !== b) x.classList.remove('sel'); });
   }
   function setWant(v) {
-    PC.want = !!v; save.pcRole = PC.want ? 'catcher' : null; try { persist(); } catch (e) {}
+    // one authoritative role: picking the Catcher turns off Police (and vice versa)
+    if (typeof window.__setPlayRole === 'function') { window.__setPlayRole(v ? 'catcher' : 'cat'); PC.want = !!v; }
+    else { PC.want = !!v; save.pcRole = PC.want ? 'catcher' : null; try { persist(); } catch (e) {} }
     addPickerCard();
     if (G.started()) applyRole();
   }
-  PC.want = save.pcRole === 'catcher';
+  PC.want = (typeof window.__playRole === 'function') ? window.__playRole() === 'catcher' : save.pcRole === 'catcher';
   const _bp = G.getBuildPicker();
   G.setBuildPicker(function () { _bp.apply(this, arguments); addPickerCard(); });
   const _cp = G.getChoosePlayer();
-  G.setChoosePlayer(function (id) { if (PC.want) { PC.want = false; save.pcRole = null; } return _cp.apply(this, arguments); });
+  G.setChoosePlayer(function (id) {
+    // picking any animal = play as a pet
+    if (typeof window.__setPlayRole === 'function') { window.__setPlayRole('cat'); PC.want = false; }
+    else if (PC.want) { PC.want = false; save.pcRole = null; }
+    return _cp.apply(this, arguments);
+  });
   addPickerCard();
   // Pause menu: no role switching mid-game. Players pick Cat / Catcher / Police only on the Main Menu role picker.
   // Leaving for the Main Menu: let go of any multiplayer pet this catcher holds or carries in a vehicle.
@@ -347,6 +354,7 @@ export function initPlayableCatcher(G) {
   // ------------------------------------------------------------------ role apply
   function applyRole() {
     if (!G.started()) return;
+    if (typeof window.__playRole === 'function') PC.want = window.__playRole() === 'catcher';
     if (PC.want && !PC.on) {
       PC.on = true; ensurePerson(); ensureVehicles(); buildHQ();
       spawnAtHQ('role');
@@ -365,7 +373,9 @@ export function initPlayableCatcher(G) {
     const showCatcher = PC.on && !PC.driving;
     const hidePet = PC.on || !!PC.inVeh;
     if (PC.person) PC.person.root.visible = showCatcher;
-    if (cat.model) cat.model.visible = !hidePet;
+    if (cat.model) cat.model.visible = !hidePet && !(window.__pol && window.__pol.on);
+    // never show the Catcher body while playing as the Police Officer
+    if (PC.person && window.__pol && window.__pol.on && !PC.on) PC.person.root.visible = false;
     try { const acc = G.accessories; if (acc) for (const k of Object.keys(acc)) if (acc[k]) acc[k].visible = !hidePet; } catch (e) {}
     try { if (G.collarGroup) G.collarGroup.visible = !hidePet; } catch (e) {}
     const holdingCage = !!(showCatcher && PC.carry);
@@ -935,7 +945,9 @@ export function initPlayableCatcher(G) {
   }
 
   PC.update = function (dt) {
+    if (typeof window.__playRole === 'function' && window.__playRole() !== 'catcher') PC.want = false;
     if (G.started() && PC.want !== PC.on) applyRole();
+    if (!PC.on && PC.person && PC.person.root.visible) PC.person.root.visible = false;
     stepRemoteVehicles(dt);
     if (PC.on) {
       ensureVehicles(); if (!PC.hq) buildHQ();
@@ -1153,7 +1165,7 @@ export function initPlayableCatcher(G) {
     syncMyCapture(dt);
     for (const r of G.MP.remotes.values()) {
       if (r.catcherModel) {
-        const isC = !!(r.pc && r.pc.role);
+        const isC = !!(r.pc && r.pc.role) && !r.polRole;
         r.catcherModel.root.visible = isC && !r.pc.driving;
         if (r.model) r.model.visible = !isC;
         if (isC && r.catcherModel.mixer) { r.catcherModel.mixer.update(dt); G.personAnim(r.catcherModel, r.anim === 'walk' || r.anim === 'run' ? 'walk' : 'idle'); }
