@@ -31,15 +31,19 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------------------------------------------------------------- usernames
-const BAD_WORDS = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'dick', 'cock', 'pussy', 'cunt', 'slut', 'whore', 'porn', 'sex', 'nude', 'nigg', 'fag', 'retard', 'damn', 'crap', 'piss', 'boob', 'penis', 'vagina', 'nazi', 'hitler', 'kill', 'rape', 'drug', 'weed', 'cocaine', 'meth', 'admin', 'moderator', 'purrvale', 'lonekeem'];
+const BAD_SUBSTR = ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'whore', 'porn', 'nigg', 'faggot', 'retard', 'penis', 'vagina', 'nazi', 'hitler', 'cocaine', 'pussy'];
+const BAD_WORDS = new Set(['dick', 'cock', 'slut', 'sex', 'nude', 'piss', 'boob', 'boobs', 'rape', 'meth', 'bastard', 'fag']);
 function cleanUsername(raw) { return String(raw || '').replace(/\s+/g, ' ').trim(); }
 function usernameProblem(raw) {
   const n = cleanUsername(raw);
-  if (n.length < 3) return 'Make it at least 3 letters long 🐾';
-  if (n.length > 18) return 'Make it 18 letters or fewer 🐾';
+  if (n.length < 2) return 'Make it at least 2 characters long 🐾';
+  if (n.length > 20) return 'Make it 20 characters or fewer 🐾';
   if (!/^[A-Za-z0-9 _-]+$/.test(n)) return 'Only letters, numbers, spaces, _ and - please 🐾';
-  const flat = n.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's');
-  if (BAD_WORDS.some((w) => flat.includes(w))) return 'Please pick a nicer, friendly name 💛';
+  const norm = (str) => str.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's');
+  const flat = norm(n).replace(/[^a-z]/g, '');
+  if (BAD_SUBSTR.some((w) => flat.includes(w))) return 'Please pick a nicer, friendly name 💛';
+  const tokens = n.replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^A-Za-z]+/).map((t) => norm(t)).filter(Boolean);
+  if (tokens.some((t) => BAD_WORDS.has(t))) return 'Please pick a nicer, friendly name 💛';
   return '';
 }
 window.__purrvaleNameOk = (n) => typeof n === 'string' && !usernameProblem(n);
