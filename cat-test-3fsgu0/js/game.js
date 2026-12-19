@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218bo';
-import { createCatcherNav } from './nav.js?v=20261218bo';
-import { createLights } from './lights.js?v=20261218bo';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218bo';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218bo';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218bo';
-import { initActionPack } from './action_pack.js?v=20261218bo';
-import { createNpcLife } from './npc_life.js?v=20261218bo';
-import { initPolice } from './police.js?v=20261218bo';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218bo';
+import { createWorld } from './world.js?v=20261218pm';
+import { createCatcherNav } from './nav.js?v=20261218pm';
+import { createLights } from './lights.js?v=20261218pm';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218pm';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218pm';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218pm';
+import { initActionPack } from './action_pack.js?v=20261218pm';
+import { createNpcLife } from './npc_life.js?v=20261218pm';
+import { initPolice } from './police.js?v=20261218pm';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218pm';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -4160,7 +4160,9 @@ let stingPlayed = false;
 const trySting = () => { if (stingPlayed || splashDone) return; stingPlayed = true; studioSting(); };
 $('splash').addEventListener('pointerdown', trySting);
 trySting();
-setTimeout(endSplash, 4200);
+let skipSplashForMenu = false;
+try { skipSplashForMenu = sessionStorage.getItem('purrvale_mainMenu') === '1'; sessionStorage.removeItem('purrvale_mainMenu'); } catch (e) {}
+if (skipSplashForMenu) endSplash(); else setTimeout(endSplash, 4200);
 function showTitle() {
   stopTips();
   $('loading').classList.add('hidden');
@@ -4311,6 +4313,23 @@ function unstuckPlayer() {
   spawnHeart(cat.pos.x, 1.0, cat.pos.z, '✨');
 }
 $('pmUnstuck').onclick = () => { unstuckPlayer(); closePause(); };
+
+// ---------- pause menu: Main Menu -> exit cleanly back to the title / role picker ----------
+// A fresh page load is the only 100% clean reset of Catcher / Police / vehicle / capture / multiplayer state,
+// so re-entering from the Main Menu always starts fresh with whichever role the player picks.
+let returningToMainMenu = false;
+function returnToMainMenu() {
+  if (returningToMainMenu) return;
+  returningToMainMenu = true;
+  $('pauseMenu').classList.add('hidden');
+  playing = false;
+  try { persist(); } catch (e) {}
+  try { const pc = window.__pc; if (pc && pc.leaveForMenu) pc.leaveForMenu(); } catch (e) {}
+  try { if (typeof MP !== 'undefined' && MP && MP.disconnect) MP.disconnect(); } catch (e) {}
+  try { sessionStorage.setItem('purrvale_mainMenu', '1'); } catch (e) {}
+  setTimeout(() => { try { location.reload(); } catch (e) { location.href = location.pathname; } }, 120);
+}
+if ($('pmMainMenu')) $('pmMainMenu').onclick = returnToMainMenu;
 
 
 // ---------------------------------------------------------------------------

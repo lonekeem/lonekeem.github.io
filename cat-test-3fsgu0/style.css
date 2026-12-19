@@ -1147,3 +1147,17 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #apTeamBanner b { font-size: 19px; }
 #apTeamBanner small { font-weight: 700; }
 #apTeamBanner.hidden { display: none; }
+
+/* ---------- Pause menu: fits short landscape phone screens (never clips Resume / Map at the top) ---------- */
+#pauseMenu { align-items: flex-start; justify-content: center; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-top: max(6px, var(--sat)); padding-bottom: max(6px, var(--sab)); }
+#pauseMenu .menuCard { margin: auto; max-height: none; }
+#pmMainMenu { background: #d9f3ff; box-shadow: 0 6px 0 #6fb7d9; }
+@media (max-height: 430px), (max-width: 520px) and (orientation: landscape) {
+  #pauseMenu .menuCard { padding: 8px 14px 12px; border-width: 4px; border-radius: 22px; }
+  #pauseMenu .menuCard h2 { font-size: 22px; margin: 2px 0 8px; }
+  #pauseMenu .menuGrid { grid-template-columns: repeat(4, auto); gap: 8px 10px; }
+  #pauseMenu .menuGrid .picBtn { min-width: 92px; min-height: 58px; padding: 4px 8px; border-width: 4px; border-radius: 18px; box-shadow: 0 4px 0 #d9a93a; }
+  #pauseMenu .menuGrid #pmMainMenu { box-shadow: 0 4px 0 #6fb7d9; }
+  #pauseMenu .menuGrid .picBtn .pbIco { font-size: 26px; }
+  #pauseMenu .menuGrid .picBtn .pbLbl { font-size: 14px; }
+}

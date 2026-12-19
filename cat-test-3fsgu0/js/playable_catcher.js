@@ -69,22 +69,21 @@ export function initPlayableCatcher(G) {
   const _cp = G.getChoosePlayer();
   G.setChoosePlayer(function (id) { if (PC.want) { PC.want = false; save.pcRole = null; } return _cp.apply(this, arguments); });
   addPickerCard();
-  const pmGrid = document.querySelector('#pauseMenu .menuGrid');
-  if (pmGrid && !$('pmRole')) {
-    const rb = document.createElement('button'); rb.id = 'pmRole'; rb.className = 'picBtn'; rb.setAttribute('aria-label', 'switch role');
-    pmGrid.appendChild(rb);
-    const lab = () => { rb.innerHTML = PC.want ? '<span class="pbIco">🐱</span><span class="pbLbl">Be a Cat</span>' : '<span class="pbIco">🚐</span><span class="pbLbl">Be a Catcher</span>'; };
-    lab();
-    rb.onclick = () => {
-      try { sfx.pop(); } catch (e) {}
-      if (PC.driving) hopOut();
-      setWant(!PC.want); lab();
-      try { $('pauseMenu').classList.add('hidden'); } catch (e) {}
-      if (G.started() && G.setPlaying) G.setPlaying(true);
-      say(PC.want ? '🚐 You are an Animal Catcher now!' : '🐱 You are a pet again!');
-    };
-    PC.relabelRole = lab;
-  }
+  // Pause menu: no role switching mid-game. Players pick Cat / Catcher / Police only on the Main Menu role picker.
+  // Leaving for the Main Menu: let go of any multiplayer pet this catcher holds or carries in a vehicle.
+  PC.leaveForMenu = function () {
+    try { if (PC.driving) hopOut(); } catch (e) {}
+    try { if (PC.carry) releaseCarry('left'); } catch (e) {}
+    try {
+      for (const V of Object.values(PC.vehicles || {})) {
+        for (const it of V.cargo.splice(0)) {
+          if (it.kind === 'npc') { try { freeNpc(it.a, V.x, V.z + 2); } catch (e) {} }
+          else if (it.kind === 'mp') sendEv('pc_release', { target: it.pid, reason: 'left' });
+        }
+      }
+    } catch (e) {}
+    try { sendStateNow(); } catch (e) {}
+  };
 
   // ------------------------------------------------------------------ catcher body (real catcher GLB via makePerson)
   function ensurePerson() {
