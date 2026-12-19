@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=20261218nd">
+<link rel="stylesheet" href="style.css?v=20261218ac">
 <link rel="icon" type="image/png" sizes="64x64" href="assets/icons/favicon.png?v=20261218e">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png?v=20261218e">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261218e">
@@ -194,16 +194,37 @@
 <!-- Startup splash -->
 <div id="splash"><div class="sp">LONE KEEM STUDIOS</div><div class="sl"></div><div class="ss">presents</div><div class="splashSkip">tap to skip</div></div>
 
-<!-- Title / start menu -->
+<!-- Title / Main Menu (full-screen landscape game lobby) -->
 <div id="title" class="screen hidden">
-  <div class="titleWrap">
-    <div class="titleCats"><img src="assets/pics/lexie.webp" alt=""><img src="assets/pics/luna.webp" alt="" class="mid"><img src="assets/pics/lavender.webp" alt=""></div>
-    <div class="logoLockup"><img class="logoBadge" src="assets/icons/icon-192.png?v=20261218e" alt="" width="84" height="84"><h1 class="gameTitle"><span class="gtPaw" aria-hidden="true">🐾</span>Purrvale<span class="gtSpark" aria-hidden="true">✨</span></h1></div>
-    <p class="sub">🐾 Luna, Lexie &amp; Lavender's sunny pet valley ✨</p>
-    <div class="titleBtns">
-      <button id="btnTitlePlay" class="picBtn bigPlay" aria-label="play alone"><span class="pbIco">🐱</span><span class="pbLbl">Play Alone</span></button>
-      <button id="btnTitleMp" class="picBtn bigPlay mpPlay" aria-label="play together"><span class="pbIco">🌍</span><span class="pbLbl">Play Together</span><span class="mpOnlineBadge" id="mpTitleOnline">🟢 Open</span></button>
+  <div class="pvTopBar">
+    <button type="button" id="pvProfileBtn" class="pvProfile" aria-label="my account">
+      <span class="pvProfPic"><img id="pvProfImg" src="assets/pics/luna.webp" alt=""><span class="pvProfLv" id="pvProfLv">1</span></span>
+      <span class="pvProfTxt"><span class="pvProfName" id="pvProfName">Guest</span><span class="pvProfSub"><span id="pvProfCoins">🪙 0</span><span class="pvProfCloud" id="pvProfCloud">💾 On this device</span></span></span>
+    </button>
+    <div class="pvTopRight" id="pvTopRight">
+      <button type="button" id="btnTitleChars" class="pvTopBtn pvChars" aria-label="characters"><span aria-hidden="true">🎭</span><span class="pvTopLbl">Characters</span></button>
     </div>
+  </div>
+  <div class="titleWrap pvStage">
+    <div class="pvHero">
+      <div class="titleCats"><img src="assets/pics/lexie.webp" alt="Lexie"><img src="assets/pics/luna.webp" alt="Luna" class="mid"><img src="assets/pics/lavender.webp" alt="Lavender"></div>
+      <div class="logoLockup"><img class="logoBadge" src="assets/icons/icon-192.png?v=20261218e" alt="" width="84" height="84"><h1 class="gameTitle"><span class="gtPaw" aria-hidden="true">🐾</span>Purrvale<span class="gtSpark" aria-hidden="true">✨</span></h1></div>
+      <p class="sub">🐾 Luna, Lexie &amp; Lavender's sunny pet valley ✨</p>
+      <div class="titleBtns">
+        <button id="btnTitlePlay" class="picBtn bigPlay" aria-label="play alone"><span class="pbIco">🐱</span><span class="pbLbl">Play Alone</span></button>
+        <button id="btnTitleMp" class="picBtn bigPlay mpPlay" aria-label="play together"><span class="pbIco">🌍</span><span class="pbLbl">Play Together</span><span class="mpOnlineBadge" id="mpTitleOnline">🟢 Open</span></button>
+      </div>
+    </div>
+    <aside class="pvLB" id="pvLB" aria-label="Lobby Leaderboard">
+      <div class="pvLBHead"><span class="pvLBTitle">🏆 Leaderboard</span><button type="button" id="pvLBRefresh" class="pvLBRefresh" aria-label="refresh leaderboard">🔄</button></div>
+      <div class="pvLBSort" role="tablist">
+        <button type="button" class="pvLBTab on" data-sort="score" aria-label="sort by score">⭐ Score</button>
+        <button type="button" class="pvLBTab" data-sort="coins" aria-label="sort by coins">🪙 Coins</button>
+        <button type="button" class="pvLBTab" data-sort="level" aria-label="sort by level">🐾 Level</button>
+      </div>
+      <ol class="pvLBList" id="pvLBList"><li class="pvLBMsg">Loading top players… 🐾</li></ol>
+      <div class="pvLBMe" id="pvLBMe"></div>
+    </aside>
   </div>
 </div>
 
@@ -427,7 +448,8 @@
 @keyframes rotTapPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 </style>
 <script src="js/collisions.js?v=20261218sc"></script>
-<script type="module" src="js/game.js?v=20261218sc"></script>
-<script type="module" src="js/whats_new.js?v=20261218d"></script>
+<script type="module" src="js/accounts.js?v=20261218ac"></script>
+<script type="module" src="js/game.js?v=20261218ac"></script>
+<script type="module" src="js/whats_new.js?v=20261218ac"></script>
 </body>
 </html>

@@ -475,7 +475,7 @@ export function initPolice(G) {
       try { const acc = G.accessories; if (acc) for (const k of Object.keys(acc)) if (acc[k]) acc[k].visible = true; } catch (e) {}
     }
     refreshVisual();
-    try { const n = $('spName'); if (n) { if (POL.on) n.textContent = 'Police Officer'; else if (n.textContent === 'Police Officer') n.textContent = G.catName ? G.catName() : n.textContent; } } catch (e) {}
+    try { const n = $('spName'); if (n) { if (POL.on) n.textContent = (window.__pvRoleName ? window.__pvRoleName('police') : 'Police Officer'); else if (n.textContent === 'Police Officer') n.textContent = G.catName ? G.catName() : n.textContent; } } catch (e) {}
     sendState(true);
   }
   function refreshVisual() {

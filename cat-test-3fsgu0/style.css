@@ -1325,3 +1325,157 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
   #apBar { right: calc(max(16px, var(--sar, 0px)) + 420px); bottom: calc(max(14px, var(--sab)) + 100px); }
   #apBar #apMoves { bottom: calc(max(14px, var(--sab)) + 156px); }
 }
+
+
+/* ===================== Purrvale full-screen landscape Main Menu + accounts + Lobby Leaderboard (v=20261218ac) ===================== */
+#title.screen { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden !important; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); box-sizing: border-box; font-family: ui-rounded, "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif; }
+#title.screen.hidden { display: none !important; }
+#title::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 40% 45%, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0) 55%), linear-gradient(180deg, rgba(40,90,150,0.10) 0%, rgba(255,255,255,0) 30%, rgba(30,80,20,0.12) 100%); z-index: 0; }
+
+/* top bar */
+#title .pvTopBar { position: relative; z-index: 3; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; }
+.pvProfile { display: flex; align-items: center; gap: 8px; border: 3px solid #fff; border-radius: 999px; padding: 3px 16px 3px 4px; background: linear-gradient(180deg, #fffdf6, #ffeecb); box-shadow: 0 4px 0 #e0a94a, 0 8px 16px #0003; cursor: pointer; max-width: 46vw; min-height: 48px; font-family: inherit; text-align: left; }
+.pvProfile:active { transform: translateY(2px); box-shadow: 0 2px 0 #e0a94a; }
+.pvProfPic { position: relative; width: 42px; height: 42px; flex: none; border-radius: 50%; background: #dff3ff; border: 3px solid #ffd76b; display: flex; align-items: center; justify-content: center; overflow: visible; }
+.pvProfPic img { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; }
+.pvProfLv { position: absolute; right: -6px; bottom: -5px; min-width: 18px; padding: 0 4px; border-radius: 999px; background: #ff7eb6; color: #fff; border: 2px solid #fff; font: 900 11px/16px ui-rounded, system-ui, sans-serif; text-align: center; }
+.pvProfTxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; }
+.pvProfName { font-weight: 900; font-size: 17px; color: #6a3a12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 26vw; }
+.pvProfSub { display: flex; gap: 8px; font-weight: 800; font-size: 12px; color: #8a5a22; white-space: nowrap; }
+.pvProfile.signedIn .pvProfCloud { color: #2a8a4a; }
+.pvTopRight { display: flex; align-items: center; gap: 8px; }
+.pvTopBtn, #title .pvTopRight .picBtn.wnTitleBtn { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; flex: none; flex-basis: auto; min-width: 0; min-height: 44px; margin: 0; padding: 4px 14px; border-radius: 999px; border: 3px solid #fff; font-family: inherit; font-weight: 900; font-size: 15px; color: #5a3410; cursor: pointer; position: relative; }
+.pvTopBtn.pvChars { background: linear-gradient(180deg, #ffe1f0, #ffb3d6); box-shadow: 0 4px 0 #d9609a, 0 7px 12px #0002; color: #7a2450; }
+#title .pvTopRight .picBtn.wnTitleBtn { background: linear-gradient(180deg, #fff3c4, #ffd76b); box-shadow: 0 4px 0 #d9a93a, 0 7px 12px #0002; }
+#title .pvTopRight .picBtn.wnTitleBtn .pbIco, .pvTopBtn span[aria-hidden] { font-size: 20px; }
+#title .pvTopRight .picBtn.wnTitleBtn .pbLbl, .pvTopBtn .pvTopLbl { font-size: 15px; font-weight: 900; }
+.pvTopBtn:active, #title .pvTopRight .picBtn.wnTitleBtn:active { transform: translateY(2px); }
+
+/* stage: hero + leaderboard */
+#title .titleWrap.pvStage { position: relative; z-index: 2; flex: 1 1 auto; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(230px, 33vw, 380px); gap: clamp(8px, 1.6vw, 20px); align-items: stretch; margin: 4px 0 0; background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-sizing: border-box; }
+#title .pvHero { min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(2px, 0.8vh, 8px); padding-bottom: 4px; }
+#title .pvHero .titleCats { flex: 0 1 auto; min-height: 0; display: flex; align-items: flex-end; justify-content: center; order: 2; }
+#title .pvHero .logoLockup { order: 1; gap: clamp(6px, 1vw, 12px); }
+#title .pvHero .sub { order: 3; }
+#title .pvHero .titleBtns { order: 4; }
+#title .pvHero .titleCats img { height: clamp(64px, 24vh, 210px); width: auto; max-width: 24vw; object-fit: contain; filter: drop-shadow(0 8px 8px #0004); }
+#title .pvHero .titleCats img.mid { height: clamp(80px, 30vh, 260px); }
+#title .pvHero .logoBadge { width: clamp(34px, 9vh, 76px); height: clamp(34px, 9vh, 76px); border-radius: 22%; }
+#title .pvHero .gameTitle { font-size: clamp(36px, 12vh, 84px) !important; margin: 0; }
+#title .pvHero .sub { margin: 0 auto !important; font-size: clamp(11px, 3vh, 16px) !important; padding: 3px 14px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#title .pvHero .titleBtns { display: flex; flex-wrap: nowrap; justify-content: center; gap: clamp(10px, 2vw, 24px); width: 100%; margin-top: clamp(2px, 1vh, 8px); }
+#title .pvHero .picBtn.bigPlay { flex: 0 1 auto; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px; margin: 0 !important; min-width: clamp(150px, 22vw, 240px); min-height: clamp(54px, 15vh, 96px) !important; padding: 6px 18px; border: 4px solid #fff; border-radius: 28px; animation: none; transition: transform .08s; }
+#title .pvHero .picBtn.bigPlay:active { transform: translateY(4px); box-shadow: 0 3px 0 #6fb552, 0 6px 10px #0002 !important; }
+#title .pvHero .picBtn.bigPlay.mpPlay:active { box-shadow: 0 3px 0 #2a86c9, 0 6px 10px #0002 !important; }
+#title .pvHero .picBtn.bigPlay .pbIco { font-size: clamp(28px, 8vh, 52px); }
+#title .pvHero .picBtn.bigPlay .pbLbl { font-size: clamp(18px, 5.2vh, 28px); white-space: nowrap; }
+#title .pvHero .mpOnlineBadge { font-size: 12px; padding: 2px 8px; top: -12px; right: -6px; }
+
+/* leaderboard panel */
+.pvLB { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px; border-radius: 24px; background: linear-gradient(180deg, rgba(58,38,84,0.78), rgba(40,26,64,0.82)); border: 3px solid rgba(255,255,255,0.85); box-shadow: 0 6px 0 rgba(255,200,80,0.75), 0 12px 26px rgba(0,0,0,0.28); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-sizing: border-box; overflow: hidden; }
+.pvLBHead { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pvLBTitle { font-weight: 900; font-size: clamp(16px, 4.2vh, 22px); color: #ffe27a; text-shadow: 0 2px 0 #8a5a00; white-space: nowrap; }
+.pvLBRefresh { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; background: #ffffff2e; font-size: 16px; cursor: pointer; flex: none; }
+.pvLBRefresh.spin { animation: pvLbSpin .8s linear infinite; }
+@keyframes pvLbSpin { to { transform: rotate(360deg); } }
+.pvLBSort { display: flex; gap: 4px; }
+.pvLBTab { flex: 1 1 0; min-width: 0; border: 2px solid #ffffff80; border-radius: 999px; padding: 3px 2px; background: #ffffff22; color: #fff; font: 900 clamp(10px, 2.6vh, 13px) ui-rounded, system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.pvLBTab.on { background: linear-gradient(180deg, #ffe27a, #ffc23a); color: #6a3a00; border-color: #fff; }
+.pvLBList { list-style: none; margin: 0; padding: 0 2px 0 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; -webkit-overflow-scrolling: touch; }
+.pvLBList.pinned { flex: none; overflow: visible; }
+.pvLBRow { display: grid; grid-template-columns: 30px 26px minmax(0, 1fr) auto auto; align-items: center; gap: 5px; padding: 3px 7px 3px 4px; border-radius: 14px; background: #ffffff1f; border: 2px solid #ffffff2e; font-weight: 800; font-size: clamp(11px, 3vh, 14px); }
+.pvLBRow.top1 { background: linear-gradient(90deg, #ffd34d55, #ffffff1f); border-color: #ffd34d99; }
+.pvLBRow.me { background: linear-gradient(90deg, #7dffb066, #ffffff2a); border-color: #9dffc4; box-shadow: 0 0 0 2px #7dffb055; }
+.pvLBRank { text-align: center; font-weight: 900; }
+.pvLBPic { width: 26px; height: 26px; object-fit: contain; border-radius: 50%; background: #ffffffcc; }
+.pvLBIco { width: 26px; text-align: center; font-size: 18px; }
+.pvLBName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvLBLv { font-size: .85em; opacity: .85; white-space: nowrap; }
+.pvLBVal { font-weight: 900; color: #ffe27a; white-space: nowrap; }
+.pvLBMsg { margin: auto; text-align: center; padding: 14px 6px; font-weight: 800; line-height: 1.4; color: #fff3d6; }
+.pvLBMe { flex: none; }
+.pvLBMineNote { text-align: center; font-weight: 900; font-size: 12px; color: #c9ffd9; padding: 2px; }
+.pvLBJoin { width: 100%; border: 2px solid #fff; border-radius: 999px; padding: 6px 8px; background: linear-gradient(180deg, #ffb3d6, #ff7eb6); color: #fff; font: 900 12px ui-rounded, system-ui, sans-serif; cursor: pointer; box-shadow: 0 3px 0 #c94f8a; }
+
+/* account modal */
+#pvAcctModal { z-index: 70; background: rgba(40,30,60,0.45); padding: max(6px, env(safe-area-inset-top)) 10px max(6px, env(safe-area-inset-bottom)); box-sizing: border-box; overflow: auto; }
+#pvAcctModal.hidden { display: none !important; }
+.pvAcctCard { width: min(640px, 96vw); max-height: calc(100dvh - 16px); overflow-y: auto; box-sizing: border-box; padding: 14px 18px 16px; border-radius: 30px; background: linear-gradient(180deg, #fffdf7, #fff1dc); border: 4px solid #fff; box-shadow: 0 8px 0 #ffc2df, 0 18px 36px #0004; font-family: ui-rounded, "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif; color: #5a3410; }
+.pvAHead { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.pvAHead h2 { margin: 0; font-size: clamp(22px, 6vh, 32px); font-weight: 900; color: #fff; -webkit-text-stroke: 2px #e0609a; paint-order: stroke fill; text-shadow: 0 3px 0 #d94f8c; }
+.pvACats { font-size: 30px; }
+.pvAGrid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; margin-top: 10px; align-items: stretch; }
+.pvACol { display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+.pvASide { background: #fff7e0; border: 3px dashed #ffd27a; border-radius: 20px; padding: 10px 12px; text-align: center; }
+.pvATip { margin: 6px 0; font-weight: 800; font-size: 15px; line-height: 1.3; text-align: center; }
+.pvASmall { font-size: 12px; font-weight: 700; color: #8a6a40; }
+.pvANotice { margin: 8px 0 0; padding: 6px 12px; border-radius: 14px; background: #e6f7ff; border: 2px solid #9fd8ff; font-weight: 800; text-align: center; }
+.pvABtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 6px 18px; border-radius: 20px; border: 3px solid #fff; font: 900 18px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; color: #fff; cursor: pointer; }
+.pvABtn:active { transform: translateY(3px); }
+.pvABtn.pvGoogle { background: #fff; color: #3c4043; border-color: #dadce0; box-shadow: 0 5px 0 #c4c7cc, 0 8px 14px #0002; }
+.pvG { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; align-items: center; justify-content: center; font-weight: 900; font-size: 20px; color: #fff; background: conic-gradient(#4285f4 0 25%, #34a853 0 50%, #fbbc05 0 75%, #ea4335 0); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; border: 2px solid #4285f4; }
+.pvABtn.pvGreen { background: linear-gradient(180deg, #b8ee9c, #7fd15e); box-shadow: 0 5px 0 #5fa544; color: #fff; text-shadow: 0 2px 0 #4d8a36; }
+.pvABtn.pvBlue { background: linear-gradient(180deg, #7be0ff, #38a8f0); box-shadow: 0 5px 0 #2a86c9; text-shadow: 0 2px 0 #1f6fa8; }
+.pvABtn.pvPink { background: linear-gradient(180deg, #ffb3d6, #ff7eb6); box-shadow: 0 5px 0 #d4568f; }
+.pvABtn.pvGhost { background: linear-gradient(180deg, #fff, #f1e8dc); color: #6a4a2a; box-shadow: 0 5px 0 #cdbfae; }
+.pvAForm { margin-top: 8px; }
+.pvAFields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pvAFields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pvAFields.one { grid-template-columns: minmax(0, 360px); justify-content: center; }
+.pvAFields label { display: flex; flex-direction: column; gap: 3px; font-weight: 900; font-size: 13px; color: #7a4a12; }
+.pvAFields input { width: 100%; box-sizing: border-box; min-height: 44px; border-radius: 14px; border: 3px solid #ffd27a; padding: 4px 10px; font: 800 17px ui-rounded, system-ui, sans-serif; color: #4a2e10; background: #fff; outline: none; }
+.pvAFields input:focus { border-color: #ff8fbf; }
+.pvAMsg { min-height: 20px; margin: 6px 0 2px; text-align: center; font-weight: 900; color: #2a8a4a; }
+.pvAMsg.bad { color: #d23b5a; }
+.pvARow { display: flex; gap: 10px; justify-content: center; align-items: center; margin-top: 6px; }
+.pvARow.wrap { flex-wrap: wrap; margin-top: 12px; }
+.pvARow .pvABtn { flex: 1 1 0; min-width: 0; }
+.pvAMe { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 10px 0 4px; padding: 8px 14px; border-radius: 20px; background: #fff7e0; border: 3px solid #ffd27a; }
+.pvAMe img { width: 60px; height: 60px; object-fit: contain; }
+.pvAMe b { display: block; font-size: 24px; }
+.pvAMe span { font-weight: 800; }
+
+@media (max-height: 500px) {
+  #title .pvTopBar { min-height: 44px; }
+  .pvProfile { min-height: 42px; }
+  .pvProfPic { width: 36px; height: 36px; }
+  .pvProfName { font-size: 15px; }
+  .pvProfSub { font-size: 11px; }
+  .pvTopBtn, #title .pvTopRight .picBtn.wnTitleBtn { min-height: 40px; padding: 3px 12px; }
+  #title .titleWrap.pvStage { grid-template-columns: minmax(0, 1fr) clamp(220px, 33vw, 320px); margin-top: 2px; }
+  #title .pvHero .titleCats img { height: clamp(56px, 23vh, 110px); }
+  #title .pvHero .titleCats img.mid { height: clamp(70px, 29vh, 135px); }
+  #title .pvHero .picBtn.bigPlay { min-height: clamp(50px, 15vh, 70px) !important; border-radius: 22px; }
+  .pvLB { border-radius: 20px; padding: 6px; gap: 4px; }
+  .pvLBRow { padding: 2px 6px 2px 3px; }
+  .pvAcctCard { padding: 8px 14px 10px; border-radius: 24px; }
+  .pvABtn { min-height: 44px; font-size: 16px; border-radius: 16px; }
+  .pvAGrid { gap: 10px; margin-top: 6px; }
+  .pvACol { gap: 7px; }
+  .pvAFields input { min-height: 40px; font-size: 16px; }
+  .pvATip { font-size: 13px; }
+}
+@media (max-height: 380px) {
+  #title .pvHero .titleCats img { height: clamp(48px, 21vh, 90px); }
+  #title .pvHero .titleCats img.mid { height: clamp(60px, 26vh, 110px); }
+  #title .pvHero .gameTitle { font-size: clamp(30px, 11vh, 44px) !important; }
+}
+@media (orientation: portrait) {
+  #title .titleWrap.pvStage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 40%); }
+  .pvAGrid, .pvAFields, .pvAFields.two { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+/* Custom character / pet names (Luna, Lexie & Lavender always keep their original names) */
+#pvCharNames { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+#pvCharNames .pvCnHead { font: 900 15px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; color: #7a4a12; text-align: center; }
+#pvCharNames .pvCnRow { display: flex; align-items: center; gap: 6px; }
+#pvCharNames .pvCnLbl { font-size: 22px; flex: none; }
+#pvCharNames .pvCnInput { flex: 1 1 auto; min-width: 0; min-height: 40px; border-radius: 14px; border: 3px solid #ffd27a; padding: 3px 10px; font: 800 16px ui-rounded, system-ui, sans-serif; color: #4a2e10; background: #fff; }
+#pvCharNames .pvCnInput.bad { border-color: #e0506a; }
+#pvCharNames .pvCnOk, #pvCharNames .pvCnReset { flex: none; width: 42px; height: 42px; border-radius: 14px; border: 3px solid #fff; background: linear-gradient(180deg, #b8ee9c, #7fd15e); box-shadow: 0 3px 0 #5fa544; font-size: 18px; cursor: pointer; }
+#pvCharNames .pvCnReset { background: linear-gradient(180deg, #fff, #f1e8dc); box-shadow: 0 3px 0 #cdbfae; }
+#pvCharNames .pvCnMsg { min-height: 16px; text-align: center; font: 800 12px ui-rounded, system-ui, sans-serif; color: #d23b5a; }
+#pvCharNames .pvCnNote { text-align: center; padding: 8px 10px; border-radius: 16px; background: #fff7e0; border: 3px dashed #ffd27a; font: 900 14px ui-rounded, system-ui, sans-serif; color: #7a4a12; }
+#pvCharNames .pvCnNote small { font-weight: 800; font-size: 12px; color: #9a6a30; }
+#psNames.pvCnHidePresets { display: none !important; }

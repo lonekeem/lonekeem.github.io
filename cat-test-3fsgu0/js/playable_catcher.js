@@ -366,7 +366,7 @@ export function initPlayableCatcher(G) {
       PC.on = false; if (PC.carry) releaseCarry('role');
     }
     refreshVisual();
-    try { const n = $('spName'); if (n) { if (PC.on) n.textContent = 'Animal Catcher'; else if (n.textContent === 'Animal Catcher') n.textContent = G.catName ? G.catName() : n.textContent; } } catch (e) {}
+    try { const n = $('spName'); if (n) { if (PC.on) n.textContent = (window.__pvRoleName ? window.__pvRoleName('catcher') : 'Animal Catcher'); else if (n.textContent === 'Animal Catcher') n.textContent = G.catName ? G.catName() : n.textContent; } } catch (e) {}
     if (PC.relabelRole) PC.relabelRole();
   }
   function refreshVisual() {
