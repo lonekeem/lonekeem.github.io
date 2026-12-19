@@ -1040,7 +1040,7 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #apBar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(10px, var(--sab)); z-index: 7; display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; }
 #apBar.apHide { display: none !important; }
 #apBar .apBtn { pointer-events: auto; border: 3px solid #fff; border-radius: 18px; box-shadow: 0 4px 0 #0003; cursor: pointer; touch-action: manipulation; font-family: inherit; }
-#apToggle { width: 52px; height: 52px; border-radius: 50% !important; font-size: 28px; background: radial-gradient(circle at 35% 30%, #fff6b0, #ffb52e); }
+#apToggle { width: 52px; height: 52px; min-width: 52px; padding: 0; border-radius: 50% !important; font-size: 28px; background: radial-gradient(circle at 35% 30%, #fff6b0, #ffb52e); }
 #apBar.apOpen #apToggle { background: radial-gradient(circle at 35% 30%, #fff, #ffd86b); }
 #apMoves { display: flex; gap: 6px; padding: 6px; border-radius: 22px; background: rgba(255,255,255,0.55); backdrop-filter: blur(3px); }
 #apBar.apClosed #apMoves { display: none; }
@@ -1306,3 +1306,22 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
   #picker.tabbed .helpersGroup .pick.sel::after { font-size: 18px; top: -6px; }
 }
 #start #psPanelPick.tabbedPick.hidden { display: none !important; }
+
+/* Action Pack lightning toggle: keep it a circle (.apBtn min-width:84px stretched it into an oval) */
+#apToggle { aspect-ratio: 1 / 1; flex: none; }
+@media (max-height: 430px) { #apToggle { min-width: 44px; } }
+/* landscape: the centred bottom toggle sat on top of the purple chat button -> park it in the gap
+   between the joystick and the action buttons, on the same bottom row */
+@media (orientation: landscape) and (max-width: 1180px) {
+  #apBar { left: auto; right: calc(max(16px, var(--sar, 0px)) + 522px); transform: none; bottom: max(18px, var(--sab)); }
+  /* opened moves tray: centred on screen, lifted above the bottom button row so it covers no HUD button */
+  #apBar #apMoves { position: fixed; left: 50%; right: auto; transform: translateX(-50%); bottom: calc(max(14px, var(--sab)) + 104px); }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  #apBar { right: calc(max(16px, var(--sar, 0px)) + 486px); bottom: max(14px, var(--sab)); }
+}
+@media (orientation: landscape) and (max-width: 760px) {
+  /* very narrow landscape: no room beside the buttons, so sit just above the left end of the action row */
+  #apBar { right: calc(max(16px, var(--sar, 0px)) + 420px); bottom: calc(max(14px, var(--sab)) + 100px); }
+  #apBar #apMoves { bottom: calc(max(14px, var(--sab)) + 156px); }
+}
