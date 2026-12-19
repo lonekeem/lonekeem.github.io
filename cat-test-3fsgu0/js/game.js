@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218vw';
-import { createCatcherNav } from './nav.js?v=20261218vw';
-import { createLights } from './lights.js?v=20261218vw';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218vw';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218vw';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218vw';
-import { initActionPack } from './action_pack.js?v=20261218vw';
-import { createNpcLife } from './npc_life.js?v=20261218vw';
-import { initPolice } from './police.js?v=20261218vw';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218vw';
+import { createWorld } from './world.js?v=20261218cl';
+import { createCatcherNav } from './nav.js?v=20261218cl';
+import { createLights } from './lights.js?v=20261218cl';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cl';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cl';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cl';
+import { initActionPack } from './action_pack.js?v=20261218cl';
+import { createNpcLife } from './npc_life.js?v=20261218cl';
+import { initPolice } from './police.js?v=20261218cl';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218cl';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -2441,6 +2441,7 @@ function loop() {
   safe('police', () => { if (window.__pol) window.__pol.update(dt); });
   safe('humanHud', () => updateHumanRoleHud());
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
+  safe('mpCageLock', () => mpCageLockLate());   // after peer interpolation: captured MP pets stay inside carrier / kennel
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
   if (blades) bladeUni.value += dt;
@@ -6544,6 +6545,8 @@ function spawnCatcher() {
 
 // pet carrier held UP in front of the catcher's hands/chest while walking (local: +z = forward)
 const CARRY_HOLD_Y = 0.88, CARRY_HOLD_Z = 0.46;
+// Playable Animal Catcher holds the pet carrier closer to the chest so both hands grip its sides (not floating out front)
+const PC_CARRY_HOLD_Y = 0.86, PC_CARRY_HOLD_Z = 0.34;
 function makeCarrier() {
   const g = new THREE.Group(), ph = new THREE.Group(), m = primMat('#8fb6d8'), bars = primMat('#ffffff');
   const L = 0.95, Hh = 0.62, D = 0.62;
@@ -9559,7 +9562,7 @@ function updateCagePolish() {
       if (pc && pc.on && pc.carry && pc.carrier && pc.carrier.visible && !pc.driving && pc.person) {
         const cr = pc.carrier;
         const fakeC = { P: pc.person, carrier: cr, x: cat.pos.x, z: cat.pos.z, _polishLX: pc._polishLX, _polishLZ: pc._polishLZ };
-        cr.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
+        cr.position.set(0, PC_CARRY_HOLD_Y, PC_CARRY_HOLD_Z);
         cr.rotation.set(0, Math.PI / 2, 0);
         polishCarrySway(fakeC);
         pc._polishLX = fakeC._polishLX; pc._polishLZ = fakeC._polishLZ;
@@ -9615,6 +9618,104 @@ function updateCagePolish() {
     } catch (e) {}
   } catch (e) { window.__cagePolishErr = String(e && e.stack || e); }
   polishRestoreAll(keep);
+}
+
+// ===================== MP CAGE LOCK: captured multiplayer pets stay INSIDE the catcher's carrier / kennel on every screen =====================
+// Runs LAST in the frame (after MP.update interpolates remote players), so stale peer x/z packets can never draw a captured
+// pet loose on the street. Carried pets sit inside the held pet carrier facing out of the grille; kennelled pets sit inside
+// their Animal Control kennel facing the door. Scale is restored the moment they are freed.
+const MP_CAGE_LOCK = { held: new Map(), carrierOf: new Map() };
+function mpLockRemember(root) {
+  if (MP_CAGE_LOCK.held.has(root)) return;
+  const o = CAGE_POLISH.touched.get(root);   // cage polish may already have shrunk it: remember the ORIGINAL scale
+  MP_CAGE_LOCK.held.set(root, { scale: o ? o.scale.clone() : root.scale.clone() });
+}
+function mpLockRemoteCarrier(r) {
+  const P = r.catcherModel; if (!P || !P.root) return null;
+  let cr = MP_CAGE_LOCK.carrierOf.get(r.pid);
+  if (!cr || cr.parent !== P.root) { cr = makeCarrier(); P.root.add(cr); MP_CAGE_LOCK.carrierOf.set(r.pid, cr); }
+  dressCarrier(cr);
+  cr.visible = true;
+  cr.position.set(0, PC_CARRY_HOLD_Y, PC_CARRY_HOLD_Z);
+  cr.rotation.set(0, Math.PI / 2, 0);
+  try { polishCarryArms({ P, carrier: cr }); } catch (e) {}
+  return cr;
+}
+function mpLockHeldBy() {
+  // pid -> carrier mesh that holds that multiplayer pet
+  const map = new Map();
+  const pc = window.__pc;
+  if (pc && pc.on && pc.carry && pc.carry.kind === 'mp' && pc.carrier && pc.carrier.visible && !pc.driving) map.set(pc.carry.pid, pc.carrier);
+  if (typeof MP !== 'undefined' && MP && MP.remotes) for (const r of MP.remotes.values()) {
+    if (!(r.pc && r.pc.role) || typeof r.pc.held !== 'string' || !r.pc.held.startsWith('p:')) continue;
+    if (r.pc.driving) continue;
+    const pid = r.pc.held.slice(2);
+    if (map.has(pid)) continue;
+    const cr = mpLockRemoteCarrier(r);
+    if (cr) map.set(pid, cr);
+  }
+  return map;
+}
+function mpCageLockLate() {
+  const keep = new Set();
+  try {
+    const pc = window.__pc;
+    const mpOn = typeof MP !== 'undefined' && MP && MP.remotes;
+    const heldBy = mpOn ? mpLockHeldBy() : new Map();
+    if (mpOn) for (const [pid, cr] of MP_CAGE_LOCK.carrierOf) {
+      const r = MP.remotes.get(pid);
+      if (!r) { try { cr.parent && cr.parent.remove(cr); } catch (e) {} MP_CAGE_LOCK.carrierOf.delete(pid); continue; }
+      const carrying = !!(r.pc && r.pc.role && typeof r.pc.held === 'string' && r.pc.held.startsWith('p:') && !r.pc.driving);
+      if (!carrying) cr.visible = false;
+    }
+    const placeCarrier = (root, cr) => {
+      cr.updateWorldMatrix(true, false);
+      const floor = cr.localToWorld(new THREE.Vector3(0, CARRIER_FLOOR, 0));
+      polishPlaceInside(root, floor.x, floor.z, floor.y, carrierGrilleYaw(cr), CARRIER_INNER, true);
+    };
+    const placeKennel = (root, k) => polishPlaceInside(root, k.x, k.z + 0.02, CAGE_FLOOR_TOP, 0, { x: 0.92, y: 0.86, z: 0.9 }, false);
+    if (mpOn) for (const r of MP.remotes.values()) {
+      if (!r.root) continue;
+      const cr = heldBy.get(r.pid);
+      if (cr) {
+        r.pcHiddenInVeh = false;
+        r.root.visible = true;
+        mpLockRemember(r.root);
+        placeCarrier(r.root, cr);
+        r.pos.set(r.root.position.x, r.root.position.y, r.root.position.z);
+        try { if (r.mixer) playAnimOn(r, 'idle', 0.2); } catch (e) {}
+        keep.add(r.root);
+        continue;
+      }
+      if (r.cageIdx >= 0 && HIDE && HIDE.cages && HIDE.cages[r.cageIdx]) {
+        mpLockRemember(r.root);
+        placeKennel(r.root, HIDE.cages[r.cageIdx]);
+        keep.add(r.root);
+      }
+    }
+    // my own pet, captured by a remote Playable Animal Catcher
+    if (pc && !pc.on && cat.root) {
+      const me = mpOn ? MP.pid : null;
+      const cr = me ? heldBy.get(me) : null;
+      if (pc.caughtBy && !pc.inVeh && cr) {
+        mpLockRemember(cat.root);
+        placeCarrier(cat.root, cr);
+        cat.pos.copy(cat.root.position); cat.yaw = cat.root.rotation.y;
+        try { playAnim('idle'); } catch (e) {}
+        keep.add(cat.root);
+      } else if (pc.cagedByCatcher && pc.cagedByCatcher.cage) {
+        mpLockRemember(cat.root);
+        placeKennel(cat.root, pc.cagedByCatcher.cage);
+        cat.pos.copy(cat.root.position); cat.yaw = 0;
+        keep.add(cat.root);
+      }
+    }
+  } catch (e) { window.__mpCageLockErr = String(e && e.stack || e); }
+  for (const [root, o] of MP_CAGE_LOCK.held) {
+    if (keep.has(root)) continue;
+    root.scale.copy(o.scale);
+    MP_CAGE_LOCK.held.delete(root);
+  }
 }
 
 // ===================== HUMAN ROLE HUD: Animal Catcher / Police Officer hide all pet-only controls =====================
