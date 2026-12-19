@@ -151,14 +151,22 @@ export function initPlayableCatcher(G) {
     const paw = G.labelSprite ? G.labelSprite('🐾', 128, 128, 'rgba(255,255,255,0.0)') : null; if (paw) { paw.position.set(0, 1.0, -2.32); paw.scale.set(0.6, 0.6, 1); g.add(paw); }
     const wheels = [];
     for (const [sx, sz] of [[-1, -1.5], [1, -1.5], [-1, 1.6], [1, 1.6]]) {
-      const wg = new THREE.Group(); wg.position.set(sx * 1.05, 0.42, sz);
-      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 18), M('#2e2e36')); wh.rotation.z = Math.PI / 2; wg.add(wh);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.33, 12), M('#4b5260')); hub.rotation.z = Math.PI / 2; wg.add(hub);
-      for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.36, 0.06), M('#3b4252')); sp.rotation.x = k * Math.PI / 3; wg.add(sp); }
-      g.add(wg); wheels.push(wg);
+      if (G.makeSpinWheel) {
+        const wh = G.makeSpinWheel(0.42, 0.30, sz > 0);
+        wh.pivot.position.set(sx * 1.04, 0.42, sz);
+        g.add(wh.pivot);
+        wheels.push(wh.spin);
+      } else {
+        const wg = new THREE.Group(); wg.position.set(sx * 1.05, 0.42, sz);
+        const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 18), M('#2e2e36')); wh.rotation.z = Math.PI / 2; wg.add(wh);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.33, 12), M('#4b5260')); hub.rotation.z = Math.PI / 2; wg.add(hub);
+        for (let k = 0; k < 5; k++) { const a = (k * Math.PI * 2) / 5; const sp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.055), M('#b8c2d0')); sp.position.set(0, Math.cos(a) * 0.14, Math.sin(a) * 0.14); sp.rotation.x = a; wg.add(sp); }
+        g.add(wg); wheels.push(wg);
+      }
     }
     g.traverse(n => { if (n.isMesh) { n.castShadow = true; } });
     g.userData.wheels = wheels;
+    g.userData.wheelR = 0.42;
     return g;
   }
   function buildVanMesh() {
@@ -175,6 +183,7 @@ export function initPlayableCatcher(G) {
         vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
         vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; } });
         v.remove(ph); v.add(vm);
+        if (G.attachVanWheels) G.attachVanWheels(v);
       }).catch(() => {});
     } catch (e) {}
     return v;
@@ -452,13 +461,14 @@ export function initPlayableCatcher(G) {
     _dMove.set(0, 0, 0).addScaledVector(_dRight, i.x).addScaledVector(_dCam, -i.y);
     let mag = Math.min(1, Math.hypot(i.x, i.y));
     if (window.__drive) { _dMove.set(window.__drive.x, 0, window.__drive.z); mag = 1; }
-    let movedDist = 0;
+    let movedDist = 0, steerAng = 0;
     if (mag > 0.10 && _dMove.lengthSq() > 1e-6) {
       _dMove.normalize();
       const wantYaw = Math.atan2(_dMove.x, _dMove.z);
       let dYaw = wantYaw - V.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      steerAng = dYaw * 0.65;
       const newYaw = V.yaw + dYaw * Math.min(1, dt * 9.0);
       const sp = 9.2 * mag;
       const dx = _dMove.x * sp * dt, dz = _dMove.z * sp * dt;
@@ -475,16 +485,21 @@ export function initPlayableCatcher(G) {
           if (!PC.bumpT) { PC.bumpT = 0.6; heart(V.x + _dMove.x * 1.8, 1.6, V.z + _dMove.z * 1.8, '🌼'); }
         }
       }
-      movedDist = Math.hypot(V.x - ox, V.z - oz);
+      const mdx = V.x - ox, mdz = V.z - oz;
+      const fwd = mdx * Math.sin(V.yaw) + mdz * Math.cos(V.yaw);
+      movedDist = Math.abs(fwd) > 1e-4 ? fwd : Math.hypot(mdx, mdz);
       PC.thr = mag;
     } else PC.thr = 0;
     if (PC.bumpT) PC.bumpT -= dt, PC.bumpT <= 0 && (PC.bumpT = 0);
     syncVehObj(V);
-    // Spin wheels proportionally to driving distance (stops immediately when stopped)
-    const wl = V.obj.userData && V.obj.userData.wheels;
-    if (wl && movedDist > 1e-4) {
-      const spin = movedDist / 0.38;
-      for (const w of wl) if (w && w.rotation) w.rotation.x += spin;
+    // Spin wheels proportionally to forward/reverse driving distance + subtle front steering
+    if (G.spinVehicleWheels) G.spinVehicleWheels(V.obj, movedDist, steerAng, dt);
+    else {
+      const wl = V.obj.userData && V.obj.userData.wheels;
+      if (wl && Math.abs(movedDist) > 1e-4) {
+        const spin = movedDist / ((V.obj.userData && V.obj.userData.wheelR) || 0.36);
+        for (const w of wl) if (w && w.rotation) w.rotation.x += spin;
+      }
     }
     cat.pos.set(V.x, 0, V.z); cat.yaw = V.yaw; cat.vy = 0; cat.grounded = true; cat.speed = 0;
     cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw;
@@ -803,11 +818,18 @@ export function initPlayableCatcher(G) {
       st.yaw = lerpAngle(st.yaw, st.tyaw, alpha);
     }
     obj.position.x = st.x; obj.position.z = st.z; obj.rotation.y = st.yaw;
-    const moved = Math.hypot(st.x - ox, st.z - oz);
-    const wl = obj.userData && obj.userData.wheels;
-    if (wl && moved > 1e-4) {
-      const spin = moved / 0.38;
-      for (const w of wl) if (w && w.rotation) w.rotation.x += spin;
+    const mdx = st.x - ox, mdz = st.z - oz;
+    const moved = Math.hypot(mdx, mdz);
+    const fwd = mdx * Math.sin(st.yaw) + mdz * Math.cos(st.yaw);
+    const spinDist = Math.abs(fwd) > 1e-4 ? fwd : moved;
+    let rda = st.tyaw - st.yaw; while (rda > Math.PI) rda -= Math.PI * 2; while (rda < -Math.PI) rda += Math.PI * 2;
+    if (G.spinVehicleWheels) G.spinVehicleWheels(obj, spinDist, moved > 1e-4 ? rda * 0.8 : 0, dt);
+    else {
+      const wl = obj.userData && obj.userData.wheels;
+      if (wl && Math.abs(spinDist) > 1e-4) {
+        const spin = spinDist / ((obj.userData && obj.userData.wheelR) || 0.36);
+        for (const w of wl) if (w && w.rotation) w.rotation.x += spin;
+      }
     }
     return moved;
   }

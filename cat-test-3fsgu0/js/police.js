@@ -318,11 +318,26 @@ export function initPolice(G) {
     const lblue = box(0.56, 0.2, 0.32, blueM); lblue.position.set(0.3, 0.16, 0); lb.add(lblue);
     g.userData.lights = { red: redM, blue: blueM };
     const wheels = [];
+    const rimM = M('#7a8494', { roughness: 0.38, metalness: 0.55 });
+    const barM = M('#2d333e', { roughness: 0.55, metalness: 0.35 });
+    const spkM = M('#b8c2d0', { roughness: 0.32, metalness: 0.62 });
+    const capM = M('#3d4554', { roughness: 0.4, metalness: 0.55 });
     for (const [sx, sz] of [[-1, -1.35], [1, -1.35], [-1, 1.35], [1, 1.35]]) {
+      const pivot = new THREE.Group(); pivot.position.set(sx * 1.0, 0.4, sz);
       const wg = new THREE.Group();
       const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 20), dark); wh.rotation.z = Math.PI / 2; wg.add(wh);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.31, 12), M('#4b5260', { metalness: 0.4 })); hub.rotation.z = Math.PI / 2; wg.add(hub);
-      wg.position.set(sx * 1.0, 0.4, sz); g.add(wg); wheels.push(wg);
+      const rimLip = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.304, 18), rimM); rimLip.rotation.z = Math.PI / 2; wg.add(rimLip);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.308, 16), barM); barrel.rotation.z = Math.PI / 2; wg.add(barrel);
+      for (let k = 0; k < 5; k++) {
+        const a = (k * Math.PI * 2) / 5;
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.314, 0.21, 0.052), spkM);
+        sp.position.set(0, Math.cos(a) * 0.135, Math.sin(a) * 0.135);
+        sp.rotation.x = a;
+        wg.add(sp);
+      }
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.316, 12), capM); cap.rotation.z = Math.PI / 2; wg.add(cap);
+      if (sz > 0) wg.userData.steerPivot = pivot;
+      pivot.add(wg); g.add(pivot); wheels.push(wg);
     }
     g.userData.wheels = wheels;
     g.traverse(n => { if (n.isMesh) n.castShadow = true; });
@@ -541,7 +556,12 @@ export function initPolice(G) {
       else if (!carBlocked(car, car.x, nz, car.yaw)) { car.z = nz; moved = step * 0.5; }
     }
     wheelSpin += moved / 0.4;
-    const wl = car.obj.userData.wheels; if (wl) for (const w of wl) w.rotation.x = wheelSpin;
+    const wantSteer = Math.abs(thr) > 0.12 ? Math.max(-0.34, Math.min(0.34, -steer * 0.34)) : 0;
+    const wl = car.obj.userData.wheels;
+    if (wl) for (const w of wl) {
+      w.rotation.x = wheelSpin;
+      if (w.userData && w.userData.steerPivot) w.userData.steerPivot.rotation.y += (wantSteer - w.userData.steerPivot.rotation.y) * Math.min(1, dt * 10);
+    }
     car.obj.position.set(car.x, 0, car.z); car.obj.rotation.y = car.yaw;
     cat.pos.set(car.x, 0, car.z); cat.yaw = car.yaw; cat.vy = 0; cat.grounded = true; cat.speed = 0;
     cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw;
@@ -868,8 +888,18 @@ export function initPolice(G) {
     const car = POL.car;
     if (car && !POL.driving && POL.remoteCar) {
       const rc = POL.remoteCar, f = Math.min(1, dt * 8);
+      const ox = car.x, oz = car.z;
       car.x += (rc.x - car.x) * f; car.z += (rc.z - car.z) * f;
       let da = rc.yaw - car.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2; car.yaw += da * f;
+      const mdx = car.x - ox, mdz = car.z - oz;
+      const fwd = mdx * Math.sin(car.yaw) + mdz * Math.cos(car.yaw);
+      if (Math.abs(fwd) > 1e-4) wheelSpin += fwd / 0.4;
+      const rSteer = Math.abs(fwd) > 1e-4 ? Math.max(-0.34, Math.min(0.34, da * 1.2)) : 0;
+      const wl = car.obj && car.obj.userData && car.obj.userData.wheels;
+      if (wl) for (const w of wl) {
+        w.rotation.x = wheelSpin;
+        if (w.userData && w.userData.steerPivot) w.userData.steerPivot.rotation.y += (rSteer - w.userData.steerPivot.rotation.y) * Math.min(1, dt * 10);
+      }
     }
     if (car && car.driver === 'remote' && POL.remoteDriverAt && performance.now() - POL.remoteDriverAt > 6000) { car.driver = null; POL.remoteDriver = null; }
     for (const r of G.MP.remotes.values()) {
