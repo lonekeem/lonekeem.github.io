@@ -70,7 +70,7 @@ export function createWorld(ctx) {
     const i = Math.floor(x / HC), k = Math.floor(z / HC);
     for (let di = -1; di <= 1; di++) for (let dk = -1; dk <= 1; dk++) {
       const L = hash.get(hk(i + di, k + dk)); if (!L) continue;
-      for (const c of L) if ((c.wall || y < c.h) && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
+      for (const c of L) if (!c.vehObb && (c.wall || y < c.h) && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return c;
     }
     for (const c of circles) if (!c.water && y < (c.h ?? 0.5) && Math.hypot(x - c.x, z - c.z) < c.r + r) return c;
     for (const e of ellipses) {

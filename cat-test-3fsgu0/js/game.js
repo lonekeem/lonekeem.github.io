@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218nd';
+import { createWorld } from './world.js?v=20261218sc';
 import { createCatcherNav } from './nav.js?v=20261218nd';
 import { createLights } from './lights.js?v=20261218nd';
 import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218nd';
@@ -2422,7 +2422,7 @@ function loop() {
     safe('nap', () => updateNap(dt));
     safe('extras', () => updateExtras(dt));
     safe('npcs', () => updateNpcs(dt));
-    safe('sep', () => separateCats());
+    safe('sep', () => { if (!window.PURR_COLLIDE) separateCats(); });   // replaced by solid collisions at end of frame
     safe('doorway', () => doorwayClear(dt));
     safe('unstuck', () => { unstuck(cat, dt, cat.radius, true, dtRaw); for (const n of npcs) if (!n.acHeld) unstuck(n, dt, 0.26, false, dtRaw); });
     safe('houseClamp', () => { houseClamp(); for (const n of npcs) if (n.root && n.pos) n.root.position.copy(n.pos); });
@@ -2445,6 +2445,7 @@ function loop() {
   safe('humanHud', () => updateHumanRoleHud());
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
   safe('mpCageLock', () => mpCageLockLate());   // after peer interpolation: captured MP pets stay inside carrier / kennel
+  if (playing) safe('solidCollide', () => { if (window.PURR_COLLIDE) window.PURR_COLLIDE.step(dt); });   // solid character & vehicle collisions (js/collisions.js)
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
   if (blades) bladeUni.value += dt;
@@ -8083,7 +8084,7 @@ function countBodies() {
   for (const r of ROAM.list) if (r.ag && r.ag.root && r.ag.root.parent === scene && r.ag.root.visible) add(r.key);
   return { counts, activeId, npcIds: npcs.map(n => ({ id: n.id, acHeld: !!n.acHeld, x: +n.pos.x.toFixed(1), z: +n.pos.z.toFixed(1) })), cagedPlayer: CATCH.inCage ? CATCH.inCage.i : null, captives: (HIDE.cages || []).filter(k => k.captive).map(k => ({ i: k.i, id: k.captive })), sisterRoam: ROAM.sisters.map(s => ({ id: s.n && s.n.id, state: s.state, cage: s.cage ? s.cage.i : null })) };
 }
-window.__acts = { rescueCarriedAnimal, meowDistractCatchers, catcherCarryingAnimal, catcherRescueAnchor, get npcLife() { return npcLife; }, catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
+window.__acts = { get VAN_PATROL() { return VAN_PATROL; }, rescueCarriedAnimal, meowDistractCatchers, catcherCarryingAnimal, catcherRescueAnchor, get npcLife() { return npcLife; }, catcherNav, moveCatcherSmart, catcherCanStep, ROAM, countBodies, catcherBlocked, stepCatcherToward, switchSister, travelTo, cageBusy, freeCage, catcherPickPrey, npcCatch, rescueAnimalFromCage, allPreyAnimals, roamSpotOk, PARKV, FISH, CRIT, TREASURE, CRACE, FOLK, CATCH, HIDE, DECO, ROAD_NODES, nearestRoadPoint, buildRoadPath, spawnCatcher, catchPlayer, toCage, openCage, fishStart, treasureNew, openShop, openDecorate, openDaily, decorCarry, makeHideout, swatCatcher, doDodge, wiggleTap, stepCatchers: dt => updateCatchers(dt), dq, hasEscapeKey, switchToRescuer, escapeKeyTap, setActXp: n => { save.actXp = n; persist(); updateStatus(); }, testCoins: n => { save.coins = (save.coins || 0) + n; persist(); updateWorldHud(); } };
 
 // ---------- audio and the phone's Control Center / app switch: pause cleanly, resume cleanly ----------
 var AUDIO_AWAY = false;
