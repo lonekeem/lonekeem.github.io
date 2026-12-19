@@ -69,8 +69,8 @@ export function initPolice(G) {
   // optional Meshy GLB hooks: only fetch when the file really exists (no 404s)
   async function tryGlb(url) {
     try {
-      // Meshy models are optional: only fetch when listed in POLICE_GLB (avoids 404s while the files are not shipped)
-      if (!POLICE_GLB.has(url)) return null;
+      // Meshy models ship in models/; window.__policeGlb can still limit which ones load
+      if (Array.isArray(window.__policeGlb) && !POLICE_GLB.has(url)) return null;
       return (await G.actGlb(url)) || null;
     } catch (e) { return null; }
   }
@@ -286,10 +286,29 @@ export function initPolice(G) {
 
     POL.loadStationGlb().then(gl => {
       if (!gl) return;
+      // Meshy Police Station: closed exterior shell (front door faces +Z in the model) with a solid front porch/steps.
+      // Scale its main body to the station width, turn the front toward the parking pad / Main Street (-Z), ground it
+      // at y = 0, and line the OUTER edge of its porch up with the station front wall (zN), so the porch never covers
+      // the doorway: players cross the porch edge exactly where they step inside, and the model (riding on
+      // station.roof) hides while inside, revealing the unchanged interior, sliding doors and Time-Out Jail Cell.
+      const MODEL = { bodyHalfX: 0.9045, porchEdgeZ: 0.7895 };   // world-space units of the shipped GLB
       const m = gl.scene.clone(true); m.name = 'policeStationGlb';
-      m.position.set(PS.x, 0, PS.zc); station.glb = m; station.roof.add(m);
+      const wrap = new THREE.Group(); wrap.name = 'policeStationMeshy';
+      const sc = (PS.x1 - PS.x0) / (2 * MODEL.bodyHalfX);
+      m.rotation.y = Math.PI;            // model front +Z -> world -Z (toward the parking pad)
+      m.scale.setScalar(sc);
+      m.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(m);
+      // after the 180 turn the porch edge is at local z = -porchEdgeZ * sc; put it on the front wall (zN)
+      const mz = (PS.zN - PS.zc) + MODEL.porchEdgeZ * sc;
+      m.position.set(-(bb.min.x + bb.max.x) * 0.5, -bb.min.y, mz);
+      m.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+      wrap.add(m); wrap.position.set(PS.x, 0, PS.zc);
+      station.roof.add(wrap); station.glb = wrap;
+      station.meshy = { scale: sc };
       POL.stationGlbLoaded = true;
-    });
+      note('meshy station loaded');
+    }).catch(() => {});
   }
 
   // ---------------------------------------------------------------- Police Car
@@ -310,7 +329,7 @@ export function initPolice(G) {
       const tl = box(0.34, 0.14, 0.06, new THREE.MeshStandardMaterial({ color: '#ff4b5c', emissive: '#ff2f45', emissiveIntensity: 0.6 })); tl.position.set(sx * 1.1, 0.8, -2.17); g.add(tl);
     }
     for (const sx of [-1, 1]) { const st = goldStar(0.34, 0.03); st.position.set(sx * 1.02, 0.78, 0.1); st.rotation.y = sx * Math.PI / 2; g.add(st); }
-    const lb = new THREE.Group(); lb.position.set(0, 1.9, -0.1); g.add(lb);
+    const lb = new THREE.Group(); lb.position.set(0, 1.9, -0.1); lb.userData.keepCar = true; g.add(lb);
     const lbBase = box(1.2, 0.06, 0.36, dark); lbBase.position.y = 0.03; lb.add(lbBase);
     const redM = new THREE.MeshStandardMaterial({ color: '#ff3b4e', emissive: '#ff2038', emissiveIntensity: 0.35, transparent: true, opacity: 0.92 });
     const blueM = new THREE.MeshStandardMaterial({ color: '#3f8cff', emissive: '#1f6fff', emissiveIntensity: 0.35, transparent: true, opacity: 0.92 });
@@ -352,17 +371,31 @@ export function initPolice(G) {
     POL.car = car;
     POL.loadCarGlb().then(gl => {
       if (!gl) return;
-      const vm = gl.scene.clone(true);
-      const bb = new THREE.Box3().setFromObject(vm), sz = bb.getSize(new V3()), sc = 4.4 / Math.max(0.01, sz.x, sz.z);
-      if (sz.x > sz.z) vm.rotation.y = Math.PI / 2;
+      // Meshy Police Car: nose points -X in the model, driving forward is +Z -> turn +90 deg about Y.
+      // Length matched to the existing 4.4 m Police Car footprint (collisions.js OBB uses hw 1.05 / hl 2.2).
+      const vm = gl.scene.clone(true); vm.name = 'policeCarGlb';
+      vm.rotation.y = Math.PI / 2;
+      vm.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(vm), sz = bb.getSize(new V3());
+      const sc = 4.4 / Math.max(0.01, sz.z);
       vm.scale.setScalar(sc); vm.updateMatrixWorld(true);
       const b2 = new THREE.Box3().setFromObject(vm);
       vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
-      vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; } });
+      vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+      // swap the procedural body + wheels for the Meshy body (its own wheels look clean); keep the flashing lightbar
       for (const ch of obj.children.slice()) if (!ch.userData.keepCar) obj.remove(ch);
       obj.add(vm);
+      // keep the flashing red/blue lightbar on top of the Meshy car
+      const lb = obj.children.find(ch => ch.userData.keepCar);
+      if (lb) {
+        // on top of the Meshy car's own lightbar so the red/blue flash stays visible
+        const roofY = b2.max.y - b2.min.y - 0.03;
+        lb.position.set(0, roofY, -0.09 * sc);
+        lb.scale.set(1.2, 1.2, 1.2);
+      }
       POL.carGlbLoaded = true;
-    });
+      POL.carGlbSize = b2.getSize(new V3()).multiplyScalar(1).toArray().map(v => +v.toFixed(3));
+    }).catch(() => {});
   }
   function carCorners(car, x = car.x, z = car.z, yaw = car.yaw) {
     const sy = Math.sin(yaw), cy = Math.cos(yaw), out = [];
@@ -763,6 +796,9 @@ export function initPolice(G) {
     if (cd) { const want = POL.cellOpen ? 1 : 0; POL.cellT += (want - POL.cellT) * Math.min(1, dt * 5); const C = PS.cell; cd.position.x = (C.doorX0 + C.doorX1) / 2 + POL.cellT * (C.doorX1 - C.doorX0 - 0.05); }
     const inside = inStation(px, pz, -0.1);
     station.roof.visible = !inside;
+    // Meshy Police Station shell on show: hide the procedural roof slab, parapet and beacons outside (they would poke
+    // through the Meshy roof); the interior view (inside) is unchanged.
+    if (station.glb) for (const ch of station.roof.children) if (ch !== station.glb) ch.visible = inside;
     const cp = camera.position;
     station.walls.back.visible = !(inside && cp.z > PS.zS - 0.3);
     station.walls.front.visible = !(inside && cp.z < PS.zN + 0.3);
