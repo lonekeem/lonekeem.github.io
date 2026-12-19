@@ -8328,7 +8328,6 @@ function updatePatrolVan(dt) {
   spinVehicleWheels(V.obj, patrolMoved, patrolSteer, dt);
   vanPushOutOBB(V);
 }
-window.__acts.VAN_PATROL = VAN_PATROL;
 
 // ===================== MULTIPLAYER + CLANS + CO-OP CAGE RESCUE (GFA-3) =====================
 const MP_PRESET_NAMES = new Set([
