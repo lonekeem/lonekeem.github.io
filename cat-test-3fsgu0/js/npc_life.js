@@ -133,6 +133,9 @@ function lerpAngle(cur, target, k) {
   return cur + normAngle(target - cur) * Math.min(1, k);
 }
 
+import { createGirlsLife } from './girls_life.js?v=20261218gl';
+import { createSimsLife } from './sims_life.js?v=20261218gl';
+
 export function createNpcLife(ctx) {
   const {
     THREE,
@@ -686,8 +689,15 @@ export function createNpcLife(ctx) {
   }
 
   // ---------- Self-Aware Park Visitors (generic over ALL entries in PARKV.list) ----------
+  // Alive-girls life-sim (js/girls_life.js): whole-map roaming, observing & spontaneous activities.
+  let simsLife = null;
+  try { simsLife = createSimsLife(ctx); } catch (e) { console.warn('sims life init', e); }
+  let girlsLife = null;
+  try { girlsLife = createGirlsLife(ctx); } catch (e) { console.warn('girls life init', e); }
+
   function updateParkVisitors(dt) {
     if (!PARKV.made) return;
+    if (girlsLife) { girlsLife.update(dt); return; }
     const away = W.isAway();
     const cat = getCat();
     const npcs = getNpcs();
@@ -1034,6 +1044,8 @@ export function createNpcLife(ctx) {
     updateSistersLife(dt);
     updateRoamerLife(dt);
     try { updateFolkVoices(dt); } catch (e) {}
+    // All other sims (roaming pets, Miso, Rex, baker, town police) get minds of their own (js/sims_life.js).
+    try { if (simsLife) simsLife.update(dt); } catch (e) {}
   }
 
   function debug() {

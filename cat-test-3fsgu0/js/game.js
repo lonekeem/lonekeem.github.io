@@ -11,7 +11,7 @@ import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.j
 import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218nd';
 import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218nd';
 import { initActionPack } from './action_pack.js?v=20261218nd';
-import { createNpcLife } from './npc_life.js?v=20261218nd';
+import { createNpcLife } from './npc_life.js?v=20261218gl';
 import { initPolice } from './police.js?v=20261218nd';
 import { initPlayableCatcher } from './playable_catcher.js?v=20261218nd';
 let npcLife = null;
