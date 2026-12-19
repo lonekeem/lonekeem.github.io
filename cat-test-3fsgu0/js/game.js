@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218cd';
-import { createCatcherNav } from './nav.js?v=20261218cd';
-import { createLights } from './lights.js?v=20261218cd';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cd';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cd';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cd';
-import { initActionPack } from './action_pack.js?v=20261218cd';
-import { createNpcLife } from './npc_life.js?v=20261218cd';
-import { initPolice } from './police.js?v=20261218cd';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218cd';
+import { createWorld } from './world.js?v=20261218vm';
+import { createCatcherNav } from './nav.js?v=20261218vm';
+import { createLights } from './lights.js?v=20261218vm';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218vm';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218vm';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218vm';
+import { initActionPack } from './action_pack.js?v=20261218vm';
+import { createNpcLife } from './npc_life.js?v=20261218vm';
+import { initPolice } from './police.js?v=20261218vm';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218vm';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -1732,7 +1732,7 @@ function nearestFree(x, z, y, r, who) {
 const unstuckCount = { player: 0, npc: 0 };
 function unstuck(a, dt, r, isPlayer, dtRaw = dt) {
   dt = Math.min(0.25, Math.max(dt, dtRaw));   // real seconds, even when frames are slow
-  if (a.hop || inCubby(a) || (isPlayer && nap.on && nap.settle <= 0)) { a.stuckT = 0; return; }
+  if (a.hop || inCubby(a) || (isPlayer && (a.ride || a.caught || (nap.on && nap.settle <= 0)))) { a.stuckT = 0; return; }
   const inside = !!solidAt(a.pos.x, a.pos.z, a.pos.y, r * 0.6, a);
   const trying = isPlayer ? (Math.abs(input.x) + Math.abs(input.y) > 0.1 || !!moveTarget.on) : (a.phase === 'go');
   const moved = a._lx == null ? 1 : Math.hypot(a.pos.x - a._lx, a.pos.z - a._lz);
@@ -1946,7 +1946,7 @@ function houseClampBuildings(a, r) {
   _bldgSide.set(a, st);
 }
 function houseClamp() {
-  if (cat.caught) return;
+  if (cat.caught || (cat.ride && cat.ride.pc)) return;
   houseClampOne(cat, cat.radius); houseClampBuildings(cat, cat.radius);
   for (const n of npcs) { if (!n.pos || n.hop || n.acHeld) continue; houseClampOne(n, 0.26); houseClampBuildings(n, 0.26); }
 }
@@ -2130,7 +2130,7 @@ function updateCamera(dt, snap = false) {
     }
   } else if (W.inBuilding && W.inBuilding(cat.pos.x, cat.pos.z)) { dist += 0.4; height += 1.0; }
   else if (W.isAway()) { dist += portrait ? 1.8 : 0.9; height += portrait ? 1.1 : 0.6; }
-  if (window.__pc && window.__pc.driving) { dist += portrait ? 2.4 : 2.0; height += portrait ? 1.5 : 1.2; }
+  if (window.__pc && (window.__pc.driving || window.__pc.inVeh)) { dist += portrait ? 2.4 : 2.0; height += portrait ? 1.5 : 1.2; }
   // calm, fixed-angle camera (no spinning), sitting on the door side of Luna
   if (camCtl.id === null && Math.abs(camOrbit) > 0.001 && performance.now() - camOrbitRelease > 1500) camOrbit *= Math.pow(0.25, dt);
   const ox = Math.sin(camOrbit) * dist, oz = Math.cos(camOrbit) * dist;
@@ -6387,16 +6387,10 @@ function makeHideout() {
   const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); vph.add(cab);
   const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; vph.add(vs);
   const vanWheels = [];
-  const mkWheelSpin = (sx, sz, r = 0.38, w = 0.3, xOff = 0.95, hubOnly = false) => {
+  const mkWheelSpin = (sx, sz, r = 0.38, w = 0.3, xOff = 0.95) => {
     const wg = new THREE.Group(); wg.position.set(sx * xOff, r, sz);
-    if (!hubOnly) {
-      const wh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), primMat('#2b2d34')); wh.rotation.z = Math.PI / 2; wg.add(wh);
-    }
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.52, r * 0.52, hubOnly ? 0.06 : w + 0.02, 12), primMat('#e2e6ec')); hub.rotation.z = Math.PI / 2; wg.add(hub);
-    for (let k = 0; k < 3; k++) {
-      const sp = new THREE.Mesh(new THREE.BoxGeometry(hubOnly ? 0.075 : w + 0.035, r * 0.9, 0.06), primMat('#3a4252'));
-      sp.rotation.x = k * Math.PI / 3; wg.add(sp);
-    }
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), primMat('#2b2d34')); wh.rotation.z = Math.PI / 2; wg.add(wh);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.48, r * 0.48, w + 0.01, 12), primMat('#4b5260')); hub.rotation.z = Math.PI / 2; wg.add(hub);
     return wg;
   };
   for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wg = mkWheelSpin(sx, sz); vph.add(wg); vanWheels.push(wg); }
@@ -6415,15 +6409,7 @@ function makeHideout() {
       if (/wheel|tire|tyre/i.test(n.name || '')) glbWheels.push(n);
     });
     v.remove(vph); v.add(vm); v.userData.loaded = true;
-    if (glbWheels.length >= 2) {
-      v.userData.wheels = glbWheels;
-    } else {
-      const s2 = b2.getSize(new THREE.Vector3());
-      const xW = Math.max(0.85, s2.x * 0.5 + 0.015), zF = s2.z * 0.30, zB = -s2.z * 0.30, wr = Math.max(0.32, Math.min(0.42, s2.y * 0.19));
-      const spinners = [];
-      for (const [sx, szp] of [[-1, zB], [1, zB], [-1, zF], [1, zF]]) { const wg = mkWheelSpin(sx, szp, wr, 0.24, xW, true); v.add(wg); spinners.push(wg); }
-      v.userData.wheels = spinners;
-    }
+    v.userData.wheels = glbWheels.length >= 2 ? glbWheels : [];
   }).catch(() => {});
   if (W.addSolid) HIDE.vanSolid = W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);   // kept so the playable catcher can drive this van
   HIDE.vanSolidH = 2.2;

@@ -15,7 +15,8 @@ export function initPlayableCatcher(G) {
     on: false, want: false, person: null, net: null, netAttached: false, carrier: null, swingT: 0, swingCd: 0,
     vehicles: {}, driving: null, carry: null,   // carry: { kind:'npc', a } | { kind:'mp', pid, name }
     sitting: null, hq: false, props: [], seats: [], remote: new Map(),
-    caughtBy: null, cagedByCatcher: null, wig: 0, rescuedByFriend: false,
+    caughtBy: null, inVeh: null, cagedByCatcher: null, wig: 0, rescuedByFriend: false,
+    remoteVan: { by: null, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, vx: 0, vz: 0, rxAt: 0, init: false, active: false },
     coinsEarned: 0, delivered: 0, log: [],
   };
   window.__pc = PC;
@@ -36,6 +37,7 @@ export function initPlayableCatcher(G) {
   function inputMag() { const i = rawInput(); return Math.hypot(i.x, i.y); }
   function mpOn() { try { return !!(G.MP && G.MP.enabled && G.MP.connected); } catch (e) { return false; } }
   function sendEv(ev, p) { try { if (mpOn() && G.MP.sendEvent) G.MP.sendEvent(ev, p); } catch (e) {} }
+  function sendStateNow() { try { if (mpOn() && G.MP.sendStateNow) G.MP.sendStateNow(); } catch (e) {} }
   function note(s) { PC.log.push(s); if (PC.log.length > 40) PC.log.shift(); }
   function tone(f, d, type, v) { try { G.tone && G.tone(f, d, type || 'sine', v || 0.08); } catch (e) {} }
   function heart(x, y, z, e) { try { spawnHeart(x, y, z, e); } catch (e2) {} }
@@ -151,7 +153,7 @@ export function initPlayableCatcher(G) {
     for (const [sx, sz] of [[-1, -1.5], [1, -1.5], [-1, 1.6], [1, 1.6]]) {
       const wg = new THREE.Group(); wg.position.set(sx * 1.05, 0.42, sz);
       const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 18), M('#2e2e36')); wh.rotation.z = Math.PI / 2; wg.add(wh);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.34, 12), M('#e2e6ec')); hub.rotation.z = Math.PI / 2; wg.add(hub);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.33, 12), M('#4b5260')); hub.rotation.z = Math.PI / 2; wg.add(hub);
       for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.36, 0.06), M('#3b4252')); sp.rotation.x = k * Math.PI / 3; wg.add(sp); }
       g.add(wg); wheels.push(wg);
     }
@@ -219,16 +221,30 @@ export function initPlayableCatcher(G) {
     return out;
   }
   function vehBlocked(V, x, z, yaw) {
-    // Drive ANYWHERE in Purrvale: only outer map bounds, solid buildings/cat-house walls, and other catcher vehicles stop it
+    // Block outer map bounds, ALL solid building/house/HQ/Police Station walls & tall structures, and other vehicles.
+    // Ignores tiny curbs, flowers, grass, and bushes so driving stays smooth on roads, parks, and open ground.
     const B = (W.layout && W.layout.BOUNDS) || { x0: -140, x1: 136, z0: -160, z1: 24 };
     if (x < B.x0 + 2.4 || x > B.x1 - 2.4 || z < B.z0 + 2.4 || z > B.z1 - 2.4) return true;
     const sy = Math.sin(yaw), cy = Math.cos(yaw);
-    const hw = V.hw * 0.82, hl = V.hl * 0.82;
-    for (const [lx, lz] of [[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl], [0, hl], [0, -hl], [0, 0]]) {
+    const hw = V.hw * 0.96, hl = V.hl * 0.96;
+    const polCar = (typeof window !== 'undefined' && window.__pol && window.__pol.car) ? window.__pol.car : null;
+    const pts = [
+      [-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl],
+      [0, hl], [0, -hl], [-hw, 0], [hw, 0],
+      [-hw, hl * 0.5], [hw, hl * 0.5], [-hw, -hl * 0.5], [hw, -hl * 0.5],
+      [0, 0]
+    ];
+    for (const [lx, lz] of pts) {
       const px = x + lx * cy + lz * sy, pz = z - lx * sy + lz * cy;
+      if (W.wallAt && W.wallAt(px, pz, 0.16, V.solid)) return true;
       if (inBldg(px, pz)) return true;
       if (W.inHome && W.inHome(px, pz)) return true;
       for (const o of Object.values(PC.vehicles)) if (o !== V && pointInVeh(o, px, pz, 0.05)) return true;
+      if (polCar) {
+        const dx = px - polCar.x, dz = pz - polCar.z, ps = Math.sin(polCar.yaw), pc = Math.cos(polCar.yaw);
+        const plx = dx * pc - dz * ps, plz = dx * ps + dz * pc;
+        if (Math.abs(plx) < (polCar.hw || 1.05) + 0.05 && Math.abs(plz) < (polCar.hl || 2.2) + 0.05) return true;
+      }
     }
     return false;
   }
@@ -337,10 +353,11 @@ export function initPlayableCatcher(G) {
   }
   function refreshVisual() {
     const showCatcher = PC.on && !PC.driving;
+    const hidePet = PC.on || !!PC.inVeh;
     if (PC.person) PC.person.root.visible = showCatcher;
-    if (cat.model) cat.model.visible = !PC.on;
-    try { const acc = G.accessories; if (acc) for (const k of Object.keys(acc)) if (acc[k]) acc[k].visible = !PC.on; } catch (e) {}
-    try { if (G.collarGroup) G.collarGroup.visible = !PC.on; } catch (e) {}
+    if (cat.model) cat.model.visible = !hidePet;
+    try { const acc = G.accessories; if (acc) for (const k of Object.keys(acc)) if (acc[k]) acc[k].visible = !hidePet; } catch (e) {}
+    try { if (G.collarGroup) G.collarGroup.visible = !hidePet; } catch (e) {}
     const holdingCage = !!(showCatcher && PC.carry);
     if (holdingCage) ensureCarrier();
     if (PC.carrier) PC.carrier.visible = holdingCage;
@@ -404,7 +421,7 @@ export function initPlayableCatcher(G) {
     cat.pos.set(V.x, 0, V.z); cat.yaw = V.yaw; cat.vy = 0;
     refreshVisual();
     say('🚐 Driving the ' + V.label + '! Push the joystick any direction to drive anywhere!');
-    note('hopIn ' + V.id); sendEv('pc_drive', { v: V.id, on: 1 });
+    note('hopIn ' + V.id); sendEv('pc_drive', { v: V.id, on: 1 }); sendStateNow();
     return true;
   }
   function hopOut() {
@@ -419,7 +436,7 @@ export function initPlayableCatcher(G) {
     if (!spot) spot = findFreeNear(V.x, V.z, 0.4, 8) || [V.x, V.z + V.hl + 1];
     cat.pos.set(spot[0], 0, spot[1]); cat.vy = 0; cat.grounded = true;
     refreshVisual();
-    say('🚶 Exited the ' + V.label + '!'); note('hopOut ' + V.id); sendEv('pc_drive', { v: V.id, on: 0 });
+    say('🚶 Exited the ' + V.label + '!'); note('hopOut ' + V.id); sendEv('pc_drive', { v: V.id, on: 0 }); sendStateNow();
     return true;
   }
   function honk() { if (!PC.driving) return; tone(420, 0.18, 'square', 0.07); setTimeout(() => tone(340, 0.24, 'square', 0.07), 160); const V = PC.driving; heart(V.x, 2.6, V.z, '📯'); heart(V.x + 0.6, 2.9, V.z, '🎵'); sendEv('pc_honk', { v: V.id }); }
@@ -511,7 +528,7 @@ export function initPlayableCatcher(G) {
       note('scoop npc ' + best.key);
     } else {
       PC.carry = { kind: 'mp', pid: best.pid, name: best.name, r: best }; refreshVisual();
-      sendEv('pc_catch', { target: best.pid, byName: G.myName() });
+      sendEv('pc_catch', { target: best.pid, byName: G.myName() }); sendStateNow();
       heart(best.pos.x, 1.2, best.pos.z, '💖');
       say('🥅 Scooped up ' + best.name + '! Load them into the truck or van 🚐');
       note('scoop mp ' + best.pid);
@@ -541,7 +558,11 @@ export function initPlayableCatcher(G) {
     const item = c.kind === 'npc' ? { kind: 'npc', a: c.a, name: c.a.name } : { kind: 'mp', pid: c.pid, name: c.name };
     item.veh = V.id; V.cargo.push(item);
     if (c.kind === 'npc') { c.a.state = 'pcCargo'; c.a.pcVeh = V.id; G.animalVisible(c.a, false); }
-    else sendEv('pc_load', { target: c.pid, v: V.id, owner: 'me' });
+    else {
+      const rr = (G.MP && G.MP.remotes) ? G.MP.remotes.get(c.pid) : null;
+      if (rr) { rr.pcHiddenInVeh = true; if (rr.root) rr.root.visible = false; if (rr.labelEl) rr.labelEl.style.display = 'none'; }
+      sendEv('pc_load', { target: c.pid, v: V.id, owner: 'me' }); sendStateNow();
+    }
     heart(V.x, 2.2, V.z, '🧺'); heart(V.x, 2.6, V.z, '💖');
     say('🧺 ' + item.name + ' is cozy in the ' + V.label + '! Drive to the Animal Control Center 🏠');
     note('load ' + item.name + ' -> ' + V.id);
@@ -561,7 +582,9 @@ export function initPlayableCatcher(G) {
       G.setAnimalPos(a, cage.x, cage.z, 0.09); G.animalVisible(a, true);
     } else {
       cage.occupant = 'pc:' + item.pid;
-      sendEv('pc_cage', { target: item.pid, cageIdx: cage.i });
+      const rr = (G.MP && G.MP.remotes) ? G.MP.remotes.get(item.pid) : null;
+      if (rr) { rr.pcHiddenInVeh = false; if (rr.root) rr.root.visible = true; }
+      sendEv('pc_cage', { target: item.pid, cageIdx: cage.i }); sendStateNow();
     }
     PC.delivered++; PC.coinsEarned += 10;
     try { G.worldCoin(10, cage.x, 0.8, cage.z); } catch (e) { save.coins = (save.coins || 0) + 10; }
@@ -589,8 +612,9 @@ export function initPlayableCatcher(G) {
       PC.carry = { kind: 'npc', a };
     } else {
       const r = G.MP && G.MP.remotes ? G.MP.remotes.get(item.pid) : null;
+      if (r) { r.pcHiddenInVeh = false; if (r.root) r.root.visible = true; }
       PC.carry = { kind: 'mp', pid: item.pid, name: item.name, r };
-      sendEv('pc_catch', { target: item.pid, byName: G.myName() });
+      sendEv('pc_catch', { target: item.pid, byName: G.myName() }); sendStateNow();
     }
     refreshVisual();
     heart(cat.pos.x, 1.5, cat.pos.z, '🧺');
@@ -649,9 +673,16 @@ export function initPlayableCatcher(G) {
     if (PC.wig >= 1) {
       PC.wig = 0;
       const by = PC.caughtBy || (PC.cagedByCatcher && PC.cagedByCatcher.by);
+      const wasInVeh = !!PC.inVeh;
       if (PC.cagedByCatcher) { const k = PC.cagedByCatcher.cage; PC.cagedByCatcher = null; if (k && k.occupant && String(k.occupant).startsWith('pc:')) k.occupant = null; CATCH_clearCage(); }
-      PC.caughtBy = null; cat.ride = null;
-      sendEv('pc_wiggle', { by, name: G.myName() });
+      PC.caughtBy = null; PC.inVeh = null; cat.ride = null;
+      if (wasInVeh) {
+        const sp = findFreeNear(cat.pos.x + 2.2, cat.pos.z + 1.4, 0.4, 6);
+        if (sp) cat.pos.set(sp[0], 0, sp[1]); else cat.pos.y = 0;
+        if (cat.root) cat.root.position.copy(cat.pos);
+      }
+      refreshVisual();
+      sendEv('pc_wiggle', { by, name: G.myName() }); sendStateNow();
       say('🎉 You wiggled free!');
     } else say('🐾 Wiggle! ' + Math.round(PC.wig * 100) + '%');
   }
@@ -738,14 +769,100 @@ export function initPlayableCatcher(G) {
       G.setAnimalPos(a, x, z, 0.96);
     }
   }
+  function lerpAngle(a, b, t) {
+    let d = b - a;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return a + d * t;
+  }
+  function pushVehTarget(st, x, z, yaw, now) {
+    if (st.init && st.rxAt) {
+      const gap = (now - st.rxAt) / 1000;
+      if (gap > 0.025 && gap < 0.6) {
+        let vx = (x - st.tx) / gap, vz = (z - st.tz) / gap;
+        const sp = Math.hypot(vx, vz);
+        if (sp > 11) { vx *= 11 / sp; vz *= 11 / sp; }
+        st.vx = vx; st.vz = vz;
+      } else { st.vx = 0; st.vz = 0; }
+    } else {
+      st.x = x; st.z = z; st.yaw = yaw; st.vx = 0; st.vz = 0; st.init = true;
+    }
+    st.tx = x; st.tz = z; st.tyaw = yaw; st.rxAt = now;
+  }
+  function stepSmoothVeh(st, obj, dt, now) {
+    if (!st.init || !obj) return 0;
+    const age = Math.min(0.14, Math.max(0, (now - (st.rxAt || now)) / 1000));
+    const gx = st.tx + (st.vx || 0) * age, gz = st.tz + (st.vz || 0) * age;
+    const dist = Math.hypot(gx - st.x, gz - st.z);
+    const ox = st.x, oz = st.z;
+    if (dist > 8) { st.x = gx; st.z = gz; st.yaw = st.tyaw; }
+    else {
+      const alpha = 1 - Math.exp(-14 * Math.min(0.1, dt));
+      st.x += (gx - st.x) * alpha;
+      st.z += (gz - st.z) * alpha;
+      st.yaw = lerpAngle(st.yaw, st.tyaw, alpha);
+    }
+    obj.position.x = st.x; obj.position.z = st.z; obj.rotation.y = st.yaw;
+    const moved = Math.hypot(st.x - ox, st.z - oz);
+    const wl = obj.userData && obj.userData.wheels;
+    if (wl && moved > 1e-4) {
+      const spin = moved / 0.38;
+      for (const w of wl) if (w && w.rotation) w.rotation.x += spin;
+    }
+    return moved;
+  }
+  let _lastVehStepAt = -1;
+  function stepRemoteVehicles(dt) {
+    const now = performance.now();
+    if (_lastVehStepAt === now) return;
+    _lastVehStepAt = now;
+    // Smooth remote Catcher Trucks
+    for (const [pid, R] of PC.remote) {
+      if (R.truck && R.truck.visible && R.truckState && R.truckState.init) {
+        stepSmoothVeh(R.truckState, R.truck, dt, now);
+      }
+    }
+    // Smooth shared Animal Control Van when driven or positioned by a remote Catcher
+    const rv = PC.remoteVan;
+    const localDrivingVan = !!(PC.driving && PC.driving.kind === 'van');
+    if (rv && rv.init && !localDrivingVan) {
+      if (rv.by && G.MP && !G.MP.remotes.has(rv.by)) { rv.by = null; rv.active = false; }
+      if (G.HIDE && G.HIDE.van) {
+        stepSmoothVeh(rv, G.HIDE.van, dt, now);
+        if (PC.vehicles.van) {
+          PC.vehicles.van.x = rv.x; PC.vehicles.van.z = rv.z; PC.vehicles.van.yaw = rv.yaw;
+          PC.vehicles.van.remoteDriven = !!rv.active;
+          if (rv.active) setVanSolid(PC.vehicles.van, false);
+        }
+      }
+    } else if (PC.vehicles.van && localDrivingVan) {
+      PC.vehicles.van.remoteDriven = false;
+    }
+  }
+  function getInVehObj() {
+    if (!PC.inVeh) return null;
+    if (PC.inVeh.v === 'van') return (G.HIDE && G.HIDE.van) ? G.HIDE.van : null;
+    const R = PC.remote.get(PC.inVeh.by);
+    return (R && R.truck) ? R.truck : null;
+  }
   function updateCaught(dt) {
-    // I am a scooped player: stay with the catcher (their position comes from network), no auto movement
+    // I am a scooped player: stay smoothly locked to the interpolated vehicle or catcher, no auto movement
     if (PC.caughtBy) {
       const r = G.MP && G.MP.remotes.get(PC.caughtBy);
-      if (!r) { PC.caughtBy = null; cat.ride = null; return; }
-      let x = r.pos.x + Math.sin(r.yaw) * 0.8, z = r.pos.z + Math.cos(r.yaw) * 0.8, y = 0.4;
-      if (r.pc && r.pc.vehCargo) { x = r.pos.x; z = r.pos.z; y = 1.0; }
-      cat.pos.set(x, y, z); cat.root.position.copy(cat.pos);
+      if (!r) { PC.caughtBy = null; PC.inVeh = null; cat.ride = null; refreshVisual(); return; }
+      if (PC.inVeh) {
+        const vehObj = getInVehObj();
+        const x = vehObj ? vehObj.position.x : r.pos.x;
+        const z = vehObj ? vehObj.position.z : r.pos.z;
+        const yaw = vehObj ? vehObj.rotation.y : r.yaw;
+        cat.pos.set(x, 1.0, z); cat.yaw = yaw; cat.vy = 0;
+        cat.root.position.copy(cat.pos); cat.root.rotation.y = yaw;
+        if (cat.model && cat.model.visible) refreshVisual();
+      } else {
+        const x = r.pos.x + Math.sin(r.yaw) * 0.46, z = r.pos.z + Math.cos(r.yaw) * 0.46, y = 0.96;
+        cat.pos.set(x, y, z); cat.yaw = r.yaw; cat.vy = 0;
+        cat.root.position.copy(cat.pos); cat.root.rotation.y = r.yaw;
+      }
     } else if (PC.cagedByCatcher) {
       const k = PC.cagedByCatcher.cage; if (k) { cat.pos.set(k.x, 0.06, k.z); cat.root.position.copy(cat.pos); }
     }
@@ -753,6 +870,7 @@ export function initPlayableCatcher(G) {
 
   PC.update = function (dt) {
     if (G.started() && PC.want !== PC.on) applyRole();
+    stepRemoteVehicles(dt);
     if (PC.on) {
       ensureVehicles(); if (!PC.hq) buildHQ();
       attachNetToHand();
@@ -770,6 +888,8 @@ export function initPlayableCatcher(G) {
       pushOutOfVehicles();
       updateCarry(); updateCargoVisuals();
       refreshVisual();
+    } else if (PC.inVeh) {
+      refreshVisual();
     }
     if (PC.caughtBy || PC.cagedByCatcher) updateCaught(dt);
     computeCtx(); updateHud();
@@ -786,30 +906,89 @@ export function initPlayableCatcher(G) {
       const t = PC.vehicles.truck; if (t) { o.ptx = +t.x.toFixed(2); o.ptz = +t.z.toFixed(2); o.pty = +t.yaw.toFixed(2); }
       const v = PC.vehicles.van; if (v && (Math.hypot(v.x - v.home[0], v.z - v.home[1]) > 0.05 || v.driver)) { o.pvx = +v.x.toFixed(2); o.pvz = +v.z.toFixed(2); o.pvy = +v.yaw.toFixed(2); }
       if (PC.carry) o.pch = PC.carry.kind === 'npc' ? 'n:' + PC.carry.a.key : 'p:' + PC.carry.pid;
+      const cargo = [];
+      for (const V of Object.values(PC.vehicles)) for (const it of V.cargo) if (it.kind === 'mp') cargo.push({ p: it.pid, v: V.id });
+      if (cargo.length) o.pcc = cargo;
       if (PC.sitting) o.pcs = 1;
     }
     if (PC.caughtBy) o.pcb = PC.caughtBy;
+    if (PC.inVeh) o.pcv = PC.inVeh.v;
     return o;
   };
   function remoteTruck(pid) {
     let R = PC.remote.get(pid);
-    if (!R) { const obj = buildTruckMesh(); scene.add(obj); R = { truck: obj, van: null }; PC.remote.set(pid, R); }
+    if (!R) {
+      const obj = buildTruckMesh(); scene.add(obj);
+      R = { truck: obj, truckState: { x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, vx: 0, vz: 0, rxAt: 0, init: false }, van: null };
+      PC.remote.set(pid, R);
+    }
     return R;
   }
   PC.onRemoteState = function (r, p) {
-    r.pc = { role: p.pcr === 1, held: !!p.pch, caged: false, vehCargo: false };
+    const now = performance.now();
+    const prev = r.pc || {};
+    r.pc = {
+      role: p.pcr === 1,
+      held: p.pch || false,
+      caged: false,
+      driving: p.pcd || 0,
+      cargo: Array.isArray(p.pcc) ? p.pcc : [],
+      caughtBy: p.pcb || null,
+      inVeh: p.pcv || null,
+      vehCargo: prev.vehCargo || false,
+    };
     if (p.pcr === 1) {
       const R = remoteTruck(r.pid);
-      if (typeof p.ptx === 'number') { R.truck.position.set(p.ptx, 0, p.ptz); R.truck.rotation.y = p.pty || 0; R.truck.visible = true; }
-      if (typeof p.pvx === 'number') { try { G.makeHideout(); } catch (e) {} if (G.HIDE.van) { G.HIDE.van.position.x = p.pvx; G.HIDE.van.position.z = p.pvz; G.HIDE.van.rotation.y = p.pvy || 0; if (PC.vehicles.van) { PC.vehicles.van.x = p.pvx; PC.vehicles.van.z = p.pvz; PC.vehicles.van.yaw = p.pvy || 0; } } }
+      if (typeof p.ptx === 'number' && typeof p.ptz === 'number') {
+        R.truck.visible = true;
+        pushVehTarget(R.truckState, p.ptx, p.ptz, p.pty || 0, now);
+      }
+      if (typeof p.pvx === 'number' && typeof p.pvz === 'number') {
+        try { G.makeHideout(); } catch (e) {}
+        if (!(PC.driving && PC.driving.kind === 'van')) {
+          PC.remoteVan.by = r.pid;
+          PC.remoteVan.active = (p.pcd === 'van');
+          pushVehTarget(PC.remoteVan, p.pvx, p.pvz, p.pvy || 0, now);
+        }
+      } else if (PC.remoteVan.by === r.pid) {
+        PC.remoteVan.active = (p.pcd === 'van');
+      }
       if (!r.catcherModel) {
         const P = G.makePerson('catcher_patrol2', 0); P.keep = true; scene.remove(P.root); r.root.add(P.root); r.catcherModel = P;
       }
-      r.pc.driving = p.pcd || 0;
-    } else if (r.catcherModel) { r.catcherModel.root.visible = false; const R = PC.remote.get(r.pid); if (R) R.truck.visible = false; }
+    } else if (r.catcherModel) {
+      r.catcherModel.root.visible = false;
+      const R = PC.remote.get(r.pid); if (R) R.truck.visible = false;
+      if (PC.remoteVan.by === r.pid) { PC.remoteVan.by = null; PC.remoteVan.active = false; }
+    }
+    syncLoadedRemoteVisibility();
   };
+  function syncLoadedRemoteVisibility() {
+    if (!G.MP || !G.MP.remotes) return;
+    const loaded = new Set();
+    const carried = new Set();
+    if (PC.carry && PC.carry.kind === 'mp') carried.add(PC.carry.pid);
+    for (const V of Object.values(PC.vehicles)) for (const it of V.cargo) if (it.kind === 'mp') loaded.add(it.pid);
+    for (const r of G.MP.remotes.values()) {
+      if (r.pc && Array.isArray(r.pc.cargo)) for (const it of r.pc.cargo) if (it && it.p) loaded.add(it.p);
+      if (r.pc && typeof r.pc.held === 'string' && r.pc.held.startsWith('p:')) carried.add(r.pc.held.slice(2));
+      if (r.pc && r.pc.inVeh) loaded.add(r.pid);
+    }
+    for (const r of G.MP.remotes.values()) {
+      const hide = loaded.has(r.pid) && !carried.has(r.pid) && !(r.cageIdx >= 0);
+      if (hide) {
+        r.pcHiddenInVeh = true;
+        if (r.root) r.root.visible = false;
+        if (r.labelEl) r.labelEl.style.display = 'none';
+      } else if (r.pcHiddenInVeh) {
+        r.pcHiddenInVeh = false;
+        if (r.root) r.root.visible = true;
+      }
+    }
+  }
   function updateRemotes(dt) {
     if (!G.MP) return;
+    syncLoadedRemoteVisibility();
     for (const r of G.MP.remotes.values()) {
       if (r.catcherModel) {
         const isC = !!(r.pc && r.pc.role);
@@ -818,32 +997,42 @@ export function initPlayableCatcher(G) {
         if (isC && r.catcherModel.mixer) { r.catcherModel.mixer.update(dt); G.personAnim(r.catcherModel, r.anim === 'walk' || r.anim === 'run' ? 'walk' : 'idle'); }
       }
     }
-    for (const [pid, R] of PC.remote) if (!G.MP.remotes.has(pid)) { scene.remove(R.truck); PC.remote.delete(pid); }
+    for (const [pid, R] of PC.remote) if (!G.MP.remotes.has(pid)) {
+      scene.remove(R.truck); PC.remote.delete(pid);
+      if (PC.remoteVan.by === pid) { PC.remoteVan.by = null; PC.remoteVan.active = false; }
+    }
   }
   PC.onEvent = function (ev, p) {
     if (!p) return;
     const me = G.MP && G.MP.pid;
     if (ev === 'pc_catch' && p.target === me) {
       if (PC.on) return; // catchers can't be scooped
-      PC.caughtBy = p.pid; PC.wig = 0; cat.ride = { pc: true };
+      PC.caughtBy = p.pid; PC.inVeh = null; PC.wig = 0; cat.ride = { pc: true };
+      refreshVisual(); sendStateNow();
       say('🥅 ' + (p.byName || 'A catcher') + ' scooped you up! Tap 🐾 Wiggle to get free!');
       note('got caught by ' + p.pid);
     } else if (ev === 'pc_release' && p.target === me) {
-      PC.caughtBy = null; cat.ride = null; say('💖 You are free!');
+      PC.caughtBy = null; PC.inVeh = null; cat.ride = null;
+      refreshVisual(); sendStateNow(); say('💖 You are free!');
     } else if (ev === 'pc_load' && p.target === me) {
-      if (PC.caughtBy) { const r = G.MP.remotes.get(PC.caughtBy); if (r) { r.pc = r.pc || {}; r.pc.vehCargo = true; } }
+      PC.caughtBy = p.pid; PC.inVeh = { by: p.pid, v: p.v || 'van' }; cat.ride = { pc: true };
+      refreshVisual(); sendStateNow();
       say('🚐 You are riding in the cozy catcher vehicle! Wiggle to hop out 🐾');
     } else if (ev === 'pc_cage' && p.target === me) {
       try { G.makeHideout(); } catch (e) {}
       const k = G.HIDE.cages[p.cageIdx]; if (!k) return;
-      PC.caughtBy = null; k.pcMine = true; PC.cagedByCatcher = { cage: k, by: p.pid }; cat.ride = { pc: true };
+      PC.caughtBy = null; PC.inVeh = null; k.pcMine = true; PC.cagedByCatcher = { cage: k, by: p.pid }; cat.ride = { pc: true };
       const C = G.CATCH; C.inCage = k; cat.caught = true;
+      refreshVisual(); sendStateNow();
       say('🏠 You are in a cozy kennel! Wiggle 🐾 or wait for a friend to open it 🔓');
     } else if (ev === 'pc_wiggle' && PC.carry && PC.carry.kind === 'mp' && PC.carry.pid === p.pid) {
-      PC.carry = null; say('🐾 ' + (p.name || 'Your friend') + ' wiggled free!');
+      PC.carry = null; refreshVisual(); syncLoadedRemoteVisibility(); sendStateNow();
+      say('🐾 ' + (p.name || 'Your friend') + ' wiggled free!');
     } else if (ev === 'pc_wiggle') {
-      for (const V of Object.values(PC.vehicles)) { const i = V.cargo.findIndex(c => c.kind === 'mp' && c.pid === p.pid); if (i >= 0) { V.cargo.splice(i, 1); say('🐾 ' + (p.name || 'Your friend') + ' wiggled out of the ' + V.label + '!'); } }
+      let removed = false;
+      for (const V of Object.values(PC.vehicles)) { const i = V.cargo.findIndex(c => c.kind === 'mp' && c.pid === p.pid); if (i >= 0) { V.cargo.splice(i, 1); removed = true; say('🐾 ' + (p.name || 'Your friend') + ' wiggled out of the ' + V.label + '!'); } }
       for (const k of G.HIDE.cages) if (k.occupant === 'pc:' + p.pid) { k.occupant = null; }
+      if (removed) { syncLoadedRemoteVisibility(); sendStateNow(); }
     } else if (ev === 'pc_rescue' && p.target === me) {
       // a friend bopped the catcher / vehicle: free whoever I hold
       if (PC.carry) { const n = carryName(); releaseCarry('rescued'); say('💖 ' + (p.byName || 'A friend') + ' rescued ' + n + '!'); }
@@ -866,6 +1055,7 @@ export function initPlayableCatcher(G) {
   // ------------------------------------------------------------------ hooks into game functions
   const _uc = G.getUpdateCat();
   G.setUpdateCat(function (dt) {
+    stepRemoteVehicles(dt);
     if (PC.on && PC.driving) { driveStep(dt); return; }
     if (PC.on && PC.sitting) { const s = PC.sitting; if (inputMag() > 0.25) { standUp(); } else { cat.pos.x = s.x; cat.pos.z = s.z; cat.speed = 0; cat.root.position.copy(cat.pos); cat.root.rotation.y = s.ry; return; } }
     if (PC.caughtBy || PC.cagedByCatcher) { updateCaught(dt); return; }
