@@ -12,7 +12,7 @@ import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './re
 import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218nd';
 import { initActionPack } from './action_pack.js?v=20261218nd';
 import { createNpcLife } from './npc_life.js?v=20261218gl';
-import { initPolice } from './police.js?v=20261218ac';
+import { initPolice } from './police.js?v=20261218mp';
 import { initPlayableCatcher } from './playable_catcher.js?v=20261218ac';
 let npcLife = null;
 //-----------------------------------------------------
