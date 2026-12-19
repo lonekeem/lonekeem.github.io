@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218cl';
-import { createCatcherNav } from './nav.js?v=20261218cl';
-import { createLights } from './lights.js?v=20261218cl';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cl';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cl';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cl';
-import { initActionPack } from './action_pack.js?v=20261218cl';
-import { createNpcLife } from './npc_life.js?v=20261218cl';
-import { initPolice } from './police.js?v=20261218cl';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218cl';
+import { createWorld } from './world.js?v=20261218bo';
+import { createCatcherNav } from './nav.js?v=20261218bo';
+import { createLights } from './lights.js?v=20261218bo';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218bo';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218bo';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218bo';
+import { initActionPack } from './action_pack.js?v=20261218bo';
+import { createNpcLife } from './npc_life.js?v=20261218bo';
+import { initPolice } from './police.js?v=20261218bo';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218bo';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -6711,7 +6711,8 @@ function freeCat(how) {
   let x = cat.pos.x + Math.sin(a + Math.PI / 2) * 1.4, z = cat.pos.z + Math.cos(a + Math.PI / 2) * 1.4;
   if (!freeAt(x, z)) { const f = nearestFree(cat.pos.x, cat.pos.z, 0, cat.radius, cat); if (f) { x = f.x; z = f.z; } }
   cat.pos.set(x, groundY(x, z), z); cat.vy = 3.0; cat.grounded = false; cat.dodgeT = 0.8;
-  if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  if (cat.root) { cat.root.visible = true; cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  if (cat.model && !(window.__pc && window.__pc.on) && !(window.__pol && window.__pol.on)) cat.model.visible = true;
   spawnHeart(x, 1.1, z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!');
 }
 
@@ -6883,7 +6884,7 @@ function openCage(cage, self) {
   try { sfx.pop(); } catch (e) {} actNarr('Open');
   if (CATCH.inCage === cage) {
     CATCH.inCage = null; cat.caught = false; hideTap(); unchip(); if (cage.occupant === 'player') cage.occupant = null;
-    setTimeout(() => { cat.pos.set(cage.x, 0.035, cage.z + 1.3); cat.yaw = 0; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
+    setTimeout(() => { cat.pos.set(cage.x, 0.035, cage.z + 1.3); cat.yaw = 0; if (cat.root) { cat.root.visible = true; cat.root.position.copy(cat.pos); } if (cat.model && !(window.__pc && window.__pc.on) && !(window.__pol && window.__pol.on)) cat.model.visible = true; cage.opening = false; cage.open = 0; spawnHeart(cat.pos.x, 1, cat.pos.z, '💖'); try { sfx.fanfare(); } catch (e) {} actNarr('Rescued!'); }, 500);
     return;
   }
   if (cageHasAnimal(cage)) { cage.opening = false; rescueAnimalFromCage(cage); return; }
