@@ -1235,3 +1235,74 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #picker .helpersGroup { position: sticky; bottom: -2px; z-index: 3; }
 #picker .animalsGroup .pgBody { grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 600px) and (min-height: 600px) { #picker .animalsGroup .pgBody { grid-template-columns: repeat(4, 1fr); } }
+
+/* ===== Pick Who You Play: clean tabbed menu (v=20261218mn) =====
+   Top: two pill tabs (Animals | Catchers & Police). Middle: only the active tab's cards, scrolling by itself.
+   No sticky/pinned boxes, no dashed inner border, nothing overlapping. */
+#start #psPanelPick.tabbedPick { display: flex; flex-direction: column; overflow: hidden; padding: 10px 10px 8px; gap: 8px; min-height: 0; box-sizing: border-box; }
+#start #psPanelPick.tabbedPick::after { content: none; display: none; }
+#pickMenuTop { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 1; }
+#pickMenuTop .pmTabs { display: flex; gap: 6px; padding: 4px; border-radius: 22px; background: #f1e9ff; box-shadow: inset 0 2px 0 #e0d4f7; }
+#pickMenuTop .pmTab { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; border: 3px solid transparent; border-radius: 18px; background: transparent; color: #7a5a8a; font-family: inherit; font-weight: 900; font-size: 15px; line-height: 1.1; padding: 7px 6px; cursor: pointer; white-space: nowrap; }
+#pickMenuTop .pmTab .pmIco { font-size: 18px; line-height: 1; }
+#pickMenuTop .pmTab .pmLbl { overflow: hidden; text-overflow: ellipsis; }
+#pickMenuTop .pmTab.on { background: linear-gradient(#fff, #fff4fa); color: var(--ink); border-color: #ffb3d3; box-shadow: 0 3px 0 #e2679f66; }
+#pickMenuTop .pmTab[data-tab="helpers"].on { border-color: #8fbcff; background: linear-gradient(#fff, #f1f7ff); box-shadow: 0 3px 0 #2f6fe055; }
+#pickMenuTop .pmTab:active { transform: translateY(2px); }
+
+#picker.tabbed { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; display: block; padding: 6px 4px 10px; box-sizing: border-box; scrollbar-width: thin; }
+#picker.tabbed > .pickGroup { position: static !important; z-index: auto !important; border: 0; background: none; box-shadow: none; padding: 0; border-radius: 0; }
+#picker.tabbed > .pickGroup.tabHidden { display: none !important; }
+#picker.tabbed .helpersGroup .pgHead { display: none; }
+
+/* Animals tab: sisters card on top (full width), then a neat grid of the other animals */
+#picker.tabbed .animalsGroup .pgBody { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; justify-items: center; align-items: start; }
+#picker.tabbed .animalsGroup .pgBody > .groupCard { grid-column: 1 / -1; width: 100%; box-sizing: border-box; }
+#picker.tabbed .animalsGroup .pick.single, #picker.tabbed .animalsGroup .pick.locked { width: 100% !important; max-width: 96px; height: auto !important; min-height: 0; }
+#picker.tabbed .animalsGroup .pick .pname { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+
+/* "Luna, Lexie & Lavender" header: always full width, wraps instead of getting cut off */
+#picker.tabbed .groupCard .gcHead { width: 100%; box-sizing: border-box; justify-content: center; align-items: center; flex-wrap: wrap; padding: 2px 4px; overflow: visible; }
+#picker.tabbed .groupCard .gcTitle, #picker .groupCard .gcTitle { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; text-align: center; line-height: 1.15; max-width: 100%; letter-spacing: 0 !important; overflow-wrap: break-word; }
+#picker.tabbed .groupCard .gcWho { flex-wrap: nowrap; }
+
+/* Catchers & Police tab: two spacious role cards */
+#picker.tabbed .helpersGroup .pgBody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; padding: 6px 2px; }
+#picker.tabbed .helpersGroup .pick.pcPick, #picker.tabbed .helpersGroup .pick.polPick { width: 100% !important; max-width: none !important; height: auto !important; min-height: 150px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px 6px 12px; border-radius: 24px; border: 4px solid; box-shadow: 0 5px 0 #0002; cursor: pointer; }
+#picker.tabbed .helpersGroup .pick.pcPick { background: linear-gradient(180deg, #fff6cf, #ffd36b); border-color: #f0a830; }
+#picker.tabbed .helpersGroup .pick.polPick { background: linear-gradient(180deg, #e4f0ff, #8fbcff); border-color: #2f6fe0; }
+#picker.tabbed .helpersGroup .pick .pcPickIco, #picker.tabbed .helpersGroup .pick .polPickIco { position: relative; font-size: 54px; line-height: 1.1; margin: 0; }
+#picker.tabbed .helpersGroup .pick .pname { font-size: 16px; font-weight: 900; margin: 4px 0 0; white-space: normal; text-align: center; line-height: 1.1; }
+#picker.tabbed .helpersGroup .pick .roleSub { font-size: 12px; font-weight: 800; color: #6b4f7a; background: #ffffffb8; border-radius: 12px; padding: 2px 9px; margin-top: 2px; white-space: nowrap; }
+#picker.tabbed .helpersGroup .pick.sel { transform: none; }
+
+@media (max-width: 600px) and (min-height: 600px) {
+  #picker.tabbed .animalsGroup .pgBody { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* short landscape phones (360-430px tall) */
+@media (max-height: 430px), (orientation: landscape) and (max-height: 480px) {
+  #start #psPanelPick.tabbedPick { padding: 7px 7px 6px; gap: 5px; }
+  #pickMenuTop .pmTabs { padding: 3px; border-radius: 16px; gap: 4px; }
+  #pickMenuTop .pmTab { font-size: 12px; padding: 5px 4px; border-radius: 13px; border-width: 2px; gap: 3px; }
+  #pickMenuTop .pmTab .pmIco { font-size: 14px; }
+  #picker.tabbed { padding: 4px 3px 8px; }
+  #picker.tabbed .animalsGroup .pgBody { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 5px; }
+  #picker.tabbed .groupCard { padding: 5px 6px 6px !important; gap: 4px !important; border-width: 3px; border-radius: 16px; }
+  #picker.tabbed .groupCard .gcTitle { font-size: 13px !important; }
+  #picker.tabbed .groupCard .gcHeart { font-size: 14px; }
+  #picker.tabbed .groupCard .sisFrame { width: 46px !important; height: 46px !important; }
+  #picker.tabbed .groupCard .pick.sis { padding: 3px 2px 3px !important; border-radius: 14px; }
+  #picker.tabbed .groupCard .pick.sis .pname { font-size: 11px !important; }
+  #picker.tabbed .animalsGroup .pick.single, #picker.tabbed .animalsGroup .pick.locked { max-width: 70px; }
+  #picker.tabbed .animalsGroup .pick .pic, #picker.tabbed .animalsGroup .pick .silh, #picker.tabbed .animalsGroup .pick .silhP { width: 46px !important; height: 46px !important; border-width: 3px; }
+  #picker.tabbed .animalsGroup .pick .pname { font-size: 11px !important; }
+  #picker.tabbed .animalsGroup .pick .lock { top: 28px; font-size: 18px; }
+  #picker.tabbed .animalsGroup .pick .price { font-size: 10px; }
+  #picker.tabbed .helpersGroup .pgBody { gap: 8px; padding: 4px 2px; }
+  #picker.tabbed .helpersGroup .pick.pcPick, #picker.tabbed .helpersGroup .pick.polPick { min-height: 118px; border-radius: 18px; border-width: 3px; padding: 8px 4px; }
+  #picker.tabbed .helpersGroup .pick .pcPickIco, #picker.tabbed .helpersGroup .pick .polPickIco { font-size: 40px; }
+  #picker.tabbed .helpersGroup .pick .pname { font-size: 13px; }
+  #picker.tabbed .helpersGroup .pick .roleSub { font-size: 10px; padding: 1px 7px; }
+  #picker.tabbed .helpersGroup .pick.sel::after { font-size: 18px; top: -6px; }
+}
+#start #psPanelPick.tabbedPick.hidden { display: none !important; }
