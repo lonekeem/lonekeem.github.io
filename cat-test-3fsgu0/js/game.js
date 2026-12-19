@@ -12,8 +12,8 @@ import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './re
 import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218nd';
 import { initActionPack } from './action_pack.js?v=20261218nd';
 import { createNpcLife } from './npc_life.js?v=20261218gl';
-import { initPolice } from './police.js?v=20261218nd';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218nd';
+import { initPolice } from './police.js?v=20261218ac';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218ac';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -4527,7 +4527,24 @@ const FUTURE_ANIMALS = [
 const NAME_PICKS = [['🍪', 'Biscuit'], ['🧤', 'Mittens'], ['☀️', 'Sunny'], ['🫧', 'Bubbles'], ['🥜', 'Peanut'], ['⭐', 'Star'], ['🍓', 'Berry'], ['☁️', 'Cloudy']];
 save.catNames = save.catNames || {}; save.genders = save.genders || {};
 if (save.energy == null) save.energy = 100;
-function catName(id = activeId) { return save.catNames[id] || ANIMALS[id].name; }
+// Custom character / pet names (save.customCharNames, cloud-saved with the rest of the save).
+// Luna, Lexie & Lavender ALWAYS keep their original names and can never be renamed.
+const PV_FIXED_NAME_IDS = new Set(['luna', 'lexie', 'lavender']);
+save.customCharNames = (save.customCharNames && typeof save.customCharNames === 'object') ? save.customCharNames : {};
+function pvCleanCharName(v) { return String(v || '').replace(/\s+/g, ' ').trim(); }
+function pvCharNameOk(v) {
+  const n = pvCleanCharName(v);
+  if (n.length < 2 || n.length > 14 || !/^[A-Za-z0-9 _-]+$/.test(n)) return false;
+  try { if (typeof window.__purrvaleNameOk === 'function' && n.length >= 3 && !window.__purrvaleNameOk(n)) return false; } catch (e) {}
+  const flat = n.toLowerCase().replace(/[^a-z]/g, '');
+  return !['fuck', 'shit', 'bitch', 'dick', 'cock', 'pussy', 'cunt', 'slut', 'whore', 'porn', 'sex', 'nigg', 'fag', 'rape', 'nazi'].some(w => flat.includes(w));
+}
+function pvCustomCharName(key) { const v = save.customCharNames && save.customCharNames[key]; return (typeof v === 'string' && pvCharNameOk(v)) ? pvCleanCharName(v) : ''; }
+window.__pvRoleName = (role) => pvCustomCharName(role) || (role === 'police' ? 'Police Officer' : 'Animal Catcher');
+function catName(id = activeId) {
+  if (PV_FIXED_NAME_IDS.has(id)) return (ANIMALS[id] && ANIMALS[id].name) || 'Luna';
+  return pvCustomCharName(id) || save.catNames[id] || (ANIMALS[id] && ANIMALS[id].name) || 'Sunny';
+}
 function catGender(id = activeId) { return save.genders[id] || 'girl'; }
 
 // locked slots go under the real cats
@@ -4609,6 +4626,65 @@ function showPickTab(which) {
   if (me) buildMePanel();
 }
 $('tabPick').onclick = () => showPickTab('pick');
+
+// ---- Custom names for the character / pet you play as (never for Luna, Lexie & Lavender) ----
+function pvNameRow(key, label, fallback) {
+  const cur = pvCustomCharName(key);
+  return '<div class="pvCnRow" data-key="' + key + '"><span class="pvCnLbl">' + label + '</span>' +
+    '<input class="pvCnInput" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="words" placeholder="' + fallback + '" value="' + (cur || '').replace(/"/g, '&quot;') + '" aria-label="name for ' + fallback + '">' +
+    '<button type="button" class="pvCnOk" aria-label="save name">✅</button>' +
+    (cur ? '<button type="button" class="pvCnReset" aria-label="use original name">↩️</button>' : '') + '</div>';
+}
+function pvApplyCharName(key, raw, reset) {
+  save.customCharNames = save.customCharNames || {};
+  if (reset || !pvCleanCharName(raw)) { delete save.customCharNames[key]; }
+  else {
+    const n = pvCleanCharName(raw);
+    if (!pvCharNameOk(n)) return false;
+    save.customCharNames[key] = n;
+    if (save.catNames && key !== 'catcher' && key !== 'police') delete save.catNames[key];
+  }
+  persist();
+  try { updateStatus(); } catch (e) {}
+  try { const role = currentPlayRole(); if ((role === 'catcher' || role === 'police') && $('spName')) $('spName').textContent = window.__pvRoleName(role); } catch (e) {}
+  return true;
+}
+function pvWireNameBox(box) {
+  box.querySelectorAll('.pvCnRow').forEach(row => {
+    const key = row.dataset.key, inp = row.querySelector('.pvCnInput');
+    const ok = row.querySelector('.pvCnOk'), rs = row.querySelector('.pvCnReset');
+    const msg = box.querySelector('.pvCnMsg');
+    const go = () => {
+      if (!pvApplyCharName(key, inp.value, false)) { if (msg) msg.textContent = 'Use 2–14 letters or numbers, and a friendly name 🐾'; inp.classList.add('bad'); return; }
+      try { sfx.pop && sfx.pop(); } catch (e) {}
+      buildMePanel();
+    };
+    ok.onclick = go;
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } e.stopPropagation(); });
+    inp.addEventListener('keyup', e => e.stopPropagation());
+    if (rs) rs.onclick = () => { pvApplyCharName(key, '', true); buildMePanel(); };
+  });
+}
+function pvRenderCharNameBox() {
+  const panel = $('psPanelMe'); if (!panel) return;
+  let box = $('pvCharNames');
+  if (!box) { box = document.createElement('div'); box.id = 'pvCharNames'; panel.appendChild(box); }
+  let role = 'cat'; try { role = currentPlayRole(); } catch (e) {}
+  let tab = 'animals'; try { tab = pickMenuTab || roleTab(); } catch (e) {}
+  const names = $('psNames');
+  if (tab === 'helpers' || role === 'catcher' || role === 'police') {
+    if (names) names.classList.add('pvCnHidePresets');
+    box.innerHTML = '<div class="pvCnHead">✏️ Name your character</div>' + pvNameRow('catcher', '🧤', 'Animal Catcher') + pvNameRow('police', '👮', 'Police Officer') + '<div class="pvCnMsg"></div>';
+  } else if (PV_FIXED_NAME_IDS.has(activeId)) {
+    if (names) names.classList.add('pvCnHidePresets');
+    box.innerHTML = '<div class="pvCnNote">💛 ' + ((ANIMALS[activeId] && ANIMALS[activeId].name) || 'Luna') + ' keeps her original name.<br><small>Luna, Lexie &amp; Lavender keep their original names</small></div>';
+  } else {
+    if (names) names.classList.remove('pvCnHidePresets');
+    const fallback = (ANIMALS[activeId] && ANIMALS[activeId].name) || 'Pet';
+    box.innerHTML = '<div class="pvCnHead">✏️ Choose a name</div>' + pvNameRow(activeId, '🐾', fallback) + '<div class="pvCnMsg"></div>';
+  }
+  pvWireNameBox(box);
+}
 $('tabMe').onclick = () => showPickTab('me');
 function buildMePanel() {
   $('psNameNow').textContent = catName();
@@ -4621,7 +4697,8 @@ function buildMePanel() {
     box.appendChild(b);
   }
   // typing your own name is for single player only (multiplayer will use the picture names)
-  $('psType').classList.add('hidden'); $('psNameInput').classList.add('hidden'); $('psTypeOk').classList.add('hidden');   // no free typing anywhere (preset names only)
+  $('psType').classList.add('hidden'); $('psNameInput').classList.add('hidden'); $('psTypeOk').classList.add('hidden');   // old free-typing controls stay hidden
+  pvRenderCharNameBox();
   $('gBoy').classList.toggle('sel', catGender() === 'boy'); $('gGirl').classList.toggle('sel', catGender() === 'girl');
 }
 $('psType').onclick = () => { return; $('psType').classList.add('hidden'); $('psNameInput').classList.remove('hidden'); $('psTypeOk').classList.remove('hidden'); $('psNameInput').value = catName(); $('psNameInput').focus(); };
@@ -8259,6 +8336,10 @@ const MP_PRESET_NAMES = new Set([
 ]);
 function mpSanitizeName(n) {
   if (typeof n === 'string' && MP_PRESET_NAMES.has(n)) return n;
+  // Purrvale account usernames (already checked by accounts.js: 3-18 letters/numbers/space/_/- + bad-word filter)
+  try { if (typeof n === 'string' && typeof window.__purrvaleNameOk === 'function' && window.__purrvaleNameOk(n)) return n.trim().replace(/\s+/g, ' '); } catch (e) {}
+  // custom character / pet names chosen by other players (validated the same kid-safe way)
+  try { if (typeof n === 'string' && pvCharNameOk(n)) return pvCleanCharName(n); } catch (e) {}
   return (ANIMALS[activeId] && ANIMALS[activeId].name) || 'Sunny';
 }
 
@@ -8271,7 +8352,9 @@ const MP = createMultiplayer({
   camera,
   getCat: () => cat,
   getActiveId: () => activeId,
-  getSafeName: () => mpSanitizeName(catName()),
+  getSafeName: () => { try { const u = window.__purrvaleUsername; if (typeof u === 'string' && u && typeof window.__purrvaleNameOk === 'function' && window.__purrvaleNameOk(u)) return u; } catch (e) {} try { const role = currentPlayRole(); if (role === 'catcher' || role === 'police') { const rn = pvCustomCharName(role); if (rn) return rn; } } catch (e) {}
+    const cn = catName(); if (!PV_FIXED_NAME_IDS.has(activeId) && pvCustomCharName(activeId)) return cn;
+    return mpSanitizeName(cn); },
   getAnim: () => cat._animName || 'idle',
   getCageIdx: () => (CATCH.inCage ? CATCH.inCage.i : -1),
   buildBody,
@@ -9616,7 +9699,7 @@ function ensurePickMenuTop() {
       '<button type="button" class="pmTab" data-tab="helpers" role="tab" data-narrate="Catchers and Police"><span class="pmIco">\ud83d\ude93</span><span class="pmLbl">Catchers &amp; Police</span></button>' +
       '</div>';
     panel.insertBefore(top, panel.firstChild);
-    top.querySelectorAll('.pmTab').forEach(b => { b.onclick = () => { pickMenuTab = b.dataset.tab; try { sfx.pop && sfx.pop(); } catch (e) {} applyPickMenuTab(); try { const pk = $('picker'); if (pk) pk.scrollTop = 0; } catch (e) {} }; });
+    top.querySelectorAll('.pmTab').forEach(b => { b.onclick = () => { pickMenuTab = b.dataset.tab; try { sfx.pop && sfx.pop(); } catch (e) {} applyPickMenuTab(); try { const pk = $('picker'); if (pk) pk.scrollTop = 0; } catch (e) {} try { if ($('psPanelMe') && !$('psPanelMe').classList.contains('hidden')) buildMePanel(); else pvRenderCharNameBox(); } catch (e) {} }; });
   } else if (panel.firstChild !== top) panel.insertBefore(top, panel.firstChild);
   panel.classList.add('tabbedPick');
   return top;
@@ -10093,7 +10176,7 @@ function updateHumanRoleHud() {
       badge.textContent = kind === 'catcher' ? '🚐' : '👮';
       badge.classList.toggle('police', kind === 'police');
       badge.style.display = 'flex'; img.style.display = 'none';
-      const want = kind === 'catcher' ? 'Animal Catcher' : 'Police Officer';
+      const want = (window.__pvRoleName ? window.__pvRoleName(kind) : (kind === 'catcher' ? 'Animal Catcher' : 'Police Officer'));
       if (nm.textContent !== want) nm.textContent = want;
     } else if (HUMAN_HUD.on) {
       if (badge) badge.style.display = 'none';

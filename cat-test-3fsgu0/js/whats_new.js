@@ -207,13 +207,15 @@ function maybeAutoShow() {
   if (autoTried) return;
   if (!shown('title') || shown('splash') || shown('loading')) return;
   if (rotateBlocking()) return;
+  const wel = $('pvAcctModal');
+  if (wel && !wel.classList.contains('hidden')) return; // account welcome is open: try again later
   autoTried = true;
   if (hasUnseen()) openWhatsNew('auto');
 }
 
 function init() {
   buildModal();
-  const titleBtns = document.querySelector('#title .titleBtns');
+  const titleBtns = document.querySelector('#pvTopRight') || document.querySelector('#title .titleBtns');
   if (titleBtns && !$('btnTitleWhatsNew')) {
     const b = makeButton('btnTitleWhatsNew', 'wnTitleBtn');
     b.addEventListener('click', () => openWhatsNew('title'));
