@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218cf';
-import { createCatcherNav } from './nav.js?v=20261218cf';
-import { createLights } from './lights.js?v=20261218cf';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cf';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cf';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cf';
-import { initActionPack } from './action_pack.js?v=20261218cf';
-import { createNpcLife } from './npc_life.js?v=20261218cf';
-import { initPolice } from './police.js?v=20261218cf';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218cf';
+import { createWorld } from './world.js?v=20261218tb';
+import { createCatcherNav } from './nav.js?v=20261218tb';
+import { createLights } from './lights.js?v=20261218tb';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218tb';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218tb';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218tb';
+import { initActionPack } from './action_pack.js?v=20261218tb';
+import { createNpcLife } from './npc_life.js?v=20261218tb';
+import { initPolice } from './police.js?v=20261218tb';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218tb';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -8161,7 +8161,7 @@ const MP = createMultiplayer({
   unchipIf: needle => { if (actHud.innerHTML.includes(needle)) { unchip(); return true; } return false; },
   validAnimal: id => !!ANIMALS[id],
   sanitizeName: mpSanitizeName,
-  onWorldEvent: (ev, p) => { if (/^pol_/.test(ev || '')) { try { if (window.__pol) window.__pol.onEvent(ev, p); } catch (e) { console.warn('police sync', e); } return; } try { acsOnWorldEvent(ev, p); } catch (e) { console.warn('world sync', e); } },
+  onWorldEvent: (ev, p) => { if (/^pol_/.test(ev || '')) { try { if (window.__pol) window.__pol.onEvent(ev, p); } catch (e) { console.warn('police sync', e); } return; } if (/^boss_/.test(ev || '')) { try { if (ACTION_PACK && window.__actionPack) window.__actionPack.teamBoss.onEvent(ev, p); } catch (e) { console.warn('team boss sync', e); } return; } try { acsOnWorldEvent(ev, p); } catch (e) { console.warn('world sync', e); } },
   onRescuedByFriend: byName => {
     try { if (acsOnline() && !acsIsHost()) acsSendAct({ k: 'freed' }); else if (acsOnline()) delete ACS.caught[MP.pid]; } catch (e) {}
     if (CATCH.inCage) openCage(CATCH.inCage, false);
@@ -8843,6 +8843,8 @@ try {
     bubble: (c, ico) => { try { const sp = emojiSprite(ico, 0.5); sp.position.set(c.x, 2.6, c.z); scene.add(sp); setTimeout(() => scene.remove(sp), 1600); } catch (e) {} },
     updateCoins: () => updateWorldHud(),
     updateStatus: () => updateStatus(),
+    mp: () => (typeof MP !== 'undefined' ? MP : null),
+    myName: () => { try { return mpSanitizeName(catName()); } catch (e) { return 'Friend'; } },
   });
   const _apClaw = clawHit;
   clawHit = function () { const h = _apClaw(); try { ACTION_PACK.onClaw(); } catch (e) {} return h; };

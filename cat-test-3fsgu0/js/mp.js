@@ -487,6 +487,10 @@ export function createMultiplayer(hooks) {
     } else if (/^pol_/.test(ev || '')) {
       // Purrvale Pet Police: role, Police Car, arrests and Time-Out Jail state
       if (hooks.onWorldEvent) { try { hooks.onWorldEvent(ev, payload); } catch (e) { console.warn('police sync', e); } }
+    } else if (/^boss_/.test(ev || '')) {
+      // Multiplayer Team Boss Fights (Big Robo-Vac): host snapshots, hits, combos, rally, victory
+      if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
+      if (hooks.onWorldEvent) { try { hooks.onWorldEvent(ev, payload); } catch (e) { console.warn('team boss sync', e); } }
     } else if (ev === 'ac_snap' || ev === 'ac_act' || ev === 'ac_claim') {
       // Shared Animal Catchers / van world state (host snapshots + player actions)
       if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
