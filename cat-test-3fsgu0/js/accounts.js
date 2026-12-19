@@ -439,7 +439,7 @@ function renderModal() {
     h = '<div class="pvAHead"><h2>✨ Create Account</h2></div>' + notice +
       '<form class="pvAForm" id="pvSignupForm" autocomplete="on">' +
         '<div class="pvAFields">' +
-          '<label>Username<input id="pvSuName" name="username" maxlength="18" autocomplete="nickname" placeholder="Pick a fun name" autocapitalize="off" spellcheck="false"></label>' +
+          '<label>Username<input id="pvSuName" name="username" maxlength="20" autocomplete="nickname" placeholder="Pick a fun name" autocapitalize="off" spellcheck="false"></label>' +
           '<label>Grown-up email<input id="pvSuEmail" name="email" type="email" autocomplete="email" placeholder="email@example.com" autocapitalize="off"></label>' +
           '<label>Password<input id="pvSuPass" name="password" type="password" autocomplete="new-password" placeholder="6+ characters"></label>' +
         '</div>' +
@@ -456,20 +456,12 @@ function renderModal() {
         '<p class="pvAMsg" id="pvAMsg"></p>' +
         '<div class="pvARow">' + googleBtn() + '<button type="button" class="pvABtn pvGhost" data-act="back">↩️ Back</button><button type="submit" class="pvABtn pvBlue">▶️ Sign In</button></div>' +
       '</form>';
-  } else if (modalMode === 'guestname') {
-    const username = cleanUsername($('pvGuestNameInput').value);
-    const p = usernameProblem(username); if (p) return setMsg(p, true);
-    ls.set(GUEST_NAME_KEY, username);
-    ls.set(GUEST_KEY, '1');
-    publishUsername();
-    renderBadge();
-    closeModal();
   } else if (modalMode === 'username' || modalMode === 'rename') {
     const rename = modalMode === 'rename';
     h = '<div class="pvAHead"><span class="pvACats" aria-hidden="true">🐾</span><h2>' + (rename ? 'Change Username' : 'Create Your Username!') + '</h2></div>' +
       '<p class="pvATip">This is the name friends see above you in Play Together and on the 🏆 Leaderboard.</p>' +
       '<form class="pvAForm" id="pvNameForm">' +
-        '<div class="pvAFields one"><label>Username<input id="pvNameInput" maxlength="18" autocomplete="nickname" placeholder="3–18 letters" autocapitalize="off" spellcheck="false" value="' + esc(rename && profile ? profile.username : '') + '"></label></div>' +
+        '<div class="pvAFields one"><label>Username<input id="pvNameInput" maxlength="20" autocomplete="nickname" placeholder="2–20 letters" autocapitalize="off" spellcheck="false" value="' + esc(rename && profile ? profile.username : '') + '"></label></div>' +
         '<p class="pvAMsg" id="pvAMsg"></p>' +
         '<div class="pvARow">' + (rename ? '<button type="button" class="pvABtn pvGhost" data-act="account">↩️ Back</button>' : '') + '<button type="submit" class="pvABtn pvGreen">✅ ' + (rename ? 'Save' : 'Let\'s Go!') + '</button></div>' +
       '</form>';
@@ -477,7 +469,7 @@ function renderModal() {
     h = '<div class="pvAHead"><span class="pvACats" aria-hidden="true">🐾</span><h2>Pick Your Guest Username!</h2></div>' +
       '<p class="pvATip">Other players will see this username above you in Play Together. You can change it anytime from your profile badge.</p>' +
       '<form class="pvAForm" id="pvGuestNameForm">' +
-        '<div class="pvAFields one"><label>Guest username<input id="pvGuestNameInput" maxlength="18" autocomplete="nickname" placeholder="3–18 letters" autocapitalize="off" spellcheck="false" value="' + esc(guestUsername()) + '"></label></div>' +
+        '<div class="pvAFields one"><label>Guest username<input id="pvGuestNameInput" maxlength="20" autocomplete="nickname" placeholder="2–20 letters" autocapitalize="off" spellcheck="false" value="' + esc(guestUsername()) + '"></label></div>' +
         '<p class="pvAMsg" id="pvAMsg"></p>' +
         '<div class="pvARow">' + (guestNameReturn === 'account' ? '<button type="button" class="pvABtn pvGhost" data-act="account">↩️ Back</button>' : '') + '<button type="submit" class="pvABtn pvGreen">✅ Let\'s Go!</button></div>' +
       '</form>';
@@ -567,6 +559,14 @@ async function onSubmit(e) {
     closeModal();
     await reconcileAfterLogin({ guestMerge: true });
     loadLeaderboard();
+  } else if (modalMode === 'guestname') {
+    const username = cleanUsername($('pvGuestNameInput').value);
+    const p = usernameProblem(username); if (p) return setMsg(p, true);
+    ls.set(GUEST_NAME_KEY, username);
+    ls.set(GUEST_KEY, '1');
+    publishUsername();
+    renderBadge();
+    closeModal();
   }
 }
 
