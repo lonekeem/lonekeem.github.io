@@ -798,8 +798,10 @@ export function createWorld(ctx) {
   W.build = async function () {
     // big ground: textured grass everywhere, forest floor in the woods
     const g0 = grp('ground', 0, -60, 400);
-    tplane(g0, (BOUNDS.x0 + BOUNDS.x1) / 2, (BOUNDS.z0 + BOUNDS.z1) / 2, BOUNDS.x1 - BOUNDS.x0 + 60, BOUNDS.z1 - BOUNDS.z0 + 60, pbr('grass', { color: '#cfe8a8', ns: 0.6 }), 3, -0.03);
-    tplane(g0, (WOODS.x0 + WOODS.x1) / 2, (WOODS.z0 + WOODS.z1) / 2, WOODS.x1 - WOODS.x0, WOODS.z1 - WOODS.z0, M.forest(), 4, -0.02);
+    tplane(g0, (BOUNDS.x0 + BOUNDS.x1) / 2, (BOUNDS.z0 + BOUNDS.z1) / 2, BOUNDS.x1 - BOUNDS.x0 + 60, BOUNDS.z1 - BOUNDS.z0 + 60, pbr('grass', { color: '#cfe8a8', ns: 0.6 }), 3, -0.06);
+    const forestMat = M.forest(); forestMat.polygonOffset = true; forestMat.polygonOffsetFactor = -1; forestMat.polygonOffsetUnits = -1;
+    tplane(g0, (WOODS.x0 + WOODS.x1) / 2, (WOODS.z0 + WOODS.z1) / 2, WOODS.x1 - WOODS.x0, WOODS.z1 - WOODS.z0, forestMat, 4, -0.04);
+    for (const om of [M.dirt(), M.plaza(), M.asphalt()]) { om.polygonOffset = true; om.polygonOffsetFactor = -1; om.polygonOffsetUnits = -2; }
     // invisible walls at the edge of the world (trees line it so it looks natural)
     addSolid(BOUNDS.x0 - 2, BOUNDS.x1 + 2, BOUNDS.z0 - 2, BOUNDS.z0, 99); addSolid(BOUNDS.x0 - 2, BOUNDS.x1 + 2, BOUNDS.z1, BOUNDS.z1 + 2, 99);
     addSolid(BOUNDS.x0 - 2, BOUNDS.x0, BOUNDS.z0, BOUNDS.z1, 99); addSolid(BOUNDS.x1, BOUNDS.x1 + 2, BOUNDS.z0, BOUNDS.z1, 99);
@@ -1314,7 +1316,9 @@ export function createWorld(ctx) {
     // Cat Town sits deep in the woods; everything here is placed relative to its middle
     const OX = CATTOWN.cx + 46, OZ = CATTOWN.cz + 36;
     const g = grp('cattown', CATTOWN.cx, CATTOWN.cz, 22);
-    const clearing = new THREE.Mesh(scaleUV(new THREE.CircleGeometry(CATTOWN.r, 48), 8, 8), pbr('grass', { color: '#d8f0b0', ns: 0.5 }));
+    const clearingMat = pbr('grass', { color: '#d8f0b0', ns: 0.5 });
+    clearingMat.polygonOffset = true; clearingMat.polygonOffsetFactor = -2; clearingMat.polygonOffsetUnits = -2;
+    const clearing = new THREE.Mesh(scaleUV(new THREE.CircleGeometry(CATTOWN.r, 48), 8, 8), clearingMat);
     clearing.rotation.x = -Math.PI / 2; clearing.position.set(CATTOWN.cx, -0.02, CATTOWN.cz); clearing.receiveShadow = true; g.add(clearing);
     for (let i = 0; i < 9; i++) { const x = -36 - i * 1.2 + OX, z = -25 - i * 0.9 + OZ; const s = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16), mat('#f3e6cf')); s.rotation.x = -Math.PI / 2; s.position.set(x, -0.005, z); g.add(s); }
     const mats = [['#ff9ac8', -48, -27], ['#7ad3ff', -45.5, -26.5], ['#ffcf5a', -43, -27.2], ['#9be37a', -50, -29], ['#c9a3ff', -41, -28.8]].map(([c, x, z]) => [c, x + OX, z + OZ]);

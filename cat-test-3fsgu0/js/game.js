@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218sc';
+import { createWorld } from './world.js?v=20261218gr1';
 import { createCatcherNav } from './nav.js?v=20261218nd';
 import { createLights } from './lights.js?v=20261218nd';
 import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218nd';
@@ -30,7 +30,7 @@ function persist() { try { if (typeof activeId === 'string') { save.looks = save
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const IS_PHONE = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 500;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_PHONE ? 1.5 : 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_PHONE ? 1.25 : 1.75));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -44,10 +44,10 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.15, 200);
 
 scene.add(new THREE.HemisphereLight('#d6ecff', '#7a9a4a', 1.1));
 const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
-sun.shadow.radius = 3;
+sun.shadow.radius = IS_PHONE ? 1.5 : 3;
 sun.position.set(6, 14, 8);
 sun.castShadow = true;
-sun.shadow.mapSize.set(IS_PHONE ? 768 : 1024, IS_PHONE ? 768 : 1024);
+sun.shadow.mapSize.set(IS_PHONE ? 512 : 1024, IS_PHONE ? 512 : 1024);
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 50 });
 sun.shadow.bias = -0.0008;
 scene.add(sun);
@@ -75,7 +75,7 @@ const quality = { level: 'high', samples: [], locked: false };
 }
 function applyQuality() {
   const low = quality.level === 'low';
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.0 : IS_PHONE ? 1.5 : 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.0 : IS_PHONE ? 1.25 : 1.75));
   renderer.shadowMap.enabled = !low;
   sun.castShadow = !low;
   if (scene.getObjectByName('blades')) scene.getObjectByName('blades').visible = !low;
@@ -187,7 +187,7 @@ grassTex.repeat.set(10, 10);
 const TEX = {};
 const texLoader = new THREE.TextureLoader();
 async function loadTextures() {
-  const defs = { grass: [14, true], grass_n: [14, false], wood: [3.2, true], plaster: [2, true], stone: [1.2, true], planks: [1, true], planks_n: [1, false], rock_n: [1, false] };
+  const defs = { grass: [5, true], grass_n: [5, false], wood: [3.2, true], plaster: [2, true], stone: [1.2, true], planks: [1, true], planks_n: [1, false], rock_n: [1, false] };
   await Promise.all(Object.entries(defs).map(async ([k, [rep, srgb]]) => {
     const t = await texLoader.loadAsync('assets/tex/' + k + '.webp');
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -231,17 +231,33 @@ async function putPlant(name, idx, x, z, scale, ry = 0) {
 const bladesRef = { mesh: null };
 let blades = null, bladeUni = { value: 0 };
 function buildGrassBlades() {
-  const count = quality.level === 'low' ? 3000 : 9000;
-  const geo = new THREE.PlaneGeometry(0.03, 0.11, 1, 3);
-  geo.translate(0, 0.055, 0);
+  if (quality.level === 'low') return;
+  const count = IS_PHONE ? 1400 : 2800;
+  // Single tapered triangle per blade (1 tri vs 6 tris) for smooth mobile GPU performance
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    -0.026, 0, 0,
+     0.026, 0, 0,
+     0.0, 0.135, 0
+  ]), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([
+    0, 0.85, 0.52,
+    0, 0.85, 0.52,
+    0, 0.85, 0.52
+  ]), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
+    0, 0,
+    1, 0,
+    0.5, 1
+  ]), 2));
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = bladeUni;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n      #ifdef USE_INSTANCING\n      float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;\n      float bend = uv.y * uv.y;\n      transformed.x += (sin(uTime * 1.7 + ph) * 0.07 + sin(uTime * 3.1 + ph * 2.0) * 0.025) * bend;\n      transformed.z += cos(uTime * 1.3 + ph) * 0.04 * bend;\n      #endif`);
-    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>\n      vColor.rgb *= mix(0.55, 1.15, uv.y);`);
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n      #ifdef USE_INSTANCING\n      float bend = uv.y * uv.y;\n      if (bend > 0.0) {\n        float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;\n        float w = sin(uTime * 1.7 + ph);\n        transformed.x += w * 0.075 * bend;\n        transformed.z += cos(uTime * 1.3 + ph) * 0.035 * bend;\n      }\n      #endif`);
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>\n      vColor.rgb *= mix(0.6, 1.15, uv.y);`);
   };
   blades = new THREE.InstancedMesh(geo, mat, count);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color();
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color(), upY = new THREE.Vector3(0, 1, 0);
   let seed = 12345; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const palette = ['#5d8a36', '#688f3a', '#729a40', '#7aa344', '#557f30'];
   let i = 0, guard = 0;
@@ -251,19 +267,23 @@ function buildGrassBlades() {
     // keep the porch and stepping-stone path clear
     if (Math.abs(x) < 1.4 && z < ZF + 1.8) continue;
     if (Math.abs(x) < 0.75 && z > ZF + 1.5 && z < ZF + 6.5) continue;
-    pos.set(x, 0, z);
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI);
-    const h = 0.6 + rnd() * 0.7;
-    sc.set(0.8 + rnd() * 0.6, h, 1);
+    pos.set(x, -0.015, z);
+    q.setFromAxisAngle(upY, rnd() * Math.PI);
+    const h = 0.65 + rnd() * 0.7;
+    sc.set(0.85 + rnd() * 0.55, h, 1);
     m.compose(pos, q, sc);
     blades.setMatrixAt(i, m);
     blades.setColorAt(i, col.set(palette[Math.floor(rnd() * palette.length)]));
     i++;
   }
   blades.count = i;
-  blades.receiveShadow = true;
-  blades.frustumCulled = false;
-  blades.name = 'blades'; blades.visible = quality.level !== 'low'; scene.add(blades);
+  blades.instanceMatrix.needsUpdate = true;
+  if (blades.instanceColor) blades.instanceColor.needsUpdate = true;
+  blades.castShadow = false;
+  blades.receiveShadow = false;
+  blades.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.1, (ZF + YF) / 2), Math.hypot(YX, (YF - ZF) / 2) + 1.5);
+  blades.frustumCulled = true;
+  blades.name = 'blades'; blades.visible = true; scene.add(blades);
 }
 
 // gradient sky with soft clouds, drawn once onto a big dome
@@ -405,7 +425,7 @@ function buildStepStones() {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const pts = [[0.05, 6.15, 0.42], [-0.35, 7.05, 0.36], [0.3, 7.85, 0.4], [-0.15, 8.75, 0.38], [0.35, 9.6, 0.34], [-0.25, 10.45, 0.37], [0.15, 11.4, 0.33]];
   for (const [x, z, r] of pts) {
-    const g = new THREE.CylinderGeometry(r * 0.9, r, 0.08, 22, 2);
+    const g = new THREE.CylinderGeometry(r * 0.9, r, 0.08, 16, 1);
     const pos = g.attributes.position;
     const k1 = rnd() * 6, k2 = rnd() * 6, k3 = rnd() * 6;
     for (let i = 0; i < pos.count; i++) {
@@ -418,8 +438,8 @@ function buildStepStones() {
     g.computeVertexNormals();
     const tint = new THREE.Color().setHSL(0.09 + rnd() * 0.05, 0.05 + rnd() * 0.08, 0.78 + rnd() * 0.12);
     const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.92, metalness: 0 });
-    if (TEX.stone) { mat.map = TEX.stone.clone(); mat.map.needsUpdate = true; mat.map.offset.set(rnd(), rnd()); mat.map.repeat.set(0.9, 0.9); }
-    if (TEX.rock_n) { mat.normalMap = TEX.rock_n.clone(); mat.normalMap.needsUpdate = true; mat.normalMap.repeat.set(0.9, 0.9); mat.normalScale.set(1.2, 1.2); }
+    if (TEX.stone) mat.map = TEX.stone;
+    if (TEX.rock_n) { mat.normalMap = TEX.rock_n; mat.normalScale.set(1.2, 1.2); }
     const m = new THREE.Mesh(g, mat);
     m.position.set(x, 0.0, z); m.rotation.y = rnd() * Math.PI; m.receiveShadow = true; m.castShadow = false;
     m.name = 'stepStone';
@@ -429,10 +449,12 @@ function buildStepStones() {
 async function buildWorld() {
   await loadTextures();
   buildSky();
-  // ground
-  const yard = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grass_n, roughness: 0.95, metalness: 0 }));
-  yard.rotation.x = -Math.PI / 2; yard.position.set(0, -0.02, 5); yard.receiveShadow = true; scene.add(yard);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, ZF - ZB), new THREE.MeshStandardMaterial({ map: TEX.wood, roughness: 0.55, metalness: 0 }));
+  // ground (trimmed to home yard+house footprint with polygonOffset to eliminate mobile z-fighting & overdraw over world ground)
+  const yardMat = new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grass_n, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), yardMat);
+  yard.rotation.x = -Math.PI / 2; yard.position.set(0, -0.02, 4); yard.receiveShadow = true; scene.add(yard);
+  const floorMat = new THREE.MeshStandardMaterial({ map: TEX.wood, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, ZF - ZB), floorMat);
   floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.0, 0); floor.receiveShadow = true; scene.add(floor);
 
   const jobs = [];
@@ -531,8 +553,8 @@ async function buildWorld() {
     for (const [dx, dz, r] of [[0, 0, 0], [0.35, 0.2, 1], [-0.3, 0.25, 2], [0.1, -0.35, 1.5]]) {
       const m = await place(N('grass_large'), dx, dz, { s: 2.4, ry: r, parent: g, shadow: false });
     }
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.9, 32), new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.9, 24), new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.025; g.add(ring);
     g.position.set(x, 0, z); scene.add(g);
     interact.grass.push({ g, x, z, ring, eaten: 0 });
   }
@@ -2448,7 +2470,11 @@ function loop() {
   if (playing) safe('solidCollide', () => { if (window.PURR_COLLIDE) window.PURR_COLLIDE.step(dt); });   // solid character & vehicle collisions (js/collisions.js)
   if (rewardTimer > 0) { rewardTimer -= dt; if (rewardTimer <= 0) document.getElementById('reward').classList.add('hidden'); }
   if (captionT > 0) { captionT -= dt; if (captionT <= 0) document.getElementById('caption').classList.add('hidden'); }
-  if (blades) bladeUni.value += dt;
+  if (blades) {
+    const showBlades = quality.level !== 'low' && Math.hypot(cat.pos.x, cat.pos.z - 10) < 28;
+    blades.visible = showBlades;
+    if (showBlades) bladeUni.value += dt;
+  }
   watchFps(dt);
   renderer.render(scene, camera);
   frames++;
@@ -4434,7 +4460,8 @@ let mmT = 0;
 function updateWorld(dt) {
   W.update(dt, WORLD_HOOKS);
   if (skyDome) skyDome.position.copy(camera.position);
-  sun.position.set(cat.pos.x + 6, 14 + cat.pos.y, cat.pos.z + 8); sun.target.position.set(cat.pos.x, cat.pos.y, cat.pos.z); sun.target.updateMatrixWorld();
+  const sx = Math.round(cat.pos.x * 4) * 0.25, sz = Math.round(cat.pos.z * 4) * 0.25;
+  sun.position.set(sx + 6, 14 + cat.pos.y, sz + 8); sun.target.position.set(sx, cat.pos.y, sz); sun.target.updateMatrixWorld();
   mmT -= dt;
   if (mmT <= 0) { mmT = 0.15; W.drawMinimap($('minimap'), npcs, typeof MP !== 'undefined' && MP && MP.enabled ? MP.minimapDots() : null); }
   if (W.course.on) $('courseTime').textContent = W.course.t.toFixed(1);
