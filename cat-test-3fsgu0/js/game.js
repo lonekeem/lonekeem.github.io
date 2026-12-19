@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218ri';
-import { createCatcherNav } from './nav.js?v=20261218ri';
-import { createLights } from './lights.js?v=20261218ri';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218ri';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218ri';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218ri';
-import { initActionPack } from './action_pack.js?v=20261218ri';
-import { createNpcLife } from './npc_life.js?v=20261218ri';
-import { initPolice } from './police.js?v=20261218ri';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218ri';
+import { createWorld } from './world.js?v=20261218mn';
+import { createCatcherNav } from './nav.js?v=20261218mn';
+import { createLights } from './lights.js?v=20261218mn';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218mn';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218mn';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218mn';
+import { initActionPack } from './action_pack.js?v=20261218mn';
+import { createNpcLife } from './npc_life.js?v=20261218mn';
+import { initPolice } from './police.js?v=20261218mn';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218mn';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -9452,19 +9452,57 @@ try {
   });
 } catch (e) { console.warn('[police]', e); }
 
-// ===================== PICK SCREEN: Animals group + Catchers & Police group, "Playing as" indicator =====================
+// ===================== PICK SCREEN: clean tabbed menu - "Animals" tab | "Catchers & Police" tab (v=20261218mn) =====================
+// Two pill tabs at the top of the pick panel; the middle of the panel scrolls ONLY the active tab's cards.
+// Nothing is pinned or sticky over the list any more, so no card can be hidden behind another box.
+let pickMenuTab = null; // 'animals' | 'helpers' (null = follow the saved role when the menu opens)
+function roleTab() { return currentPlayRole() === 'cat' ? 'animals' : 'helpers'; }
+function ensurePickMenuTop() {
+  const panel = $('psPanelPick'); if (!panel) return null;
+  let top = $('pickMenuTop');
+  if (!top) {
+    top = document.createElement('div'); top.id = 'pickMenuTop';
+    top.innerHTML = '<div class="pmTabs" role="tablist">' +
+      '<button type="button" class="pmTab" data-tab="animals" role="tab" data-narrate="Animals"><span class="pmIco">\ud83d\udc3e</span><span class="pmLbl">Animals</span></button>' +
+      '<button type="button" class="pmTab" data-tab="helpers" role="tab" data-narrate="Catchers and Police"><span class="pmIco">\ud83d\ude93</span><span class="pmLbl">Catchers &amp; Police</span></button>' +
+      '</div>';
+    panel.insertBefore(top, panel.firstChild);
+    top.querySelectorAll('.pmTab').forEach(b => { b.onclick = () => { pickMenuTab = b.dataset.tab; try { sfx.pop && sfx.pop(); } catch (e) {} applyPickMenuTab(); try { const pk = $('picker'); if (pk) pk.scrollTop = 0; } catch (e) {} }; });
+  } else if (panel.firstChild !== top) panel.insertBefore(top, panel.firstChild);
+  panel.classList.add('tabbedPick');
+  return top;
+}
+function applyPickMenuTab() {
+  const box = $('picker'); if (!box) return;
+  const tab = pickMenuTab || roleTab();
+  box.dataset.tab = tab;
+  const ag = box.querySelector('.animalsGroup'), hg = box.querySelector('.helpersGroup');
+  if (ag) ag.classList.toggle('tabHidden', tab !== 'animals');
+  if (hg) hg.classList.toggle('tabHidden', tab !== 'helpers');
+  const top = $('pickMenuTop');
+  if (top) top.querySelectorAll('.pmTab').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+}
+function decorateRoleCards(hb) {
+  const pc = hb.querySelector('.pcPick'), pol = hb.querySelector('.polPick');
+  if (pc && !pc.querySelector('.roleSub')) { const s = document.createElement('span'); s.className = 'roleSub'; s.textContent = 'Animal Control'; pc.appendChild(s); }
+  if (pol) {
+    const n = pol.querySelector('.pname'); if (n && n.textContent !== 'Pet Police') n.textContent = 'Pet Police';
+    if (!pol.querySelector('.roleSub')) { const s = document.createElement('span'); s.className = 'roleSub'; s.textContent = 'Police Station'; pol.appendChild(s); }
+  }
+}
 function organizeRolePicker() {
   const box = $('picker'); if (!box) return;
+  ensurePickMenuTop();
   const kids = [...box.children];
   let animals = box.querySelector(':scope > .pickGroup.animalsGroup');
   let helpers = box.querySelector(':scope > .pickGroup.helpersGroup');
   if (!animals) {
     animals = document.createElement('div'); animals.className = 'pickGroup animalsGroup';
-    animals.innerHTML = '<div class="pgHead" data-narrate="Animals"><span class="pgIco">🐾</span><span class="pgTitle">Animals</span></div><div class="pgBody"></div>';
+    animals.innerHTML = '<div class="pgBody"></div>';
   }
   if (!helpers) {
     helpers = document.createElement('div'); helpers.className = 'pickGroup helpersGroup';
-    helpers.innerHTML = '<div class="pgHead" data-narrate="Catchers and Police"><span class="pgIco">🚓</span><span class="pgTitle">Catchers &amp; Police</span></div><div class="pgBody"></div>';
+    helpers.innerHTML = '<div class="pgHead" data-narrate="Catchers and Police"><span class="pgIco">\ud83d\ude93</span><span class="pgTitle">Catchers &amp; Police</span></div><div class="pgBody"></div>';
   }
   const ab = animals.querySelector('.pgBody'), hb = helpers.querySelector('.pgBody');
   for (const k of kids) {
@@ -9474,8 +9512,9 @@ function organizeRolePicker() {
   // keep the Catcher card before the Police card
   const pc = hb.querySelector('.pcPick'), pol = hb.querySelector('.polPick');
   if (pc && pol && pc.nextSibling !== pol) hb.insertBefore(pc, pol);
+  decorateRoleCards(hb);
   box.appendChild(animals); box.appendChild(helpers);
-  box.classList.add('grouped');
+  box.classList.add('grouped', 'tabbed');
   syncRolePickerUI();
 }
 function syncRolePickerUI() {
@@ -9490,6 +9529,7 @@ function syncRolePickerUI() {
   const ag = box.querySelector('.animalsGroup'), hg = box.querySelector('.helpersGroup');
   if (ag) ag.classList.toggle('active', role === 'cat');
   if (hg) hg.classList.toggle('active', role !== 'cat');
+  applyPickMenuTab();
   // "Playing as" indicator above the big Play button
   const ps = document.querySelector('#start .ps'); if (!ps) return;
   let ind = $('playingAs');
@@ -9498,26 +9538,39 @@ function syncRolePickerUI() {
     const bottom = ps.querySelector('.psBottom');
     if (bottom) ps.insertBefore(ind, bottom); else ps.appendChild(ind);
   }
-  let ico = '🐾', name = '';
-  if (role === 'catcher') { ico = '🚐'; name = 'Animal Catcher'; }
-  else if (role === 'police') { ico = '👮'; name = 'Pet Police'; }
+  let ico = '\ud83d\udc3e', name = '';
+  if (role === 'catcher') { ico = '\ud83d\ude90'; name = 'Animal Catcher'; }
+  else if (role === 'police') { ico = '\ud83d\udc6e'; name = 'Pet Police'; }
   else {
     try {
       const g = groupOf();
       name = g ? g.members.map(id => ANIMALS[id].name).join(', ') : ((ANIMALS[activeId] && ANIMALS[activeId].name) || 'Animal');
-      if (g) name = (ANIMALS[activeId] && ANIMALS[activeId].name ? ANIMALS[activeId].name + ' · ' : '') + 'The Sisters';
+      if (g) name = (ANIMALS[activeId] && ANIMALS[activeId].name ? ANIMALS[activeId].name + ' \u00b7 ' : '') + 'The Sisters';
     } catch (e) { name = 'Animal'; }
   }
   ind.className = 'playingAs role-' + role;
-  ind.innerHTML = '<span class="paLbl">Playing as:</span><span class="paIco">' + ico + '</span><span class="paName"></span><span class="paOk">✅</span>';
+  ind.innerHTML = '<span class="paLbl">Playing as:</span><span class="paIco">' + ico + '</span><span class="paName"></span><span class="paOk">\u2705</span>';
   ind.querySelector('.paName').textContent = name;
-  try { const t = $('psTitle'); if (t) t.textContent = 'Pick Who You Play'; } catch (e) {}
+  try { const t = $('psTitle'); const me = $('psPanelMe'); if (t && (!me || me.classList.contains('hidden'))) t.textContent = 'Pick Who You Play'; } catch (e) {}
 }
 window.__syncRolePickerUI = syncRolePickerUI;
+// every time the pick menu opens, show the tab that matches the saved role
+function openPickMenuTab() { pickMenuTab = roleTab(); try { organizeRolePicker(); } catch (e) {} try { const pk = $('picker'); if (pk) pk.scrollTop = 0; } catch (e) {} }
 {
   const _bpRoles = buildPicker;
   buildPicker = function () { const r = _bpRoles.apply(this, arguments); try { organizeRolePicker(); } catch (e) { console.warn('picker groups', e); } return r; };
   buildPicker();
+  try {
+    const _spt = showPickTab;
+    showPickTab = function (which) { const r = _spt.apply(this, arguments); if (which !== 'me') { try { openPickMenuTab(); } catch (e) {} } return r; };
+  } catch (e) {}
+  try {
+    const st = $('start');
+    if (st && window.MutationObserver) {
+      let wasHidden = st.classList.contains('hidden');
+      new MutationObserver(() => { const h = st.classList.contains('hidden'); if (wasHidden && !h) { try { openPickMenuTab(); } catch (e) {} } wasHidden = h; }).observe(st, { attributes: true, attributeFilter: ['class'] });
+    }
+  } catch (e) {}
 }
 // ===================== CAGE POLISH: catchers hold the carrier with both hands, captured cats sit neatly inside =====================
 // Kid-safe cozy look: soft cushion in the carrier and in every Animal Control cage. Cats are scaled to fit, feet resting on the
