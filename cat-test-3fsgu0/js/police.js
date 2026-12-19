@@ -411,21 +411,27 @@ export function initPolice(G) {
     if (POL.want) bx.querySelectorAll('.pick.sel, .groupCard.sel').forEach(q => { if (q !== b) q.classList.remove('sel'); });
   }
   function setWant(v) {
-    POL.want = !!v; save.polRole = POL.want ? 'police' : null; try { persist(); } catch (e) {}
+    // one authoritative role: picking Police turns off the Animal Catcher (and any animal pick)
+    if (typeof window.__setPlayRole === 'function') { window.__setPlayRole(v ? 'police' : 'cat'); POL.want = !!v; }
+    else { POL.want = !!v; save.polRole = POL.want ? 'police' : null; try { persist(); } catch (e) {} }
     addPickerCard();
     if (G.started()) applyRole();
   }
-  POL.want = save.polRole === 'police';
+  POL.want = (typeof window.__playRole === 'function') ? window.__playRole() === 'police' : save.polRole === 'police';
   {
     const _bp = G.getBuildPicker();
     G.setBuildPicker(function () { const r = _bp.apply(this, arguments); addPickerCard(); return r; });
     const _cp = G.getChoosePlayer();
-    G.setChoosePlayer(function (id) { if (POL.want) { POL.want = false; save.polRole = null; try { persist(); } catch (e) {} } return _cp.apply(this, arguments); });
+    G.setChoosePlayer(function (id) {
+    if (typeof window.__setPlayRole === 'function') { window.__setPlayRole('cat'); POL.want = false; }
+    else if (POL.want) { POL.want = false; save.polRole = null; try { persist(); } catch (e) {} }
+    return _cp.apply(this, arguments);
+  });
     addPickerCard();
   }
   document.addEventListener('click', e => {
     const b = e.target && e.target.closest && e.target.closest('#picker .pick, #picker .groupCard');
-    if (b && !b.classList.contains('polPick') && POL.want) { POL.want = false; save.polRole = null; try { persist(); } catch (e2) {} addPickerCard(); if (G.started()) applyRole(); }
+    if (b && !b.classList.contains('polPick') && POL.want && typeof window.__setPlayRole !== 'function') { POL.want = false; save.polRole = null; try { persist(); } catch (e2) {} addPickerCard(); if (G.started()) applyRole(); }
   }, true);
 
   function ensurePerson() {
@@ -454,6 +460,7 @@ export function initPolice(G) {
   POL.spawnAtStation = spawnAtStation;
   function applyRole() {
     if (!G.started()) return;
+    if (typeof window.__playRole === 'function') POL.want = window.__playRole() === 'police';
     buildStation(); buildCar();
     if (POL.want && !POL.on) {
       POL.on = true; ensurePerson();
@@ -474,6 +481,8 @@ export function initPolice(G) {
   function refreshVisual() {
     const showP = POL.on && !POL.driving;
     if (POL.person) POL.person.root.visible = showP;
+    // never show the Police body while playing as the Animal Catcher
+    try { const pc = window.__pc; if (pc && pc.on && !POL.on && pc.person) { /* catcher owns the body */ if (POL.person) POL.person.root.visible = false; } } catch (e) {}
     if (POL.on) {
       if (cat.model && cat.model.visible) cat.model.visible = false;
       try { const acc = G.accessories; if (acc) for (const k of Object.keys(acc)) if (acc[k] && acc[k].visible) acc[k].visible = false; } catch (e) {}
@@ -914,6 +923,7 @@ export function initPolice(G) {
         r.polPerson.root.visible = isPol && !r.polDriving;
         try { G.personAnim(r.polPerson, spd > 0.3 ? 'walk' : 'idle'); G.personUpdate(r.polPerson, dt, spd > 0.3); } catch (e) {}
       }
+      if (isPol && r.catcherModel && r.catcherModel.root.visible) r.catcherModel.root.visible = false;
       if (r.model) {
         if (isPol) r.model.visible = false;
         else if (r._polHid) r.model.visible = true;
@@ -922,12 +932,46 @@ export function initPolice(G) {
     }
   }
 
+  // Only Police belong at the Police Station: NPC Animal Catchers (not in Time-Out Jail), NPC pets / roaming animals
+  // and street folk that end up inside the station or on its front steps are gently moved back outside.
+  let keepT = 0;
+  function pushOut(o, setPos) {
+    const x = o.x !== undefined ? o.x : (o.pos ? o.pos.x : undefined), z = o.z !== undefined ? o.z : (o.pos ? o.pos.z : undefined);
+    if (x === undefined || z === undefined) return;
+    const inside = x > PS.x0 - 0.6 && x < PS.x1 + 0.6 && z > PS.zN - 2.2 && z < PS.zS + 0.6;
+    if (!inside) return;
+    const nx = Math.max(PS.x0 - 0.6, Math.min(PS.x1 + 0.6, x)), nz = PS.zN - 3.2;
+    setPos(nx, nz);
+  }
+  function keepStationPoliceOnly() {
+    if (!POL.built) return;
+    try {
+      for (const c of (G.CATCH && G.CATCH.list) || []) {
+        if (!c || c.polLock || c.polJail) continue;
+        pushOut(c, (x, z) => { c.x = x; c.z = z; if (c.P && c.P.root) c.P.root.position.set(x, 0, z); if (c.state === 'guard') c.state = 'leave'; c.prey = null; });
+      }
+    } catch (e) {}
+    try {
+      const lists = [];
+      if (Array.isArray(G.npcs)) lists.push(G.npcs);
+      if (G.ROAM && Array.isArray(G.ROAM.list)) lists.push(G.ROAM.list);
+      for (const L of lists) for (const n of L) {
+        if (!n || !n.pos || n.pos.y > 0.6) continue;
+        if (n.state === 'pcHeld' || n.state === 'pcCargo' || n.carried || n.caught) continue;
+        pushOut(n, (x, z) => { n.pos.x = x; n.pos.z = z; if (n.root) { n.root.position.x = x; n.root.position.z = z; } if (n.tx !== undefined) { n.tx = x; n.tz = z; } });
+      }
+    } catch (e) {}
+  }
+  POL.keepStationPoliceOnly = keepStationPoliceOnly;
+
   // ---------------------------------------------------------------- main update
   let wasStarted = false, reqSent = false;
   POL.update = function (dt) {
     if (!G.started()) return;
     if (!wasStarted) { wasStarted = true; buildStation(); buildCar(); applyRole(); }
+    if (typeof window.__playRole === 'function' && window.__playRole() !== 'police') POL.want = false;
     if (POL.want !== POL.on) applyRole();
+    if (!POL.on && POL.person && POL.person.root.visible) POL.person.root.visible = false;
     updateStation(dt);
     updateCarLights(dt);
     updateArrested(dt);
@@ -945,6 +989,7 @@ export function initPolice(G) {
       }
     }
     updateRemotes(dt);
+    keepStationPoliceOnly(dt);
     updateHud();
     if (mpOn()) {
       if (!reqSent) { reqSent = true; setTimeout(() => sendEv('pol_req', {}), 1500); }
