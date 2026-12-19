@@ -682,30 +682,71 @@ export function initPlayableCatcher(G) {
     note('use ' + p.id);
   }
 
+  // ---- break out of a kennel: swing the door, step out in front of it, restore the pet fully ----
+  function openKennelDoor(k) {
+    if (!k) return;
+    try { k.opening = true; setTimeout(() => { try { k.opening = false; } catch (e) {} }, 1400); } catch (e) {}
+  }
+  function stepOutOfKennel(k) {
+    if (!k) return;
+    const cands = [[k.x, k.z + 1.3], [k.x + 1.3, k.z], [k.x - 1.3, k.z], [k.x, k.z - 1.3]];
+    let sp = null;
+    for (const [x, z] of cands) if (freeSpot(x, z, 0.32)) { sp = [x, z]; break; }
+    if (!sp) sp = findFreeNear(k.x, k.z + 1.3, 0.35, 6) || [k.x, k.z + 1.3];
+    cat.pos.set(sp[0], 0, sp[1]); cat.yaw = 0; cat.vy = 0; cat.grounded = true; cat.speed = 0;
+    if (cat.root) { cat.root.position.copy(cat.pos); cat.root.rotation.y = cat.yaw; }
+  }
+  function restoreMyPetVisible() {
+    // never leave the local pet hidden / shrunk after wiggling out of a carrier, vehicle or kennel
+    try {
+      if (cat.root) { cat.root.visible = true; }
+      if (!PC.on) {
+        if (cat.model) cat.model.visible = true;
+        try { const acc = G.accessories; if (acc) for (const k of Object.keys(acc)) if (acc[k]) acc[k].visible = true; } catch (e) {}
+        try { if (G.collarGroup) G.collarGroup.visible = true; } catch (e) {}
+      }
+    } catch (e) {}
+  }
+
   // ---- caught player (multiplayer: I got scooped by a catcher player)
   function wiggle() {
     if (!PC.caughtBy && !PC.cagedByCatcher) return;
     PC.wig += 1 / 6;
     heart(cat.pos.x, 1.0, cat.pos.z, '🐾'); tone(540 + PC.wig * 300, 0.07, 'triangle', 0.07);
+    try { btnWig.querySelector('.pcLbl').textContent = 'Wiggle! ' + Math.min(100, Math.round(PC.wig * 100)) + '%'; } catch (e) {}
     if (PC.wig >= 1) {
       PC.wig = 0;
       const by = PC.caughtBy || (PC.cagedByCatcher && PC.cagedByCatcher.by);
       PC.selfFreed = by || null; PC.capSeen = false;
       PC.selfFreedKennel = PC.cagedByCatcher ? PC.cagedByCatcher.cage.i : null; PC.selfFreedHold = false;
       const wasInVeh = !!PC.inVeh;
-      if (PC.cagedByCatcher) { const k = PC.cagedByCatcher.cage; PC.cagedByCatcher = null; if (k && k.occupant && String(k.occupant).startsWith('pc:')) k.occupant = null; CATCH_clearCage(); }
+      let freedKennel = null;
+      if (PC.cagedByCatcher) {
+        const k = PC.cagedByCatcher.cage; freedKennel = k; PC.cagedByCatcher = null;
+        CATCH_clearCage(k);
+        if (k && k.occupant && String(k.occupant).startsWith('pc:')) k.occupant = null;
+        if (k) k.pcMine = false;
+      }
       PC.caughtBy = null; PC.inVeh = null; cat.ride = null;
-      if (wasInVeh) {
+      try { const C = G.CATCH; if (C && !C.held && C.inCage && C.inCage.pcMine) { C.inCage = null; } if (C && !C.inCage && !C.held) cat.caught = false; } catch (e) {}
+      if (freedKennel) {
+        openKennelDoor(freedKennel);
+        stepOutOfKennel(freedKennel);
+      } else if (wasInVeh) {
         const sp = findFreeNear(cat.pos.x + 2.2, cat.pos.z + 1.4, 0.4, 6);
         if (sp) cat.pos.set(sp[0], 0, sp[1]); else cat.pos.y = 0;
         if (cat.root) cat.root.position.copy(cat.pos);
+      } else if (cat.pos.y > 0.3) {
+        cat.pos.y = 0; if (cat.root) cat.root.position.copy(cat.pos);
       }
       refreshVisual();
-      sendEv('pc_wiggle', { by, name: G.myName() }); sendStateNow();
-      say('🎉 You wiggled free!');
+      restoreMyPetVisible();
+      try { btnWig.querySelector('.pcLbl').textContent = 'Wiggle!'; } catch (e) {}
+      sendEv('pc_wiggle', { by, kennel: freedKennel ? freedKennel.i : undefined, name: G.myName() }); sendStateNow();
+      say(freedKennel ? '🎉 You wiggled the kennel open and got out!' : '🎉 You wiggled free!');
     } else say('🐾 Wiggle! ' + Math.round(PC.wig * 100) + '%');
   }
-  function CATCH_clearCage() { try { const C = G.CATCH; if (C.inCage && C.inCage.pcMine) { C.inCage.occupant = null; C.inCage = null; cat.caught = false; } } catch (e) {} }
+  function CATCH_clearCage(k) { try { const C = G.CATCH; if (C.inCage && (C.inCage.pcMine || (k && C.inCage === k))) { C.inCage.occupant = null; C.inCage.pcMine = false; C.inCage = null; cat.caught = false; } } catch (e) {} }
 
   // ------------------------------------------------------------------ context (which buttons to show)
   function computeCtx() {
@@ -1031,10 +1072,14 @@ export function initPlayableCatcher(G) {
     return false;
   }
   function freeMe(msg) {
+    const k = PC.cagedByCatcher ? PC.cagedByCatcher.cage : null;
+    const by = PC.caughtBy || (PC.cagedByCatcher && PC.cagedByCatcher.by) || null;
+    if (k) { PC.freedKennel = k.i; if (k.occupant && String(k.occupant).startsWith('pc:')) k.occupant = null; k.pcMine = false; }
     PC.caughtBy = null; PC.inVeh = null; PC.cagedByCatcher = null; PC.wig = 0; PC.capSeen = false; PC.capMissT = 0;
     if (cat.ride && cat.ride.pc) cat.ride = null;
-    CATCH_clearCage();
-    refreshVisual(); sendStateNow();
+    CATCH_clearCage(k);
+    if (k) { openKennelDoor(k); stepOutOfKennel(k); sendEv('pc_wiggle', { by, kennel: k.i, name: G.myName() }); }
+    refreshVisual(); restoreMyPetVisible(); sendStateNow();
     if (msg) say(msg);
   }
   function syncMyCapture(dt) {
@@ -1150,8 +1195,11 @@ export function initPlayableCatcher(G) {
     } else if (ev === 'pc_wiggle') {
       let removed = false;
       for (const V of Object.values(PC.vehicles)) { const i = V.cargo.findIndex(c => c.kind === 'mp' && c.pid === p.pid); if (i >= 0) { V.cargo.splice(i, 1); removed = true; say('🐾 ' + (p.name || 'Your friend') + ' wiggled out of the ' + V.label + '!'); } }
-      for (const k of G.HIDE.cages) if (k.occupant === 'pc:' + p.pid) { k.occupant = null; }
-      if (removed) { syncLoadedRemoteVisibility(); sendStateNow(); }
+      for (const k of G.HIDE.cages) if (k.occupant === 'pc:' + p.pid) { k.occupant = null; openKennelDoor(k); removed = true; }
+      const rr = (G.MP && G.MP.remotes) ? G.MP.remotes.get(p.pid) : null;
+      if (rr && rr.pcHiddenInVeh) { rr.pcHiddenInVeh = false; if (rr.root) rr.root.visible = true; }
+      if (removed) { syncLoadedRemoteVisibility(); }
+      sendStateNow();
     } else if (ev === 'pc_rescue' && p.target === me) {
       // a friend bopped the catcher / vehicle: free whoever I hold
       if (PC.carry) { const n = carryName(); releaseCarry('rescued'); say('💖 ' + (p.byName || 'A friend') + ' rescued ' + n + '!'); }

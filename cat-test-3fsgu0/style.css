@@ -1091,6 +1091,13 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #pcWiggle .pcIco, #pcWiggle span:first-child { font-size: 36px; }
 #pcBanner { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 29; background: rgba(255,255,255,0.92); border: 3px solid #ffd23f; border-radius: 18px; padding: 6px 14px; font-weight: 800; color: #4a2c55; font-size: 15px; pointer-events: none; max-width: 80vw; text-align: center; }
 #pcBanner.hidden { display: none; }
+/* Kennel / carrier / vehicle break-out: keep the Wiggle button low and compact so it never covers the cat on short landscape phones (Android) */
+#pcWiggle { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (orientation: landscape) and (max-height: 520px) {
+  #pcWiggle { bottom: calc(max(8px, var(--sab, 0px)) + 6px); min-width: 104px; height: 64px; border-radius: 20px; font-size: 15px; }
+  #pcWiggle .pcIco, #pcWiggle span:first-child { font-size: 26px; }
+  #pcBanner { top: calc(max(6px, var(--sat, 0px)) + 50px); font-size: 13px; padding: 4px 10px; }
+}
 @media (orientation: landscape) and (max-height: 520px) {
   #pcBar { right: 10px; bottom: 96px; flex-direction: row-reverse; }
   .pcBtn { min-width: 72px; height: 72px; }
