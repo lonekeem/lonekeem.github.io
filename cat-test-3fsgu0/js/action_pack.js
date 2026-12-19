@@ -228,10 +228,8 @@ export function initActionPack(api) {
     [[-10, -30], [-15, -40], [0, -46], [11, -27], [15, -38], [88, -34], [104, -31], [30, -18]].forEach(([x, z], i) => { const p = pickSpot([[x, z], [x + 1, z], [x - 1, z]], 0.5); makeBalloon(p[0], p[1], i); });
     // boss bell
     const bp = pickSpot([[-9, -41], [-10, -42], [-8, -40]], 0.6); makeBell(bp[0], bp[1]);
-    // aim preview dots
-    A.dots = [];
-    for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.07 + i * 0.004, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75 - i * 0.05 })); m.visible = false; scene.add(m); A.dots.push(m); }
-    A.reticle = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 24), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.9 })); A.reticle.rotation.x = Math.PI / 2; A.reticle.visible = false; scene.add(A.reticle);
+    // aim preview dots + landing ring removed (players asked for no floating dots / ring in front of the cats)
+    A.dots = []; A.reticle = null;
     refreshUi();
   }
 
@@ -252,23 +250,8 @@ export function initActionPack(api) {
     sfx(yarn ? 'swoosh' : 'pop');
     return true;
   }
-  function updatePreview() {
-    if (!A.dots) return;
-    const show = playing() && canAct() && outdoors() && !humanRole();
-    const [fx, fz] = fwd();
-    let px = cat.pos.x + fx * 0.55, py = cat.pos.y + 0.55, pz = cat.pos.z + fz * 0.55, vy = 3.6;
-    const dt = 0.07; let lx = px, lz = pz;
-    for (let i = 0; i < A.dots.length; i++) {
-      for (let k = 0; k < 2; k++) { vy -= 9 * dt; px += fx * 9.5 * dt; pz += fz * 9.5 * dt; py += vy * dt; }
-      const d = A.dots[i]; d.visible = show && py > 0.05; d.position.set(px, Math.max(py, 0.08), pz);
-      if (py <= 0.1) { lx = px; lz = pz; }
-    }
-    // landing reticle
-    let rx = px, rz = pz;
-    A.reticle.visible = show; A.reticle.position.set(rx, 0.06 + Math.max(0, api.groundY ? 0 : 0), rz);
-    A.reticle.material.color.set(A.ammo === 'yarn' ? '#ff8fc7' : '#7fd8ff');
-    A.reticle.rotation.z = A.t * 1.5;
-  }
+  // aim preview removed: no dots or target ring are ever drawn in front of the cat (Flick itself is unchanged)
+  function updatePreview() {}
   function catchers() { try { return api.catchers() || []; } catch (e) { return []; } }
   function hitCatcher(c, kind) {
     c.apStun = Math.max(c.apStun || 0, 3.0);
@@ -1158,7 +1141,7 @@ export function initActionPack(api) {
     for (const k in A.cd) if (A.cd[k] > 0) A.cd[k] = Math.max(0, A.cd[k] - dt);
     if (toastT > 0) { toastT -= dt; if (toastT <= 0 && toastEl) toastEl.classList.add('hidden'); }
     stepFx(dt);
-    if (!playing()) { if (A.dots) for (const d of A.dots) d.visible = false; if (A.reticle) A.reticle.visible = false; ui.classList.add('apHide'); return; }
+    if (!playing()) { ui.classList.add('apHide'); return; }
     updateDash(dt);
     updateFlicks(dt);
     updatePreview();

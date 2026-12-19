@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218cr';
-import { createCatcherNav } from './nav.js?v=20261218cr';
-import { createLights } from './lights.js?v=20261218cr';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cr';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cr';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cr';
-import { initActionPack } from './action_pack.js?v=20261218cr';
-import { createNpcLife } from './npc_life.js?v=20261218cr';
-import { initPolice } from './police.js?v=20261218cr';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218cr';
+import { createWorld } from './world.js?v=20261218nd';
+import { createCatcherNav } from './nav.js?v=20261218nd';
+import { createLights } from './lights.js?v=20261218nd';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218nd';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218nd';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218nd';
+import { initActionPack } from './action_pack.js?v=20261218nd';
+import { createNpcLife } from './npc_life.js?v=20261218nd';
+import { initPolice } from './police.js?v=20261218nd';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218nd';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
