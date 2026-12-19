@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218tb';
-import { createCatcherNav } from './nav.js?v=20261218tb';
-import { createLights } from './lights.js?v=20261218tb';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218tb';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218tb';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218tb';
-import { initActionPack } from './action_pack.js?v=20261218tb';
-import { createNpcLife } from './npc_life.js?v=20261218tb';
-import { initPolice } from './police.js?v=20261218tb';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218tb';
+import { createWorld } from './world.js?v=20261218cd';
+import { createCatcherNav } from './nav.js?v=20261218cd';
+import { createLights } from './lights.js?v=20261218cd';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218cd';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218cd';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218cd';
+import { initActionPack } from './action_pack.js?v=20261218cd';
+import { createNpcLife } from './npc_life.js?v=20261218cd';
+import { initPolice } from './police.js?v=20261218cd';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218cd';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -913,6 +913,7 @@ function buildAccessories() {
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _off = new THREE.Vector3();
 const HAT_OFFSET = new THREE.Vector3(0, 0.2, 0.0);
 function updateAccessories() {
+  if (humanRoleOn()) { collarGroup.visible = false; if (accessories.hat) accessories.hat.visible = false; return; }
   const bn = (cat.cfg && cat.cfg.bones) || { neck: 'head_01', head: 'head_02' };
   const h1 = cat.bones[bn.neck], h2 = cat.bones[bn.head];
   if (!h1 || !h2) { collarGroup.visible = false; if (accessories.hat) accessories.hat.visible = false; return; }
@@ -2129,6 +2130,7 @@ function updateCamera(dt, snap = false) {
     }
   } else if (W.inBuilding && W.inBuilding(cat.pos.x, cat.pos.z)) { dist += 0.4; height += 1.0; }
   else if (W.isAway()) { dist += portrait ? 1.8 : 0.9; height += portrait ? 1.1 : 0.6; }
+  if (window.__pc && window.__pc.driving) { dist += portrait ? 2.4 : 2.0; height += portrait ? 1.5 : 1.2; }
   // calm, fixed-angle camera (no spinning), sitting on the door side of Luna
   if (camCtl.id === null && Math.abs(camOrbit) > 0.001 && performance.now() - camOrbitRelease > 1500) camOrbit *= Math.pow(0.25, dt);
   const ox = Math.sin(camOrbit) * dist, oz = Math.cos(camOrbit) * dist;
@@ -2435,6 +2437,7 @@ function loop() {
   safe('acc', () => updateAccessories());
   safe('rewards', () => rwTick(dt));
   safe('pcatch', () => { if (window.__pc) window.__pc.update(dt); });
+  safe('cagePolishLate', () => updateCagePolish());
   safe('police', () => { if (window.__pol) window.__pol.update(dt); });
   safe('humanHud', () => updateHumanRoleHud());
   safe('mp', () => { if (typeof MP !== 'undefined' && MP) { MP.update(dt); if (accessories.collar) accessories.collar.material.visible = !(MP.enabled && MP.clan); } });
@@ -6383,7 +6386,21 @@ function makeHideout() {
   const vb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 4.2), primMat('#f4f6f8')); vb.position.y = 1.15; vph.add(vb);
   const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); vph.add(cab);
   const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; vph.add(vs);
-  for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 16), primMat('#333')); wh.rotation.z = Math.PI / 2; wh.position.set(sx * 0.95, 0.38, sz); vph.add(wh); }
+  const vanWheels = [];
+  const mkWheelSpin = (sx, sz, r = 0.38, w = 0.3, xOff = 0.95, hubOnly = false) => {
+    const wg = new THREE.Group(); wg.position.set(sx * xOff, r, sz);
+    if (!hubOnly) {
+      const wh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), primMat('#2b2d34')); wh.rotation.z = Math.PI / 2; wg.add(wh);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.52, r * 0.52, hubOnly ? 0.06 : w + 0.02, 12), primMat('#e2e6ec')); hub.rotation.z = Math.PI / 2; wg.add(hub);
+    for (let k = 0; k < 3; k++) {
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(hubOnly ? 0.075 : w + 0.035, r * 0.9, 0.06), primMat('#3a4252'));
+      sp.rotation.x = k * Math.PI / 3; wg.add(sp);
+    }
+    return wg;
+  };
+  for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wg = mkWheelSpin(sx, sz); vph.add(wg); vanWheels.push(wg); }
+  v.userData.wheels = vanWheels;
   v.add(vph); v.position.set(vx, 0, vz); v.rotation.y = Math.PI / 2; g.add(v);
   if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
     const vm = gl.scene.clone(true);
@@ -6392,8 +6409,21 @@ function makeHideout() {
     vm.scale.setScalar(sc); vm.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(vm);
     vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
-    vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+    const glbWheels = [];
+    vm.traverse(n => {
+      if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; }
+      if (/wheel|tire|tyre/i.test(n.name || '')) glbWheels.push(n);
+    });
     v.remove(vph); v.add(vm); v.userData.loaded = true;
+    if (glbWheels.length >= 2) {
+      v.userData.wheels = glbWheels;
+    } else {
+      const s2 = b2.getSize(new THREE.Vector3());
+      const xW = Math.max(0.85, s2.x * 0.5 + 0.015), zF = s2.z * 0.30, zB = -s2.z * 0.30, wr = Math.max(0.32, Math.min(0.42, s2.y * 0.19));
+      const spinners = [];
+      for (const [sx, szp] of [[-1, zB], [1, zB], [-1, zF], [1, zF]]) { const wg = mkWheelSpin(sx, szp, wr, 0.24, xW, true); v.add(wg); spinners.push(wg); }
+      v.userData.wheels = spinners;
+    }
   }).catch(() => {});
   if (W.addSolid) HIDE.vanSolid = W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);   // kept so the playable catcher can drive this van
   HIDE.vanSolidH = 2.2;
@@ -9269,7 +9299,7 @@ function acsFinishRemoteInCage(c, cage) {
 try {
   initPlayableCatcher({
     THREE, scene, camera, cat, W, input, keyAxis, chip, spawnHeart, sfx, save, persist, tone, accessories, collarGroup,
-    makePerson, personAnim, actGlb, labelSprite, napSpots, stopNap, catName, setPlaying: v => { playing = v; }, napOn: () => nap.on, makeHideout, HIDE, CATCH, allPreyAnimals, playableCatcherPrey, animalCatchable, setAnimalPos, animalVisible,
+    makePerson, personAnim, makeCarrier, actGlb, labelSprite, napSpots, stopNap, catName, setPlaying: v => { playing = v; }, napOn: () => nap.on, makeHideout, HIDE, CATCH, allPreyAnimals, playableCatcherPrey, animalCatchable, setAnimalPos, animalVisible,
     freeCage, cageHasAnimal, worldCoin,
     get MP() { return MP; },
     started: () => started, playing: () => playing, myName: () => mpSanitizeName(catName()),
@@ -9423,7 +9453,7 @@ function polishCarryArms(c) {
     polishAimBone(fore, hand, grip);
   }
 }
-function polishAnimalRoot(a) { return a.sister ? (a.n && a.n.root) : (a.ag && a.ag.root); }
+function polishAnimalRoot(a) { if (a && a.special) return a.special.root; return a.sister ? (a.n && a.n.root) : (a.ag && a.ag.root); }
 function updateCagePolish() {
   const keep = new Set();
   try {
@@ -9448,8 +9478,37 @@ function updateCagePolish() {
         keep.add(cat.root);
       }
     }
+    // Playable Animal Catcher holding a caught pet inside a visible pet carrier cage (both arms gripping it)
+    try {
+      const pc = window.__pc;
+      if (pc && pc.on && pc.carry && pc.carrier && pc.carrier.visible && !pc.driving && pc.person) {
+        const cr = pc.carrier;
+        const fakeC = { P: pc.person, carrier: cr, x: cat.pos.x, z: cat.pos.z, _polishLX: pc._polishLX, _polishLZ: pc._polishLZ };
+        cr.position.set(0, CARRY_HOLD_Y, CARRY_HOLD_Z);
+        cr.rotation.set(0, Math.PI / 2, 0);
+        polishCarrySway(fakeC);
+        pc._polishLX = fakeC._polishLX; pc._polishLZ = fakeC._polishLZ;
+        if (cat.root) cat.root.updateMatrixWorld(true);
+        polishCarryArms(fakeC);
+        let root = null;
+        if (pc.carry.kind === 'npc' && pc.carry.a) root = polishAnimalRoot(pc.carry.a);
+        else if (pc.carry.kind === 'mp' && pc.carry.r && pc.carry.r.root) root = pc.carry.r.root;
+        if (root) {
+          root.visible = true;
+          const floor = cr.localToWorld(new THREE.Vector3(0, CARRIER_FLOOR, 0));
+          polishPlaceInside(root, floor.x, floor.z, floor.y, carrierGrilleYaw(cr), CARRIER_INNER, true);
+          if (pc.carry.kind === 'npc' && pc.carry.a) {
+            const a = pc.carry.a;
+            if (a.sister && a.n) a.n.pos.copy(root.position);
+            else if (a.special) { a.x = root.position.x; a.z = root.position.z; a.special.x = root.position.x; a.special.z = root.position.z; }
+            else { a.x = root.position.x; a.z = root.position.z; }
+          }
+          keep.add(root);
+        }
+      }
+    } catch (e) {}
     if (typeof ROAM !== 'undefined' && ROAM.list) {
-      const all = ROAM.list.concat(typeof sisterAnimals === 'function' ? sisterAnimals() : []);
+      const all = ROAM.list.concat(typeof sisterAnimals === 'function' ? sisterAnimals() : [], typeof specialPets === 'function' ? specialPets() : []);
       for (const a of all) {
         const root = polishAnimalRoot(a); if (!root) continue;
         if (a.state === 'carried') {
