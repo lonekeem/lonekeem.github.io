@@ -31,6 +31,7 @@ export const CLAN_QUESTS = [
 const MAX_ROOM_PLAYERS = 30;
 export const MAX_PUBLIC_ROOMS = 99; // pub-1 .. pub-99 (automatic overflow rooms)
 const SEND_MOVE_INTERVAL = 0.13;  // ~7.5 Hz while moving (smooth on phones with 30 players)
+const SEND_DRIVE_INTERVAL = 0.068; // ~15 Hz while driving vehicles for silky-smooth passenger/remote sync
 const SEND_IDLE_INTERVAL = 1.5;  // slow heartbeat while standing still
 const LOBBY_TOPIC = 'realtime:cat-game-mp:lobby';
 const STALE_SEC = 10;
@@ -947,7 +948,8 @@ export function createMultiplayer(hooks) {
     // Wall-clock timing (not frame dt) so heartbeats keep real-time pace even when a phone renders slowly
     const wallNow = performance.now();
     if (wallNow >= (MP.sendNextAt || 0)) {
-      MP.sendNextAt = wallNow + SEND_MOVE_INTERVAL * 1000;
+      const drivingNow = !!((typeof window !== 'undefined' && window.__pc && window.__pc.driving) || (typeof window !== 'undefined' && window.__pol && window.__pol.driving));
+      MP.sendNextAt = wallNow + (drivingNow ? SEND_DRIVE_INTERVAL : SEND_MOVE_INTERVAL) * 1000;
       if (cat && cat.pos) {
         const an = hooks.getAnim() || 'idle';
         const moved = !MP._lastSent || Math.abs(cat.pos.x - MP._lastSent.x) > 0.01 || Math.abs(cat.pos.y - MP._lastSent.y) > 0.01 ||
@@ -1005,7 +1007,7 @@ export function createMultiplayer(hooks) {
       if (r.labelEl && cam) {
         _v.set(r.pos.x, r.pos.y + 0.98, r.pos.z).project(cam);
         const dist = cat ? Math.hypot(cat.pos.x - r.pos.x, cat.pos.z - r.pos.z) : 0;
-        if (_v.z > 1 || dist > 38) {
+        if (r.pcHiddenInVeh || _v.z > 1 || dist > 38) {
           r.labelEl.style.display = 'none';
         } else {
           r.labelEl.style.display = '';

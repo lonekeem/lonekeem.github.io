@@ -184,6 +184,22 @@ export function createWorld(ctx) {
     if (s && vBand(s.V, x, z, y + STEP + 0.02, y + BODY, r)) return true;
     return false;
   };
+  // Solid building walls & tall structures for vehicles (ignores tiny curbs, flowers, bushes, lamp posts)
+  W.wallAt = function (x, z, r = 0.18, skip = null) {
+    if (x < BOUNDS.x0 + r || x > BOUNDS.x1 - r || z < BOUNDS.z0 + r || z > BOUNDS.z1 - r) return true;
+    const i = Math.floor(x / HC), k = Math.floor(z / HC);
+    for (let di = -1; di <= 1; di++) for (let dk = -1; dk <= 1; dk++) {
+      const L = hash.get(hk(i + di, k + dk)); if (!L) continue;
+      for (const c of L) {
+        if (c === skip || c.h <= 0) continue;
+        const bigTall = c.h >= 2.4 && (c.x1 - c.x0) >= 1.1 && (c.z1 - c.z0) >= 1.1;
+        if ((c.wall || bigTall) && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
+      }
+    }
+    const s = structAt(x, z);
+    if (s && vBand(s.V, x, z, 0.35, 2.0, r)) return true;
+    return false;
+  };
   W.addSolid = addSolid;
   W.inHome = (x, z) => x > HOME.x0 && x < HOME.x1 && z > HOME.z0 && z < HOME.z1;
   W.isAway = () => { const c = ctx.getCat(); return !W.inHome(c.pos.x, c.pos.z); };
@@ -525,7 +541,7 @@ export function createWorld(ctx) {
     }
     for (const sx of [-1, 1]) { const sg = new THREE.Group(); sg.position.set(sx * w / 2, 0, 0); sg.rotation.y = sx * Math.PI / 2; g.add(sg); windowOn(sg, 0, 1.4, 0, 1.1, 1.0); }
     const sw = Math.abs(Math.sin(ry)) > 0.5;
-    addSolidC(x, z, (sw ? d : w) / 2 + 0.1, (sw ? w : d) / 2 + 0.1, h + 2);
+    addSolidC(x, z, (sw ? d : w) / 2 + 0.1, (sw ? w : d) / 2 + 0.1, h + 2).wall = true;
     W.mapBuildings.push({ x, z, w: sw ? d : w, d: sw ? w : d, roof: typeof roof === 'string' ? roof : '#c86b5a', icon: shop ? shop.icon : null });
     return g;
   }

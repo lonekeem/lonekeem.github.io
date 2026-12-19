@@ -321,7 +321,7 @@ export function initPolice(G) {
     for (const [sx, sz] of [[-1, -1.35], [1, -1.35], [-1, 1.35], [1, 1.35]]) {
       const wg = new THREE.Group();
       const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 20), dark); wh.rotation.z = Math.PI / 2; wg.add(wh);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.32, 12), M('#e3e7ee', { metalness: 0.5 })); hub.rotation.z = Math.PI / 2; wg.add(hub);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.31, 12), M('#4b5260', { metalness: 0.4 })); hub.rotation.z = Math.PI / 2; wg.add(hub);
       wg.position.set(sx * 1.0, 0.4, sz); g.add(wg); wheels.push(wg);
     }
     g.userData.wheels = wheels;
