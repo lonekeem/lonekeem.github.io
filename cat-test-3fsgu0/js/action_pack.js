@@ -300,7 +300,7 @@ export function initActionPack(api) {
       for (const b of A.balloons) if (b.alive && dist(p.x, p.z, b.x, b.z) < 0.75 && p.y > 0.25 && p.y < b.y + 0.7) { popBalloon(b); hit = true; break; }
       if (!hit) for (const tg of A.targets) if (tg.up && dist(p.x, p.z, tg.x, tg.z) < 0.7 && p.y < 1.5) { popTarget(tg); hit = true; break; }
       if (!hit) for (const c of catchers()) if (c.P && c.P.root && c.P.root.visible && !['flee', 'leave', 'exitCenter'].includes(c.state) && dist(p.x, p.z, c.x, c.z) < 0.85 && p.y < 2.2) { hitCatcher(c, p.kind); hit = true; break; }
-      if (!hit && A.boss && A.boss.alive && dist(p.x, p.z, A.boss.x, A.boss.z) < 1.35 && p.y < 2.4) { damageBoss(p.kind === 'yarn' ? 12 : 14, p.kind === 'yarn' ? '🧶' : '💦'); hit = true; }
+      if (!hit && A.boss && A.boss.alive && dist(p.x, p.z, A.boss.x, A.boss.z) < 1.35 && p.y < 2.4) { damageBoss(p.kind === 'yarn' ? 12 : 14, p.kind === 'yarn' ? '🧶' : '💦', p.kind); hit = true; }
       if (!hit && p.y <= 0.08) { hit = true; burst(p.x, 0.2, p.z, p.kind === 'yarn' ? '#ffb3da' : '#7fd8ff', 0.8); if (p.kind === 'balloon') sfx('splash'); else sfx('boing'); }
       if (hit || p.t > 3) { scene.remove(p.o); A.flicks.splice(i, 1); }
     }
@@ -388,6 +388,7 @@ export function initActionPack(api) {
     loadRoboVac();
     A.boss = { ...M, x: spot[0], z: spot[1], hp: 100, max: 100, alive: true, t: 0, atkT: 3.2, hitCd: 0, yaw: 0, spawn: 0.6, helpers: [], helpT: 1.5, vx: 0, vz: 0 };
     applyMeshyBoss(A.boss);
+    tbOnSpawn(A.boss);
     bossBar.classList.remove('hidden'); updateBossBar();
     sfx('fanfare'); toast('👑 Boss Showdown! Boop the Big Robo-Vac!', 3);
     confetti(spot[0], 1.5, spot[1], 20);
@@ -395,10 +396,13 @@ export function initActionPack(api) {
   }
   function removeBoss() { if (A.boss) { scene.remove(A.boss.g); if (A.boss.hat.parent === scene) scene.remove(A.boss.hat); } A.boss = null; bossBar.classList.add('hidden'); for (const r of A.rings) scene.remove(r.o); A.rings.length = 0; }
   function updateBossBar() { const f = document.getElementById('apBossFill'); if (f && A.boss) f.style.width = Math.max(0, A.boss.hp / A.boss.max * 100) + '%'; }
-  function damageBoss(n, ico = '✨') {
+  function damageBoss(n, ico = '✨', kind = 'hit', npc = false) {
     const b = A.boss; if (!b || !b.alive) return;
+    if (tbLocalHit(n, ico, kind, npc)) return;   // multiplayer: host applies, followers relay
     b.hp = Math.max(0, b.hp - n); b.hitCd = 0.25; updateBossBar();
     spark(b.x, 2.3, b.z, ico); burst(b.x, 1.0, b.z, '#fff3a0', 1.8); sfx('boing');
+    if (tbOnline() && !npc) tbNoteHit(tbPid(), tbName(), n);
+    if (tbOnline()) { tbSend('boss_fx', { rid: b.rid || 0, ico, by: tbPid() }); TB.sendAt = 0; }
     if (b.hp <= 0) defeatBoss();
   }
   function defeatBoss() {
@@ -411,8 +415,11 @@ export function initActionPack(api) {
     toast('🎉 Boss booped! +75 🪙 ⭐ Boss wins: ' + S.bossWins, 3.5);
     squadCelebrate();
     A.bossCd = 75; if (A.bell) A.bell.cool = 20;
+    tbOnDefeat(b);
   }
   function updateBoss(dt) {
+    if (TB.boopCd > 0) TB.boopCd -= dt;
+    if (tbFrame(dt)) return;   // multiplayer follower: render the host's Big Robo-Vac
     if (A.bossCd > 0) A.bossCd -= dt;
     const inPark = W.areaOf(cat.pos.x, cat.pos.z) === 'park';
     // bell trigger: walking up to the bell rings it (player chose to walk there)
@@ -429,7 +436,8 @@ export function initActionPack(api) {
     const b = A.boss; if (!b) { bossBar.classList.toggle('hidden', true); return; }
     b.t += dt;
     const dp = dist(cat.pos.x, cat.pos.z, b.x, b.z);
-    bossBar.classList.toggle('hidden', !(b.alive && (inPark || dp < 30)));
+    bossBar.classList.toggle('hidden', !(b.alive && (inPark || dp < 30 || tbOnline())));
+    if (!tbOnline()) tbUpdateHud(dt);
     if (b.spawn > 0) { b.spawn -= dt; b.g.scale.setScalar(Math.max(0.01, 1 - b.spawn / 0.6)); }
     b.bumper.rotation.z += dt * 2.5; b.shield.rotation.z += dt * 1.2; b.shield2.rotation.z -= dt * 0.9;
     b.g.position.y = Math.abs(Math.sin(b.t * 4)) * 0.06;
@@ -495,11 +503,405 @@ export function initActionPack(api) {
       if (h.phase === 'go') {
         const a = Math.atan2(m.pos.x - b.x, m.pos.z - b.z), gx = b.x + Math.sin(a) * 1.6, gz = b.z + Math.cos(a) * 1.6;
         steer(m, gx, gz, 3.2, dt);
-        if (dist(m.pos.x, m.pos.z, b.x, b.z) < 2.0) { h.phase = 'bonk'; h.t = 0; damageBoss(6, '🐾'); spark(m.pos.x, m.pos.y + 1.0, m.pos.z, '💪'); }
+        if (dist(m.pos.x, m.pos.z, b.x, b.z) < 2.0) { h.phase = 'bonk'; h.t = 0; damageBoss(6, '🐾', 'helper', true); spark(m.pos.x, m.pos.y + 1.0, m.pos.z, '💪'); }
         if (h.t > 6) m.apHelp = null;
       } else if (h.t > 0.8) { m.apHelp = null; }
     }
   }
+
+
+  // ================================================================== 6) MULTIPLAYER TEAM BOSS FIGHTS (Big Robo-Vac)
+  // In a multiplayer room ONE host (the shared-world host: lowest active pid, sticky across failover) simulates the
+  // Big Robo-Vac and publishes compact snapshots (~7 Hz + instantly on spawn / hit / phase change / defeat).
+  // Everyone else renders exactly that boss (smoothly interpolated), so the whole room sees the same Robo-Vac.
+  // Non-host hits go to the host as boss_hit { dmg, byPid, byName, kind }; the host applies them and rebroadcasts.
+  // Solo "Play Alone" (MP not enabled) never enters this path: the boss behaves exactly as before.
+  const TB = {
+    seq: 0, sendAt: 0, lastSig: '', wasHost: null, wasOnline: false, snapHost: null, lastSnapAt: 0, lastSnapSeq: -1,
+    buf: [], rid: 0, hits: {}, recent: [], comboCd: 0, parts: new Set(), rewarded: new Set(), seenRid: new Set(), wonRid: new Set(),
+    reqAt: 0, rallyT: 0, rally: null, boopCd: 0, n: 1, baseMax: 100, contrib: {},
+  };
+  const TB_SNAP_MS = 140, TB_COMBO_WIN = 3.5, TB_TEAM_COINS = 25;
+  const mpRef = () => { try { return api.mp ? api.mp() : null; } catch (e) { return null; } };
+  const tbOnline = () => { const M = mpRef(); return !!(M && M.enabled && M.connected); };
+  function tbHostId() {
+    const M = mpRef(); if (!tbOnline()) return null;
+    const ids = M.roomPlayers ? M.roomPlayers() : [M.pid];
+    if (TB.snapHost && ids.includes(TB.snapHost)) return TB.snapHost;
+    return M.worldHostId ? M.worldHostId() : M.pid;
+  }
+  const tbIsHost = () => { const h = tbHostId(); const M = mpRef(); return !!h && !!M && h === M.pid; };
+  const tbFollower = () => tbOnline() && !tbIsHost();
+  function tbPlayers() { const M = mpRef(); if (!tbOnline()) return 1; try { return Math.max(1, (M.roomPlayers ? M.roomPlayers() : [M.pid]).length); } catch (e) { return 1; } }
+  const tbR2 = v => Math.round((+v || 0) * 100) / 100;
+  function tbSend(ev, p) { const M = mpRef(); try { if (tbOnline() && M.sendWorld) M.sendWorld(ev, p); } catch (e) {} }
+  const tbName = () => { try { return (api.myName && api.myName()) || 'Friend'; } catch (e) { return 'Friend'; } };
+  const tbPid = () => { const M = mpRef(); return M ? M.pid : 'me'; };
+  // team scaling: base HP for 1 player, +40% per extra player, capped at 3x so fights stay punchy
+  function tbScaledMax(base, n) { return Math.round(base * Math.min(3, 1 + 0.4 * Math.max(0, n - 1))); }
+  function tbScaleForRoom(b) {
+    if (!b || !b.alive || !tbOnline()) return;
+    const n = tbPlayers(); if (n <= TB.n) return;   // only grows (players leaving never shrinks the fight)
+    const newMax = tbScaledMax(b.baseMax || 100, n);
+    if (newMax > b.max) { const add = newMax - b.max; b.max = newMax; b.hp = Math.min(b.max, b.hp + add); }
+    TB.n = n; updateBossBar();
+  }
+
+  // ---- team HUD elements (created once, only shown in multiplayer) ----
+  let tbMeta = null, tbRallyBtn = null, tbBoopBtn = null, tbPtr = null, tbBanner = null;
+  function tbBuildUi() {
+    if (tbMeta) return;
+    tbMeta = document.createElement('div'); tbMeta.id = 'apTeamMeta'; tbMeta.className = 'hidden';
+    tbMeta.innerHTML = '<span id="apTeamN">👥 1 Player</span><button id="apTeamRally" type="button">📣 Call Team to Park!</button><button id="apTeamBoop" type="button" class="hidden">🐾 Boop Boss!</button>';
+    bossBar.appendChild(tbMeta);
+    tbRallyBtn = tbMeta.querySelector('#apTeamRally'); tbBoopBtn = tbMeta.querySelector('#apTeamBoop');
+    tbRallyBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); tbRallyCall(true); });
+    tbBoopBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); tbHumanBoop('boop'); });
+    tbPtr = document.createElement('div'); tbPtr.id = 'apTeamPtr'; tbPtr.className = 'hidden';
+    tbPtr.innerHTML = '<span class="apPtrArrow">⬆️</span><span class="apPtrTxt">🤖 Boss at the Park!</span>';
+    hud.appendChild(tbPtr);
+    tbBanner = document.createElement('div'); tbBanner.id = 'apTeamBanner'; tbBanner.className = 'hidden'; hud.appendChild(tbBanner);
+  }
+  let tbBannerT = 0;
+  function tbShowBanner(html, secs = 4.5) { tbBuildUi(); tbBanner.innerHTML = html; tbBanner.classList.remove('hidden'); tbBannerT = secs; }
+  function tbChime() { sfx('clink'); setTimeout(() => sfx('pop'), 90); }
+
+  function tbUpdateHud(dt) {
+    tbBuildUi();
+    if (tbBannerT > 0) { tbBannerT -= dt; if (tbBannerT <= 0) tbBanner.classList.add('hidden'); }
+    const on = tbOnline(), b = A.boss;
+    const showTeam = on && !!b && !bossBar.classList.contains('hidden');
+    tbMeta.classList.toggle('hidden', !showTeam);
+    bossBar.classList.toggle('apTeam', showTeam);
+    if (showTeam) {
+      const n = tbPlayers();
+      const el = tbMeta.querySelector('#apTeamN'); if (el) el.textContent = '👥 ' + n + (n === 1 ? ' Player' : ' Players');
+      tbBoopBtn.classList.toggle('hidden', !(humanRole() && b.alive && dist(cat.pos.x, cat.pos.z, b.x, b.z) < 3.4));
+    }
+    // rally pointer for friends away from the park (visual only — never moves the player)
+    if (TB.rallyT > 0) TB.rallyT -= dt;
+    const inPark = W.areaOf(cat.pos.x, cat.pos.z) === 'park';
+    const showPtr = on && TB.rallyT > 0 && !!b && b.alive && !inPark && playing();
+    tbPtr.classList.toggle('hidden', !showPtr);
+    if (showPtr) {
+      const tx = b.x, tz = b.z;
+      const want = Math.atan2(tx - cat.pos.x, tz - cat.pos.z);
+      let rel = want - cat.yaw; while (rel > Math.PI) rel -= Math.PI * 2; while (rel < -Math.PI) rel += Math.PI * 2;
+      const ar = tbPtr.querySelector('.apPtrArrow'); if (ar) ar.style.transform = 'rotate(' + (-rel) + 'rad)';
+      const tx2 = tbPtr.querySelector('.apPtrTxt'); if (tx2) tx2.textContent = '🤖 Boss at the Park! ' + Math.round(dist(cat.pos.x, cat.pos.z, tx, tz)) + ' m';
+    }
+  }
+  function tbRallyCall(manual) {
+    if (!tbOnline() || !A.boss || !A.boss.alive) return;
+    tbSend('boss_rally', { rid: A.boss.rid || 0, name: tbName(), x: tbR2(A.boss.x), z: tbR2(A.boss.z) });
+    tbRallyShow(tbName(), true);
+    if (manual) sfx('clink');
+  }
+  function tbRallyShow(name, mine) {
+    TB.rallyT = 25;
+    const inPark = W.areaOf(cat.pos.x, cat.pos.z) === 'park';
+    if (mine) toast('📣 Team called to the Park!', 2);
+    else { toast('📣 ' + name + ' started the Team Boss fight! ' + (inPark ? 'Help boop the Big Robo-Vac!' : 'Head to the Park!'), 3.5); sfx('clink'); }
+  }
+
+  // ---- contribution / combo tracking (host) ----
+  function tbNoteHit(pid, name, dmg) {
+    if (!pid) return;
+    TB.parts.add(pid);
+    const c = TB.contrib[pid] = TB.contrib[pid] || { name: name || 'Friend', dmg: 0, hits: 0 };
+    c.dmg += dmg; c.hits++; if (name) c.name = name;
+    const now = performance.now() / 1000;
+    TB.recent = TB.recent.filter(h => now - h.t < TB_COMBO_WIN);
+    const others = new Set(TB.recent.filter(h => h.pid !== pid).map(h => h.pid));
+    TB.recent.push({ pid, t: now });
+    if (others.size >= 1 && now > TB.comboCd) {
+      TB.comboCd = now + 4;
+      const bonus = Math.max(4, Math.round((A.boss ? A.boss.max : 100) * 0.04));
+      tbComboShow();
+      tbSend('boss_combo', { rid: A.boss ? A.boss.rid : 0 });
+      if (A.boss && A.boss.alive) { A.boss.hp = Math.max(0, A.boss.hp - bonus); updateBossBar(); if (A.boss.hp <= 0) defeatBoss(); }
+      TB.sendAt = 0;
+    }
+  }
+  function tbComboShow() { tbShowBanner('<b>⚡ TEAM COMBO!</b> +Bonus Damage!', 2.2); tbChime(); }
+
+  // ---- damage entry point used by every local attack ----
+  function tbLocalHit(n, ico, kind, npc) {
+    if (!tbOnline()) return false;
+    const b = A.boss; if (!b || !b.alive) return false;
+    if (tbIsHost()) {
+      tbApplyDamage(n, ico, npc ? null : tbPid(), npc ? null : tbName(), kind);
+    } else {
+      // optimistic local feedback; the host applies the real damage and sends back the HP
+      b.hitCd = 0.25; spark(b.x, 2.3, b.z, ico); burst(b.x, 1.0, b.z, '#fff3a0', 1.8); sfx('boing');
+      tbSend('boss_hit', { rid: b.rid || 0, dmg: n, byName: tbName(), kind: kind || 'hit', ico, npc: npc ? 1 : 0 });
+    }
+    return true;
+  }
+  function tbApplyDamage(n, ico, pid, name, kind) {
+    const b = A.boss; if (!b || !b.alive) return;
+    n = Math.max(0, Math.min(60, +n || 0));
+    b.hp = Math.max(0, b.hp - n); b.hitCd = 0.25; updateBossBar();
+    spark(b.x, 2.3, b.z, ico); burst(b.x, 1.0, b.z, '#fff3a0', 1.8); sfx('boing');
+    if (pid) tbNoteHit(pid, name, n);
+    tbSend('boss_fx', { rid: b.rid || 0, ico, by: pid || null });
+    if (b.hp <= 0) defeatBoss();
+    TB.sendAt = 0;
+  }
+
+  // ---- spawn / defeat hooks ----
+  function tbOnSpawn(b) {
+    if (!tbOnline()) return;
+    TB.rid++; b.rid = TB.rid; b.baseMax = 100;
+    TB.n = tbPlayers(); b.max = tbScaledMax(100, TB.n); b.hp = b.max;
+    TB.parts = new Set(); TB.contrib = {}; TB.recent = [];
+    TB.seenRid.add(b.rid);
+    updateBossBar();
+    TB.sendAt = 0;
+    if (tbIsHost()) tbRallyCall(false);
+  }
+  function tbOnDefeat(b) {
+    if (!tbOnline()) return false;
+    TB.parts.add(tbPid());
+    const names = tbTeamNames();
+    TB.wonRid.add(b.rid || 0);
+    tbSend('boss_defeat', { rid: b.rid || 0, names, cd: 75 });
+    tbTeamVictory(b.rid || 0, names, true);
+    TB.sendAt = 0;
+    return true;
+  }
+  function tbTeamNames() {
+    const out = [];
+    const M = mpRef();
+    for (const pid of TB.parts) {
+      if (M && pid === M.pid) out.push(tbName());
+      else if (TB.contrib[pid]) out.push(TB.contrib[pid].name);
+      else { const r = M && M.remotes && M.remotes.get(pid); if (r && r.name) out.push(r.name); }
+    }
+    return out.slice(0, 6);
+  }
+  function tbTeamVictory(rid, names, hostSelf = false) {
+    if (TB.rewarded.has(rid)) return;
+    TB.rewarded.add(rid); if (TB.rewarded.size > 30) TB.rewarded = new Set([...TB.rewarded].slice(-15));
+    if (!hostSelf) { coins(75); xp(3); S.bossWins = (S.bossWins || 0) + 1; persist(); }   // same boss reward the host already got locally
+    coins(TB_TEAM_COINS);
+    const list = (names && names.length) ? '<small>Team helpers: ' + names.map(s => String(s).replace(/[<>&]/g, '')).join(', ') + ' 💖</small>' : '';
+    tbShowBanner('<b>🏆 TEAM VICTORY!</b> You beat Big Robo-Vac together!<br>+' + TB_TEAM_COINS + ' 🪙 Team Boss Win!' + (list ? '<br>' + list : ''), 5);
+    sfx('fanfare');
+    for (let i = 0; i < 8; i++) setTimeout(() => { const b = A.boss; const x = b ? b.x : cat.pos.x, z = b ? b.z : cat.pos.z; confetti(x + (Math.random() - 0.5) * 4, 2 + Math.random() * 2, z + (Math.random() - 0.5) * 4, 12); spark(cat.pos.x + (Math.random() - 0.5) * 3, 1.5 + Math.random(), cat.pos.z + (Math.random() - 0.5) * 3, i % 2 ? '🎆' : '💖'); }, i * 180);
+  }
+
+  // ---- snapshots ----
+  function tbBuildSnap() {
+    const b = A.boss;
+    const s = { q: ++TB.seq, h: tbPid(), cd: tbR2(Math.max(0, A.bossCd)), n: tbPlayers(), rid: TB.rid };
+    if (b) {
+      s.b = [tbR2(b.x), tbR2(b.z), tbR2(b.yaw), tbR2(b.hp), tbR2(b.max), b.alive ? 1 : 0, tbR2(b.spawn || 0), tbR2(b.defeatT || 0), b.rid || 0, b.hitCd > 0 ? 1 : 0];
+      s.r = A.rings.map(r => [tbR2(r.x), tbR2(r.z), tbR2(r.r), tbR2(r.warn)]);
+    }
+    return s;
+  }
+  function tbHostPublish() {
+    const now = performance.now();
+    if (now < TB.sendAt) return;
+    TB.sendAt = now + TB_SNAP_MS;
+    tbSend('boss_snap', { s: tbBuildSnap() });
+  }
+  function tbMakeRing(x, z) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 40), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.05, z); scene.add(ring);
+    return { o: ring, x, z, r: 1.0, warn: 0.9, hit: false };
+  }
+  function tbSpawnRemote(x, z, rid) {
+    if (A.boss) removeBoss();
+    const M = makeBossMesh(); M.g.position.set(x, 0, z); M.g.scale.setScalar(0.01); scene.add(M.g);
+    loadRoboVac();
+    A.boss = { ...M, x, z, hp: 100, max: 100, alive: true, t: 0, atkT: 3.2, hitCd: 0, yaw: 0, spawn: 0.6, helpers: [], helpT: 1.5, vx: 0, vz: 0, rid };
+    applyMeshyBoss(A.boss);
+    bossBar.classList.remove('hidden'); updateBossBar();
+    if (!TB.quietSpawn) { sfx('fanfare'); toast('👑 Team Boss Showdown! Boop the Big Robo-Vac together!', 3); confetti(x, 1.5, z, 20); }
+  }
+  function tbApplySnapState(s, snap) {
+    // create / remove to match the host
+    if (!s) { if (A.boss && !A.boss.alive && A.boss.defeatT < 3.8) { /* let local defeat animation finish */ } else if (A.boss) removeBoss(); for (const r of A.rings) scene.remove(r.o); A.rings.length = 0; return; }
+    const [x, z, yaw, hp, max, alive, spawn, defeatT, rid, flash] = s;
+    if (alive) TB.seenRid.add(rid);
+    else if (TB.seenRid.has(rid)) TB.wonRid.add(rid);
+    if (!A.boss || (A.boss.rid || 0) !== rid) { TB.quietSpawn = !alive; tbSpawnRemote(x, z, rid); TB.quietSpawn = false; }
+    const b = A.boss;
+    b.tx = x; b.tz = z; b.tyaw = yaw;
+    if (b.snapInit == null || Math.hypot(b.x - x, b.z - z) > 8) { b.x = x; b.z = z; b.yaw = yaw; b.snapInit = 1; }
+    b.hp = hp; b.max = max; updateBossBar();
+    if (flash) b.hitCd = Math.max(b.hitCd, 0.12);
+    if (b.alive && !alive) {
+      // host says defeated: play the defeat animation locally (rewards arrive via boss_defeat)
+      b.alive = false; b.defeatT = defeatT || 0;
+      if (!b.hatFly) { scene.attach(b.hat); b.hatFly = { vy: 5, vx: 1.5, vz: 0.8 }; }
+      confetti(b.x, 1.8, b.z, 40);
+    }
+    if (!alive) b.defeatT = Math.max(b.defeatT || 0, defeatT || 0);
+    // rings: mirror host rings by index
+    const rr = Array.isArray(snap.r) ? snap.r : [];
+    while (A.rings.length > rr.length) { const r = A.rings.pop(); scene.remove(r.o); }
+    while (A.rings.length < rr.length) A.rings.push(tbMakeRing(rr[A.rings.length][0], rr[A.rings.length][1]));
+    rr.forEach((q, i) => { const r = A.rings[i]; r.x = q[0]; r.z = q[1]; r.r = q[2]; r.warn = q[3]; r.o.position.set(r.x, 0.05, r.z); });
+  }
+  function tbFollowerTick(dt) {
+    if (A.bossCd > 0) A.bossCd -= dt;
+    // bell: ask the host to start the fight
+    if (A.bell) {
+      const bl = A.bell; bl.cool = Math.max(0, bl.cool - dt); bl.g.visible = true;
+      bl.bell.rotation.z = Math.sin(A.t * 3) * 0.08;
+      const near = dist(cat.pos.x, cat.pos.z, bl.x, bl.z) < 1.5;
+      if (near && !bl.near && bl.cool <= 0 && !(A.boss && A.boss.alive)) {
+        bl.cool = 4;
+        if (A.bossCd > 0.5) toast('🤖 Robo-Vac is recharging… ' + Math.ceil(A.bossCd) + 's', 1.6);
+        else tbSend('boss_start', { name: tbName() });
+      }
+      bl.near = near;
+    }
+    // late joiner: ask for the current boss state until we hear from the host
+    if (!TB.snapHost || performance.now() - TB.lastSnapAt > 3000) {
+      const now = performance.now();
+      if (now > TB.reqAt) { TB.reqAt = now + 1500; tbSend('boss_req', {}); }
+      if (TB.snapHost && performance.now() - TB.lastSnapAt > 6000) TB.snapHost = null;
+    }
+    const b = A.boss;
+    // rings animate + gentle cartoon bump locally (never a loss)
+    for (let i = A.rings.length - 1; i >= 0; i--) {
+      const r = A.rings[i];
+      if (r.warn > 0) { r.o.material.opacity = 0.35 + Math.sin(A.t * 14) * 0.2; continue; }
+      r.o.scale.setScalar(Math.max(0.01, r.r)); r.o.material.color.set('#ff9ad5'); r.o.material.opacity = Math.max(0, 0.7 - r.r / 9);
+      const d = dist(cat.pos.x, cat.pos.z, r.x, r.z);
+      if (!r.hit && Math.abs(d - r.r) < 0.45 && cat.pos.y < 1.2) { r.hit = true; if (cat.grounded) { cat.vy = 2.6; cat.grounded = false; } spark(cat.pos.x, cat.pos.y + 0.9, cat.pos.z, '💫'); sfx('boing'); }
+    }
+    if (!b) { bossBar.classList.toggle('hidden', true); return; }
+    b.t += dt;
+    // smooth interpolation toward the latest host state
+    const k = Math.min(1, dt * 9);
+    if (b.tx != null) { b.x += (b.tx - b.x) * k; b.z += (b.tz - b.z) * k; }
+    if (b.tyaw != null) { let d = b.tyaw - b.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; b.yaw += d * Math.min(1, dt * 7); }
+    const inPark = W.areaOf(cat.pos.x, cat.pos.z) === 'park';
+    const dp = dist(cat.pos.x, cat.pos.z, b.x, b.z);
+    bossBar.classList.toggle('hidden', !(b.alive && (inPark || dp < 30 || tbOnline())));
+    if (b.spawn > 0) { b.spawn -= dt; b.g.scale.setScalar(Math.max(0.01, 1 - b.spawn / 0.6)); }
+    b.bumper.rotation.z += dt * 2.5; b.shield.rotation.z += dt * 1.2; b.shield2.rotation.z -= dt * 0.9;
+    b.g.position.y = Math.abs(Math.sin(b.t * 4)) * 0.06;
+    if (!b.alive) {
+      b.defeatT = (b.defeatT || 0) + dt;
+      if (b.hatFly) { const h = b.hatFly; h.vy -= 10 * dt; b.hat.position.x += h.vx * dt; b.hat.position.y += h.vy * dt; b.hat.position.z += h.vz * dt; b.hat.rotation.z += dt * 5; if (b.hat.position.y < 0.1) { b.hat.position.y = 0.1; h.vy = 0; h.vx = 0; h.vz = 0; } }
+      b.g.rotation.z = Math.sin(b.defeatT * 10) * 0.15 * Math.max(0, 1 - b.defeatT / 2);
+      const kk = Math.max(0.01, 1 - Math.max(0, b.defeatT - 2.5) / 1.2); b.g.scale.setScalar(kk); if (b.hat) b.hat.scale.setScalar(kk);
+      return;
+    }
+    if (b.hitCd > 0) { b.hitCd -= dt; b.body.material.emissive.set('#ffffff'); b.body.material.emissiveIntensity = 0.6; if (b.meshyMats) for (const mm of b.meshyMats) { mm.emissive.set('#ffffff'); mm.emissiveIntensity = 0.45; } }
+    else { b.body.material.emissive.set('#000000'); if (b.meshyMats) for (const mm of b.meshyMats) mm.emissive.set('#000000'); }
+    b.g.position.x = b.x; b.g.position.z = b.z; b.g.rotation.y = b.yaw;
+    // sister helpers on followers still dart in and bonk (their bonk is relayed to the host as damage)
+  }
+
+  // follower sister helpers: reuse the same helper logic but route damage to the host
+  function tbFollowerHelpers(dt) {
+    const b = A.boss; if (!b || !b.alive) return;
+    const inPark = W.areaOf(cat.pos.x, cat.pos.z) === 'park';
+    b.helpT -= dt;
+    if (b.helpT <= 0 && inPark) {
+      b.helpT = 2.6;
+      for (const m of sisterNpcs().filter(n => dist(n.pos.x, n.pos.z, b.x, b.z) < 16)) { if (m.social || m.hop || m.acHeld) continue; m.apHelp = { t: 0, phase: 'go' }; }
+    }
+    for (const m of sisterNpcs()) {
+      const h = m.apHelp; if (!h) continue;
+      if (!b.alive || m.social || m.acHeld) { m.apHelp = null; continue; }
+      h.t += dt;
+      if (h.phase === 'go') {
+        const a = Math.atan2(m.pos.x - b.x, m.pos.z - b.z), gx = b.x + Math.sin(a) * 1.6, gz = b.z + Math.cos(a) * 1.6;
+        steer(m, gx, gz, 3.2, dt);
+        if (dist(m.pos.x, m.pos.z, b.x, b.z) < 2.0) { h.phase = 'bonk'; h.t = 0; spark(m.pos.x, m.pos.y + 1.0, m.pos.z, '💪'); }
+        if (h.t > 6) m.apHelp = null;
+      } else if (h.t > 0.8) { m.apHelp = null; }
+    }
+  }
+
+  // ---- network events ----
+  function tbOnEvent(ev, p) {
+    if (!p || typeof p !== 'object' || !tbOnline()) return;
+    const M = mpRef();
+    if (ev === 'boss_snap') {
+      const s = p.s; if (!s || typeof s !== 'object') return;
+      if (tbIsHost() && TB.wasHost !== false) return;
+      const ids = M.roomPlayers ? M.roomPlayers() : [];
+      if (TB.snapHost && TB.snapHost !== p.pid && ids.includes(TB.snapHost)) return;
+      if (p.pid === TB.snapHost && s.q <= TB.lastSnapSeq) return;
+      if (p.pid !== TB.snapHost) TB.lastSnapSeq = -1;
+      TB.snapHost = p.pid; TB.lastSnapSeq = s.q; TB.lastSnapAt = performance.now();
+      if (Number.isFinite(s.cd)) A.bossCd = s.cd;
+      if (Number.isFinite(s.rid)) TB.rid = Math.max(TB.rid, s.rid);
+      tbApplySnapState(s.b || null, s);
+    } else if (ev === 'boss_hit') {
+      if (!tbIsHost()) return;
+      const b = A.boss; if (!b || !b.alive) return;
+      tbApplyDamage(p.dmg, typeof p.ico === 'string' ? p.ico.slice(0, 4) : '✨', p.npc ? null : p.pid, String(p.byName || 'Friend').slice(0, 18), p.kind);
+    } else if (ev === 'boss_fx') {
+      const b = A.boss; if (!b) return;
+      if (p.by === M.pid) return;
+      spark(b.x, 2.3, b.z, typeof p.ico === 'string' ? p.ico.slice(0, 4) : '✨'); b.hitCd = Math.max(b.hitCd, 0.2);
+    } else if (ev === 'boss_combo') {
+      tbComboShow();
+    } else if (ev === 'boss_start') {
+      if (!tbIsHost()) return;
+      if (!(A.boss && A.boss.alive) && A.bossCd <= 0) spawnBoss();
+      TB.sendAt = 0;
+    } else if (ev === 'boss_req') {
+      if (tbIsHost()) { TB.sendAt = 0; tbSend('boss_snap', { s: tbBuildSnap() }); }
+    } else if (ev === 'boss_rally') {
+      tbRallyShow(String(p.name || 'A friend').slice(0, 18), false);
+    } else if (ev === 'boss_defeat') {
+      if (Number.isFinite(p.cd)) A.bossCd = p.cd;
+      const rid = p.rid || 0;
+      if (TB.seenRid.has(rid) || TB.wonRid.has(rid)) tbTeamVictory(rid, Array.isArray(p.names) ? p.names : []);
+    }
+  }
+
+  // ---- per-frame driver ----
+  function tbFrame(dt) {
+    const on = tbOnline();
+    if (!on) {
+      if (TB.wasOnline) { TB.wasOnline = false; TB.wasHost = null; TB.snapHost = null; TB.rallyT = 0; if (A.boss) { A.boss.tx = null; } }
+      tbUpdateHud(dt);
+      return false;
+    }
+    if (!TB.wasOnline) { TB.wasOnline = true; TB.reqAt = 0; }
+    const host = tbIsHost();
+    if (TB.wasHost === null) TB.wasHost = host;
+    if (host && TB.wasHost === false) {
+      // failover: keep simulating from exactly what we were rendering (HP, position) — no reset
+      TB.snapHost = mpRef().pid; TB.sendAt = 0;
+      if (A.boss) { A.boss.tx = null; A.boss.rid = A.boss.rid || ++TB.rid; A.boss.baseMax = A.boss.baseMax || 100; for (const r of A.rings) r.hit = true; }
+      tbSend('boss_req', {});
+    }
+    TB.wasHost = host;
+    if (host) { tbScaleForRoom(A.boss); tbHostPublish(); tbUpdateHud(dt); return false; }
+    tbFollowerTick(dt);
+    tbFollowerHelpers(dt);
+    tbUpdateHud(dt);
+    return true;
+  }
+
+  // ---- playable Catcher (Net) / Police (Arrest) helping boop the boss ----
+  function tbHumanBoop(kind) {
+    const b = A.boss; if (!b || !b.alive || !tbOnline()) return false;
+    if (dist(cat.pos.x, cat.pos.z, b.x, b.z) > 3.6) return false;
+    if (TB.boopCd > 0) return false; TB.boopCd = 0.6;
+    damageBoss(kind === 'net' ? 10 : 9, kind === 'net' ? '🥅' : '⭐', kind);
+    return true;
+  }
+  document.addEventListener('pointerdown', e => {
+    try {
+      const t = e.target && e.target.closest && e.target.closest('#pcNet, #polArrest');
+      if (!t || !humanRole()) return;
+      tbHumanBoop(t.id === 'pcNet' ? 'net' : 'arrest');
+    } catch (err) {}
+  }, true);
 
   // ------------------------------------------------------------------ 3) super moves + trails
   const NEED = { pounce: 1, spin: 2, wave: 3 };
@@ -544,7 +946,7 @@ export function initActionPack(api) {
       if (freeSpot(nx, nz, 0.4)) { c.x = nx; c.z = nz; }
       c.apStun = Math.max(c.apStun || 0, 2.5); spark(c.x, 2.0, c.z, ico);
     }
-    if (A.boss && A.boss.alive && dist(cat.pos.x, cat.pos.z, A.boss.x, A.boss.z) < r + 1.2) damageBoss(dmg, ico);
+    if (A.boss && A.boss.alive && dist(cat.pos.x, cat.pos.z, A.boss.x, A.boss.z) < r + 1.2) damageBoss(dmg, ico, 'super');
     for (const tg of A.targets) if (tg.up && dist(cat.pos.x, cat.pos.z, tg.x, tg.z) < r) popTarget(tg);
     if (pops) for (const b of A.balloons) if (b.alive && dist(cat.pos.x, cat.pos.z, b.x, b.z) < r) popBalloon(b);
     for (const b of A.balloons) if (!pops && b.alive && dist(cat.pos.x, cat.pos.z, b.x, b.z) < r * 0.6) popBalloon(b);
@@ -772,11 +1174,11 @@ export function initActionPack(api) {
   function onClaw() {
     const b = A.boss; if (!b || !b.alive) return;
     const dx = b.x - cat.pos.x, dz = b.z - cat.pos.z, d = Math.hypot(dx, dz);
-    if (d < 2.6) { const [fx, fz] = fwd(); if ((dx * fx + dz * fz) / (d || 1) > -0.2) damageBoss(12, '🐾'); }
+    if (d < 2.6) { const [fx, fz] = fwd(); if ((dx * fx + dz * fz) / (d || 1) > -0.2) damageBoss(12, '🐾', 'claw'); }
   }
 
   window.__actionPack = {
-    A, S, flick, toggleAmmo, superMove, toggleSquad, cycleTrail, spawnBoss, damageBoss, defeatBoss, removeBoss,
+    A, S, flick, toggleAmmo, superMove, toggleSquad, cycleTrail, spawnBoss, damageBoss, defeatBoss, removeBoss, teamBoss: { TB, onEvent: (ev, p) => tbOnEvent(ev, p), online: tbOnline, isHost: tbIsHost, hostId: tbHostId },
     TRAILS, level, build,
     state: () => ({
       ammo: A.ammo, flicks: A.flicks.length, cd: { ...A.cd }, squad: A.squad, squadN: A.squadList.length, trailOn: A.trailOn, trailStyle: A.trailStyle, prints: A.prints.length,
