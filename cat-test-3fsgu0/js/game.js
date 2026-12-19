@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218vm';
-import { createCatcherNav } from './nav.js?v=20261218vm';
-import { createLights } from './lights.js?v=20261218vm';
-import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218vm';
-import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218vm';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218vm';
-import { initActionPack } from './action_pack.js?v=20261218vm';
-import { createNpcLife } from './npc_life.js?v=20261218vm';
-import { initPolice } from './police.js?v=20261218vm';
-import { initPlayableCatcher } from './playable_catcher.js?v=20261218vm';
+import { createWorld } from './world.js?v=20261218vw';
+import { createCatcherNav } from './nav.js?v=20261218vw';
+import { createLights } from './lights.js?v=20261218vw';
+import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218vw';
+import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218vw';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218vw';
+import { initActionPack } from './action_pack.js?v=20261218vw';
+import { createNpcLife } from './npc_life.js?v=20261218vw';
+import { initPolice } from './police.js?v=20261218vw';
+import { initPlayableCatcher } from './playable_catcher.js?v=20261218vw';
 let npcLife = null;
 //-----------------------------------------------------
 // Settings / persistence (namespaced so it never collides with other games)
@@ -6374,6 +6374,77 @@ function freeCage() {
 }
 function makeHideoutSafe() { try { makeHideout(); } catch (e) {} }
 
+// Shared realistic 5-spoke spinning wheel assembly (dark rubber tire + dark-silver alloy spokes, optional steering pivot)
+function makeSpinWheel(r = 0.36, w = 0.24, steer = false) {
+  const pivot = new THREE.Group();
+  const spin = new THREE.Group();
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#22252c', roughness: 0.88, metalness: 0.05 });
+  const barrelMat = new THREE.MeshStandardMaterial({ color: '#2d333e', roughness: 0.55, metalness: 0.35 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: '#7a8494', roughness: 0.38, metalness: 0.55 });
+  const spokeMat = new THREE.MeshStandardMaterial({ color: '#b8c2d0', roughness: 0.32, metalness: 0.62 });
+  const capMat = new THREE.MeshStandardMaterial({ color: '#3d4554', roughness: 0.4, metalness: 0.55 });
+  const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 20), tireMat);
+  tire.rotation.z = Math.PI / 2; tire.castShadow = true; spin.add(tire);
+  const rimLip = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.68, r * 0.68, w + 0.004, 18), rimMat);
+  rimLip.rotation.z = Math.PI / 2; spin.add(rimLip);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.61, r * 0.61, w + 0.008, 16), barrelMat);
+  barrel.rotation.z = Math.PI / 2; spin.add(barrel);
+  for (let k = 0; k < 5; k++) {
+    const a = (k * Math.PI * 2) / 5;
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(w + 0.014, r * 0.54, r * 0.13), spokeMat);
+    sp.position.set(0, Math.cos(a) * r * 0.34, Math.sin(a) * r * 0.34);
+    sp.rotation.x = a;
+    spin.add(sp);
+  }
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.17, r * 0.17, w + 0.016, 12), capMat);
+  cap.rotation.z = Math.PI / 2; spin.add(cap);
+  if (steer) spin.userData.steerPivot = pivot;
+  pivot.add(spin);
+  return { pivot, spin };
+}
+
+// Flush-fit 4 spinning 5-spoke wheels onto models/van.glb (exact decoded GLB wheel well coordinates)
+function attachVanWheels(v) {
+  if (!v) return [];
+  if (v.userData.wheelGroup) v.remove(v.userData.wheelGroup);
+  const wg = new THREE.Group();
+  const spins = [];
+  const r = 0.36, w = 0.24;
+  // Exact per-wheel X/Z matched to van.glb's 4 wheel wells (outer tire face sits ~1.8 cm outside baked tire, flush & zero z-fighting)
+  const specs = [
+    [-0.94,  r,  1.37, true],   // FL
+    [ 0.885, r,  1.35, true],   // FR
+    [-0.85,  r, -1.45, false],  // RL
+    [ 0.835, r, -1.45, false],  // RR
+  ];
+  for (const [wx, wy, wz, steer] of specs) {
+    const wh = makeSpinWheel(r, w, steer);
+    wh.pivot.position.set(wx, wy, wz);
+    wg.add(wh.pivot);
+    spins.push(wh.spin);
+  }
+  v.add(wg);
+  v.userData.wheelGroup = wg;
+  v.userData.wheels = spins;
+  v.userData.wheelR = r;
+  return spins;
+}
+
+function spinVehicleWheels(obj, dist, steerAng = 0, dt = 0.016) {
+  const wl = obj && obj.userData && obj.userData.wheels;
+  if (!wl || !wl.length) return;
+  const r = (obj.userData && obj.userData.wheelR) || 0.36;
+  const spin = Math.abs(dist) > 1e-4 ? (dist / r) : 0;
+  const st = Math.max(-0.36, Math.min(0.36, steerAng || 0));
+  const sa = Math.min(1, dt * 10);
+  for (const w of wl) {
+    if (!w || !w.rotation) continue;
+    if (spin) w.rotation.x += spin;
+    const sp = w.userData && w.userData.steerPivot;
+    if (sp) sp.rotation.y += (st - sp.rotation.y) * sa;
+  }
+}
+
 function makeHideout() {
   if (HIDE.made) return; HIDE.made = true;
   const ac = W.animalControl;
@@ -6387,14 +6458,13 @@ function makeHideout() {
   const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); vph.add(cab);
   const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; vph.add(vs);
   const vanWheels = [];
-  const mkWheelSpin = (sx, sz, r = 0.38, w = 0.3, xOff = 0.95) => {
-    const wg = new THREE.Group(); wg.position.set(sx * xOff, r, sz);
-    const wh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), primMat('#2b2d34')); wh.rotation.z = Math.PI / 2; wg.add(wh);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.48, r * 0.48, w + 0.01, 12), primMat('#4b5260')); hub.rotation.z = Math.PI / 2; wg.add(hub);
-    return wg;
-  };
-  for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wg = mkWheelSpin(sx, sz); vph.add(wg); vanWheels.push(wg); }
-  v.userData.wheels = vanWheels;
+  for (const [sx, sz] of [[-1, -1.45], [1, -1.45], [-1, 1.36], [1, 1.36]]) {
+    const wh = makeSpinWheel(0.36, 0.24, sz > 0);
+    wh.pivot.position.set(sx * 0.9, 0.36, sz);
+    vph.add(wh.pivot);
+    vanWheels.push(wh.spin);
+  }
+  v.userData.wheels = vanWheels; v.userData.wheelR = 0.36;
   v.add(vph); v.position.set(vx, 0, vz); v.rotation.y = Math.PI / 2; g.add(v);
   if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
     const vm = gl.scene.clone(true);
@@ -6403,13 +6473,11 @@ function makeHideout() {
     vm.scale.setScalar(sc); vm.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(vm);
     vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
-    const glbWheels = [];
     vm.traverse(n => {
       if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; }
-      if (/wheel|tire|tyre/i.test(n.name || '')) glbWheels.push(n);
     });
     v.remove(vph); v.add(vm); v.userData.loaded = true;
-    v.userData.wheels = glbWheels.length >= 2 ? glbWheels : [];
+    attachVanWheels(v);
   }).catch(() => {});
   if (W.addSolid) HIDE.vanSolid = W.addSolid(vx - 2.4, vx + 2.4, vz - 1.15, vz + 1.15, 2.2);   // kept so the playable catcher can drive this van
   HIDE.vanSolidH = 2.2;
@@ -7004,9 +7072,11 @@ function vanDriveToward(V, tx, tz, dt, isLast = false, maxSpeed = 7.6) {
   const turnK = Math.abs(da) > 1.2 ? 0.05 : Math.abs(da) > 0.55 ? 0.45 : 1;
   const wantSp = ((isLast && dd < 6) ? Math.max(1.6, dd * 1.1) : maxSpeed) * turnK;
   V.speed += (wantSp - V.speed) * Math.min(1, dt * 4.0);
-  V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+  const stepDist = V.speed * dt;
+  V.x += Math.sin(V.yaw) * stepDist; V.z += Math.cos(V.yaw) * stepDist;
   V.obj.position.set(V.x, Math.sin(performance.now() / 80) * (V.speed > 0.3 ? 0.016 : 0), V.z);
   V.obj.rotation.y = V.yaw;
+  spinVehicleWheels(V.obj, stepDist, da * 0.65, dt);
   return Math.hypot(tx - V.x, tz - V.z);
 }
 
@@ -8021,7 +8091,14 @@ function makePatrolVan() {
   const vb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 4.2), primMat('#f4f6f8')); vb.position.y = 1.15; ph.add(vb);
   const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 1.0), new THREE.MeshPhysicalMaterial({ color: '#9fd0ff', roughness: 0.1 })); cab.position.set(0, 1.55, 1.7); ph.add(cab);
   const vs = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 4.22), trim); vs.position.y = 1.0; ph.add(vs);
-  for (const [sx, sz] of [[-1, -1.3], [1, -1.3], [-1, 1.4], [1, 1.4]]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 16), primMat('#333')); wh.rotation.z = Math.PI / 2; wh.position.set(sx * 0.95, 0.38, sz); ph.add(wh); }
+  const pWheels = [];
+  for (const [sx, sz] of [[-1, -1.45], [1, -1.45], [-1, 1.36], [1, 1.36]]) {
+    const wh = makeSpinWheel(0.36, 0.24, sz > 0);
+    wh.pivot.position.set(sx * 0.9, 0.36, sz);
+    ph.add(wh.pivot);
+    pWheels.push(wh.spin);
+  }
+  v.userData.wheels = pWheels; v.userData.wheelR = 0.36;
   v.add(ph); v.position.set(VAN_PATROL.x, 0, VAN_PATROL.z); v.rotation.y = VAN_PATROL.yaw; scene.add(v); VAN_PATROL.obj = v;
   if (ACT_MODELS.van && ACT_MODELS.van.glb) actGlb(ACT_MODELS.van.glb).then(gl => {
     const vm = gl.scene.clone(true);
@@ -8032,6 +8109,7 @@ function makePatrolVan() {
     vm.position.set(-(b2.min.x + b2.max.x) * 0.5, -b2.min.y, -(b2.min.z + b2.max.z) * 0.5);
     vm.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
     v.remove(ph); v.add(vm); v.userData.loaded = true;
+    attachVanWheels(v);
   }).catch(() => {});
 }
 
@@ -8088,12 +8166,14 @@ function updatePatrolVan(dt) {
     return;
   }
 
+  let patrolSteer = 0, patrolMoved = 0;
   if (V.state === 'drive') {
     if (vanForwardBlocked(V)) {
       // Smooth full safety brake whenever a pet, catcher, or carrier is ahead!
       V.braked = true;
       V.speed = Math.max(0, V.speed - dt * 11);
-      V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+      patrolMoved = V.speed * dt;
+      V.x += Math.sin(V.yaw) * patrolMoved; V.z += Math.cos(V.yaw) * patrolMoved;
     } else {
       const [tx, tz] = VAN_ROUTE[V.wp];
       const dx = tx - V.x, dz = tz - V.z, d = Math.hypot(dx, dz);
@@ -8102,9 +8182,11 @@ function updatePatrolVan(dt) {
         const wantYaw = Math.atan2(dx, dz);
         let da = wantYaw - V.yaw; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
         V.yaw += da * Math.min(1, dt * 4.5);
+        patrolSteer = da * 0.65;
         const maxSp = isCalm() ? 3.2 : (Math.abs(da) > 0.45 ? 3.4 : 5.2);
         V.speed += (maxSp - V.speed) * Math.min(1, dt * 2.8);
-        V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+        patrolMoved = V.speed * dt;
+        V.x += Math.sin(V.yaw) * patrolMoved; V.z += Math.cos(V.yaw) * patrolMoved;
       }
     }
     // Spot the player outdoors -> pull up and smoothly brake to a complete stop before officer steps out!
@@ -8114,7 +8196,8 @@ function updatePatrolVan(dt) {
     }
   } else if (V.state === 'braking') {
     V.speed = Math.max(0, V.speed - dt * 8.5);
-    V.x += Math.sin(V.yaw) * V.speed * dt; V.z += Math.cos(V.yaw) * V.speed * dt;
+    patrolMoved = V.speed * dt;
+    V.x += Math.sin(V.yaw) * patrolMoved; V.z += Math.cos(V.yaw) * patrolMoved;
     V.t += dt;
     if (V.speed <= 0.08 || V.t > 1.2) {
       V.state = 'stopped'; V.speed = 0; V.t = 0;
@@ -8133,6 +8216,7 @@ function updatePatrolVan(dt) {
   }
   V.obj.position.set(V.x, Math.sin(performance.now() / 90) * (V.speed > 0.3 ? 0.015 : 0), V.z);
   V.obj.rotation.y = V.yaw;
+  spinVehicleWheels(V.obj, patrolMoved, patrolSteer, dt);
   vanPushOutOBB(V);
 }
 window.__acts.VAN_PATROL = VAN_PATROL;
@@ -9173,6 +9257,7 @@ function acsFollowerTick(dt) {
           vx = l1.s.van[0] + (l1.s.van[0] - l0.s.van[0]) / span * ex; vz = l1.s.van[1] + (l1.s.van[1] - l0.s.van[1]) / span * ex;
         }
       }
+      const ox = V.x, oz = V.z, oyaw = V.yaw;
       const jk = Math.hypot(vx - V.x, vz - V.z) > 8 ? 1 : Math.min(1, dt * 30);
       V.x += (vx - V.x) * jk; V.z += (vz - V.z) * jk;
       V.yaw = acsLerpAng(V.yaw, v[2], Math.min(1, dt * 14));
@@ -9181,6 +9266,10 @@ function acsFollowerTick(dt) {
       V.carrier = v[8] ? acsByNid(v[8]) : null;
       V.obj.visible = !!v[4];
       V.obj.position.set(V.x, 0, V.z); V.obj.rotation.y = V.yaw;
+      const mdx = V.x - ox, mdz = V.z - oz;
+      const mfwd = mdx * Math.sin(V.yaw) + mdz * Math.cos(V.yaw);
+      let mda = v[2] - oyaw; while (mda > Math.PI) mda -= Math.PI * 2; while (mda < -Math.PI) mda += Math.PI * 2;
+      spinVehicleWheels(V.obj, Math.abs(mfwd) > 1e-4 ? mfwd : 0, Math.abs(mfwd) > 1e-4 ? mda * 0.8 : 0, dt);
       vanPushOutOBB(V);
     }
   }
@@ -9286,7 +9375,7 @@ try {
   initPlayableCatcher({
     THREE, scene, camera, cat, W, input, keyAxis, chip, spawnHeart, sfx, save, persist, tone, accessories, collarGroup,
     makePerson, personAnim, makeCarrier, actGlb, labelSprite, napSpots, stopNap, catName, setPlaying: v => { playing = v; }, napOn: () => nap.on, makeHideout, HIDE, CATCH, allPreyAnimals, playableCatcherPrey, animalCatchable, setAnimalPos, animalVisible,
-    freeCage, cageHasAnimal, worldCoin,
+    freeCage, cageHasAnimal, worldCoin, makeSpinWheel, attachVanWheels, spinVehicleWheels,
     get MP() { return MP; },
     started: () => started, playing: () => playing, myName: () => mpSanitizeName(catName()),
     getBuildPicker: () => buildPicker, setBuildPicker: f => { buildPicker = f; },
