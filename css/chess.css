@@ -11,12 +11,12 @@
 /* ---------- board */
 .cx-stage { margin: 4px 0; }
 .cx-host { width: 100%; display: flex; justify-content: center; }
-.cx-frame { --cxw: min(100%, 520px, max(280px, calc(100dvh - 400px))); position: relative; width: var(--cxw); aspect-ratio: 1; padding: 5.6%; border-radius: 16px; }
+.cx-frame { --cxw: min(100%, 520px, max(280px, calc(100dvh - 400px))); position: relative; width: var(--cxw); aspect-ratio: 1; padding: 5.6%; border-radius: 16px;
+  background: url(../assets/chess/frame.webp) center / 100% 100%, #6b3d1d;
+  box-shadow: inset 0 2px 0 rgba(255,225,170,.45), inset 0 -3px 0 rgba(0,0,0,.45), inset 0 0 0 2px #3b200d, inset 0 0 18px rgba(0,0,0,.45), 0 18px 34px rgba(0,0,0,.55), 0 4px 0 #2a1608; }
 @media (max-width: 760px) {
   body:has(#game-music:not([hidden]):not(.top-right):not(.radio-off)) .cx-frame { --cxw: min(100%, 520px, max(240px, calc(100dvh - 470px))); }
 }
-  background: url(../assets/chess/frame.webp) center / 100% 100%, #6b3d1d;
-  box-shadow: inset 0 2px 0 rgba(255,225,170,.45), inset 0 -3px 0 rgba(0,0,0,.45), inset 0 0 0 2px #3b200d, inset 0 0 18px rgba(0,0,0,.45), 0 18px 34px rgba(0,0,0,.55), 0 4px 0 #2a1608; }
 .cx-board { position: relative; width: 100%; height: 100%; border-radius: 4px; box-shadow: 0 0 0 2px #2d1709, 0 0 0 4px rgba(255,214,150,.35), inset 0 0 0 1px rgba(0,0,0,.4); }
 .cx-sqs { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); border-radius: 3px; overflow: hidden; }
 .cx-sq { position: relative; border: 0; padding: 0; margin: 0; min-width: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; background-size: 400% 400%; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -1px 0 rgba(0,0,0,.12); }
