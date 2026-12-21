@@ -11,7 +11,7 @@ import {
   botReactMs, levelOf, luckyRound, markedWin, masksFor, PICK_IDS, PICK_NAME, pickSeed, roomPick, roomPattern, roundAt, roundSeed, weekId
 } from './logic.js';
 
-const CSS = `.pb{max-width:1040px;margin:0 auto;padding:10px 10px 24px;color:#2b1d55;font-family:Inter,system-ui,sans-serif}
+const CSS = `.pb{max-width:1040px;margin:0 auto;padding:10px 10px 24px;color:#2b1d55;font-family:Inter,system-ui,sans-serif;background:#f6f1ff;border-radius:18px}
 .pb-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}.pb-top h1{font-size:1.25rem;margin:0;flex:1}
 .pb-top a,.pb-ico{border:0;background:#fff;border-radius:12px;min-width:40px;height:40px;display:grid;place-items:center;text-decoration:none;color:inherit;font-weight:800}
 .pb h1 small{display:block;font-weight:600;font-size:.72rem;opacity:.7}

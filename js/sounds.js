@@ -306,11 +306,12 @@ export async function creditsPage(root) {
     if (by) return `https://creativecommons.org/licenses/by/${by[1]}/`;
     return '';
   };
+  const kid = document.body.classList.contains('kid-nolinks');
   const licLink = (t) => {
     const href = licHref(t.license);
-    return href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${esc(t.license)}</a>` : esc(t.license || 'Lone Keem original');
+    return href && !kid ? `<a data-ext-link href="${href}" target="_blank" rel="noopener noreferrer">${esc(t.license)}</a>` : esc(t.license || 'Lone Keem original');
   };
-  const row = (t) => `<li><b>${esc(t.title)}</b> — ${esc(t.artist)} · ${licLink(t)}${t.source ? ` · <a href="${esc(t.source)}" target="_blank" rel="noopener noreferrer">Source</a>` : ''}<br><span class="muted">${esc(creditText(t))}</span></li>`;
+  const row = (t) => `<li><b>${esc(t.title)}</b> — ${esc(t.artist)} · ${licLink(t)}${t.source && !kid ? ` · <a data-ext-link href="${esc(t.source)}" target="_blank" rel="noopener noreferrer">Source</a>` : t.source ? ` · ${esc(t.source.replace(/^https?:\/\//, ''))}` : ''}<br><span class="muted">${esc(creditText(t))}</span></li>`;
   root.innerHTML = `
     <a class="back-link" href="#/settings">← Settings</a>
     <h1 class="page-title">🎵 Kemy Sounds</h1>

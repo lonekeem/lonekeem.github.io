@@ -325,7 +325,7 @@ export function createSearch(ctx) {
         const box = res.querySelector('#s-apple .apple-row'); if (!box || !last || last.q !== r.q) return;
         if (!list.length) { res.querySelector('#s-apple').remove(); return; }
         box.innerHTML = list.map((t) => `<div class="apple-item"><img src="${esc(t.art)}" alt="" loading="lazy"><div class="am"><b>${esc(t.title)}</b><small>${esc(t.artist)} · 30-second preview</small>
-          <audio controls preload="none" src="${esc(t.preview)}" data-apple-preview></audio></div><a class="am-open" href="${esc(t.url)}" target="_blank" rel="noopener">Open in Apple Music ↗</a></div>`).join('') + '<p class="mx-credit">Previews provided courtesy of Apple Music (iTunes Search).</p>';
+          <audio controls preload="none" src="${esc(t.preview)}" data-apple-preview></audio></div><a class="am-open" data-ext-link href="${esc(t.url)}" target="_blank" rel="noopener">Open in Apple Music ↗</a></div>`).join('') + '<p class="mx-credit">Previews provided courtesy of Apple Music (iTunes Search).</p>';
         box.querySelectorAll('audio').forEach((a) => {
           a.addEventListener('play', () => { box.querySelectorAll('audio').forEach((o) => o !== a && o.pause()); dispatchEvent(new CustomEvent('kemy:media-play', { detail: { source: 'apple-preview' } })); dispatchEvent(new CustomEvent('kemy:music', { detail: { source: 'apple-preview', state: 'play' } })); });
           a.addEventListener('pause', () => { dispatchEvent(new CustomEvent('kemy:media-stop', { detail: { source: 'apple-preview' } })); dispatchEvent(new CustomEvent('kemy:music', { detail: { source: 'apple-preview', state: 'stop' } })); });

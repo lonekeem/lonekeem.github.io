@@ -30,7 +30,7 @@ export function attachMap(api, W) { const { THREE, scene, P, view } = api; const
 body.km-open .p3-view{z-index:100000}body.km-open .ks-hud{z-index:20}body.km-open #ks-tags{visibility:hidden}
 .km-top{display:flex;align-items:center;gap:8px;padding:calc(max(6px,env(safe-area-inset-top)) + 2px) 10px 6px;background:#fff;color:#111;box-shadow:0 1px 6px rgba(0,0,0,.12)}.km-top b{flex:1;font:800 16px Inter,system-ui,sans-serif;color:#111}
 .km-ov button{border:0;border-radius:999px;background:#ede9fe;color:#111;font:700 12px Inter,system-ui,sans-serif;padding:7px 11px;min-height:32px;white-space:nowrap}.km-ov button.p{background:#6d28d9;color:#fff}.km-ov button.x{background:#e5e7eb;color:#111}
-.km-c{flex:1;position:relative;overflow:hidden}.km-c canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.km-c{flex:1;position:relative;overflow:hidden;background:#e6efd9}.km-c canvas{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;display:block}
 .km-bar{display:flex;gap:6px;overflow-x:auto;padding:8px 10px calc(max(8px,env(safe-area-inset-bottom)) + 2px);background:#fff;box-shadow:0 -1px 6px rgba(0,0,0,.1)}
 .km-zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}.km-zoom button{width:36px;height:36px;padding:0;font-size:18px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}
 .km-info{position:absolute;left:10px;top:10px;background:rgba(255,255,255,.95);color:#111;border-radius:12px;padding:6px 10px;max-width:60%;box-shadow:0 1px 4px rgba(0,0,0,.18)}
@@ -39,52 +39,71 @@ body.km-open .p3-view{z-index:100000}body.km-open .ks-hud{z-index:20}body.km-ope
 @media (orientation:landscape) and (max-height:500px){.kn-hint{top:calc(max(4px,env(safe-area-inset-top)) + 4px)}}`; document.head.appendChild(css);
   const ov = document.createElement('div'); ov.className = 'km-ov'; ov.hidden = true; ov.innerHTML = `<div class="km-top"><b>🗺️ Kemy World Map</b><button data-me>📍 Me</button><button class="x" data-x aria-label="Close map">✕</button></div><div class="km-c"><canvas></canvas><div class="km-info" hidden></div><div class="km-zoom"><button data-zi aria-label="Zoom in">＋</button><button data-zo aria-label="Zoom out">－</button></div></div><div class="km-bar"></div>`;
   const hint = document.createElement('div'); hint.className = 'kn-hint'; hint.hidden = true; hint.innerHTML = '<i>⬆</i><span></span><button aria-label="Stop navigation">✕</button>'; host.append(ov, hint);
-  const cv = ov.querySelector('canvas'), cx = cv.getContext('2d'), info = ov.querySelector('.km-info'), bar = ov.querySelector('.km-bar');
+  const cv = ov.querySelector('canvas'), cx = cv.getContext('2d', { alpha: false }), info = ov.querySelector('.km-info'), bar = ov.querySelector('.km-bar');
+  const box = ov.querySelector('.km-c');
   const V = { x: 0, z: 0, s: 0.5 }; let marker = null, nav = null;
-  const fit = () => { const r = cv.getBoundingClientRect(); const d = Math.min(2, devicePixelRatio || 1); cv.width = Math.max(1, r.width * d); cv.height = Math.max(1, r.height * d); cx.setTransform(d, 0, 0, d, 0, 0); };
-  const toS = (x, z, r) => [(x - V.x) * V.s + r.width / 2, (z - V.z) * V.s + r.height / 2], toW = (sx, sy, r) => [(sx - r.width / 2) / V.s + V.x, (sy - r.height / 2) / V.s + V.z];
+  const ROADS_ALL = ALL_ROADS(); const SZ = { w: 1, h: 1, d: 1 }; const labelW = new Map(); const PAD = 48;
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  const fit = () => { const r = box.getBoundingClientRect(); const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height)); if (w < 2 || h < 2) return false;
+    const d = Math.min(2, devicePixelRatio || 1), bw = Math.max(1, Math.round(w * d)), bh = Math.max(1, Math.round(h * d));
+    if (SZ.w === w && SZ.h === h && SZ.d === d && cv.width === bw && cv.height === bh) { cx.setTransform(d, 0, 0, d, 0, 0); return true; }
+    SZ.w = w; SZ.h = h; SZ.d = d; cv.width = bw; cv.height = bh; cv.style.width = w + 'px'; cv.style.height = h + 'px'; cx.setTransform(d, 0, 0, d, 0, 0); return true; };
+  const toS = (x, z) => [(x - V.x) * V.s + SZ.w / 2, (z - V.z) * V.s + SZ.h / 2], toW = (sx, sy) => [(sx - SZ.w / 2) / V.s + V.x, (sy - SZ.h / 2) / V.s + V.z];
+  const clampView = () => { const halfW = SZ.w / 2 / V.s, halfH = SZ.h / 2 / V.s; const x0 = BOUNDS.x0 - PAD, x1 = BOUNDS.x1 + PAD, z0 = BOUNDS.z0 - PAD, z1 = BOUNDS.z1 + PAD;
+    V.x = (x1 - x0) * V.s <= SZ.w ? (x0 + x1) / 2 : clampN(V.x, x0 + halfW, x1 - halfW);
+    V.z = (z1 - z0) * V.s <= SZ.h ? (z0 + z1) / 2 : clampN(V.z, z0 + halfH, z1 - halfH); };
   const heading = () => { const m = W.drive && W.drive.mine && W.drive.mine(); return m && m.state !== 'parked' ? m.yaw : P.yaw || 0; };
-  function draw() { if (ov.hidden) return; const r = cv.getBoundingClientRect(); const S = (x, z) => toS(x, z, r); cx.fillStyle = '#e6efd9'; cx.fillRect(0, 0, r.width, r.height);
+  let raf = 0, dragging = 0;
+  const drawSoon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+  function draw() { if (ov.hidden) return; if (!fit()) return; clampView(); const S = toS; const rw = SZ.w, rh = SZ.h;
+    cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#e6efd9'; cx.fillRect(0, 0, cv.width, cv.height); cx.setTransform(SZ.d, 0, 0, SZ.d, 0, 0);
+    cx.save(); cx.beginPath(); cx.rect(0, 0, rw, rh); cx.clip();
     { const [a, b] = S(BOUNDS.x0, BOUNDS.z0), [c, d] = S(BOUNDS.x1, BOUNDS.z1); cx.strokeStyle = '#a3b18a'; cx.lineWidth = 2; cx.strokeRect(a, b, c - a, d - b); }
     { const [a, b] = S(-PARK.W, -PARK.H), [c, d] = S(PARK.W, PARK.H); cx.fillStyle = '#b7dfa0'; cx.fillRect(a, b, c - a, d - b); }
     cx.fillStyle = '#7cc4ea'; for (const w of WATER) { const [a, b] = S(w.x0, w.z0), [c, d] = S(w.x1, w.z1); cx.fillRect(a, b, c - a, d - b); } { const [a, b] = S(100, 500), [c, d] = S(400, 800); cx.fillRect(a, b, c - a, d - b); }
     for (const c of CITIES) { const [a, b] = S(c.x - c.hx, c.z - c.hz), [e, f] = S(c.x + c.hx, c.z + c.hz); cx.fillStyle = 'rgba(253,230,138,.45)'; cx.fillRect(a, b, e - a, f - b); }
-    const RD = ALL_ROADS(); for (const pass of [0, 1]) for (const rd of RD) { const [a, b] = S(rd.a[0], rd.a[1]), [c, d] = S(rd.b[0], rd.b[1]); cx.strokeStyle = pass ? (rd.hw ? '#f59e0b' : '#ffffff') : (rd.hw ? '#b45309' : '#9ca3af'); cx.lineWidth = Math.max(rd.hw ? 3 : 1.5, rd.w * V.s) + (pass ? 0 : 2); cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c, d); cx.stroke(); }
+    for (const pass of [0, 1]) for (const rd of ROADS_ALL) { const [a, b] = S(rd.a[0], rd.a[1]), [c, d] = S(rd.b[0], rd.b[1]); if (Math.max(a, c) < -20 || Math.min(a, c) > rw + 20 || Math.max(b, d) < -20 || Math.min(b, d) > rh + 20) continue; cx.strokeStyle = pass ? (rd.hw ? '#f59e0b' : '#ffffff') : (rd.hw ? '#b45309' : '#9ca3af'); cx.lineWidth = Math.max(rd.hw ? 3 : 1.5, rd.w * V.s) + (pass ? 0 : 2); cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c, d); cx.stroke(); }
     for (const B of BRIDGES) { const [a, b] = S(B.a[0], B.a[1]), [c, d] = S(B.b[0], B.b[1]); cx.lineCap = 'butt'; cx.strokeStyle = '#92400e'; cx.lineWidth = Math.max(6, B.w * V.s + 4); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c, d); cx.stroke(); cx.strokeStyle = '#fde68a'; cx.lineWidth = Math.max(3, B.w * V.s); cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c, d); cx.stroke(); }
-    if (V.s > 0.6) for (const h of HOUSES) { const [a, b] = S(h.x, h.z); if (a < -10 || b < -10 || a > r.width + 10 || b > r.height + 10) continue; cx.fillStyle = h.sale ? '#ea580c' : '#78716c'; const s2 = Math.max(2, h.w * V.s * 0.7); cx.fillRect(a - s2 / 2, b - s2 / 2, s2, s2); }
+    if (V.s > 0.6) for (const h of HOUSES) { const [a, b] = S(h.x, h.z); if (a < -10 || b < -10 || a > rw + 10 || b > rh + 10) continue; cx.fillStyle = h.sale ? '#ea580c' : '#78716c'; const s2 = Math.max(2, h.w * V.s * 0.7); cx.fillRect(a - s2 / 2, b - s2 / 2, s2, s2); }
     if (nav) { cx.strokeStyle = '#0891b2'; cx.lineWidth = Math.max(4, 5 * V.s); cx.lineJoin = 'round'; cx.beginPath(); nav.pts.forEach((p, i) => { const [a, b] = S(p.x, p.z); if (i) cx.lineTo(a, b); else cx.moveTo(a, b); }); cx.stroke(); }
     const placed = [];
-    const label = (t, x, z, big, col) => { let [a, b] = S(x, z); cx.font = (big ? '800 14px' : '700 11px') + ' Inter,system-ui,sans-serif'; const w = cx.measureText(t).width, h = big ? 16 : 13;
-      for (let n = 0; n < 5 && placed.some((p) => Math.abs(p.a - a) < (p.w + w) * 0.5 + 4 && Math.abs(p.b - b) < (p.h + h) * 0.5); n++) b += h + 1;
+    const hits = (a, b, w, h) => placed.some((p) => Math.abs(p.a - a) < (p.w + w) * 0.5 + 4 && Math.abs(p.b - b) < (p.h + h) * 0.5);
+    const label = (t, x, z, big, col) => { let [a, b] = S(x, z); if (a < -40 || b < -20 || a > rw + 40 || b > rh + 20) return; const font = (big ? '800 14px' : '700 11px') + ' Inter,system-ui,sans-serif'; cx.font = font;
+      const key = font + t; let w = labelW.get(key); if (w == null) { w = cx.measureText(t).width; labelW.set(key, w); } const h = big ? 16 : 13;
+      let n = 0; for (; n < 5 && hits(a, b, w, h); n++) b += h + 1; if (hits(a, b, w, h)) return;
       placed.push({ a, b, w, h }); cx.textAlign = 'center'; cx.lineWidth = 4; cx.strokeStyle = 'rgba(255,255,255,.95)'; cx.strokeText(t, a, b); cx.fillStyle = col || '#111'; cx.fillText(t, a, b); };
-    for (const t of TOWNS) label(t.name, t.x, t.z, !!t.city || V.s < 0.4); if (V.s > 0.25) for (const e of ESTATES) if (!e.skip) label('🏰 ' + e.spot.replace(/^\S+\s/, ''), e.x, e.z - 30, false); if (V.s > 0.5) for (const w of WATER) label('〰️ ' + w.name, (w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2, false);
+    for (const t of TOWNS) { if (V.s < 0.28 && !t.city) continue; label(t.name, t.x, t.z, !!t.city || V.s < 0.4); } if (V.s > 0.35) for (const e of ESTATES) if (!e.skip) label('🏰 ' + e.spot.replace(/^\S+\s/, ''), e.x, e.z - 30, false); if (V.s > 0.5) for (const w of WATER) label('〰️ ' + w.name, (w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2, false);
     for (const L of LANDMARKS()) label(L.name, L.x, L.z, true, '#7c5800');
-    for (const p of nearPlayers(api.others, P.x, P.z, 30)) { const [a, b] = S(p.x, p.z); if (a < -20 || b < -20 || a > r.width + 20 || b > r.height + 20) continue; drawPlayer(cx, a, b, p, true, 1.2); }
+    for (const p of nearPlayers(api.others, P.x, P.z, 30)) { const [a, b] = S(p.x, p.z); if (a < -20 || b < -20 || a > rw + 20 || b > rh + 20) continue; drawPlayer(cx, a, b, p, true, 1.2); }
     const hs = W.homeSpot && W.homeSpot(); if (hs) { const [a, b] = S(hs.x, hs.z); cx.font = '20px system-ui'; cx.textAlign = 'center'; cx.fillText('🏠', a, b + 7); }
     if (marker) { const [a, b] = S(marker.x, marker.z); cx.fillStyle = '#dc2626'; cx.beginPath(); cx.arc(a, b - 14, 8, 0, 7); cx.fill(); cx.beginPath(); cx.moveTo(a - 6, b - 10); cx.lineTo(a + 6, b - 10); cx.lineTo(a, b); cx.fill(); cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(a, b - 14, 3, 0, 7); cx.fill(); }
-    { const [a, b] = S(P.x, P.z); cx.save(); cx.translate(a, b); cx.rotate(-heading() + Math.PI); cx.fillStyle = '#2563eb'; cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(0, -11); cx.lineTo(8, 8); cx.lineTo(0, 4); cx.lineTo(-8, 8); cx.closePath(); cx.fill(); cx.stroke(); cx.restore(); } }
+    { const [a, b] = S(P.x, P.z); cx.save(); cx.translate(a, b); cx.rotate(-heading() + Math.PI); cx.fillStyle = '#2563eb'; cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(0, -11); cx.lineTo(8, 8); cx.lineTo(0, 4); cx.lineTo(-8, 8); cx.closePath(); cx.fill(); cx.stroke(); cx.restore(); }
+    cx.restore(); }
   const fmt = (d) => (d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(d / 10) * 10) + ' m');
   function chips() { const hs = W.homeSpot && W.homeSpot(); const LM = LANDMARKS();
     bar.innerHTML = (marker ? '<button class="p" data-go>🧭 Navigate to 📍</button>' : '') + (nav ? '<button class="x" data-stop>Stop GPS</button>' : '') + (hs ? '<button data-home>🏠 My home</button>' : '') + LM.map((l, i) => `<button data-l="${i}">${l.name}</button>`).join('') + CITIES.map((c, i) => `<button data-c="${i}">${c.name}</button>`).join('') + TOWNS.filter((t) => !t.city && t.id !== 'park').map((t) => `<button data-t="${t.id}">${t.name}</button>`).join('');
-    const pick = (m, zoomTo) => { setMarker(m); V.x = m.x; V.z = m.z; if (zoomTo) V.s = Math.max(V.s, 0.9); draw(); };
+    const pick = (m, zoomTo) => { setMarker(m); V.x = m.x; V.z = m.z; if (zoomTo) V.s = Math.max(V.s, 0.9); clampView(); draw(); };
     bar.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { const c = CITIES[+b.dataset.c]; pick({ x: c.x - (c.metro ? 132 : 62), z: c.z, name: c.name }, 1); }));
     bar.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { const l = LM[+b.dataset.l]; pick({ x: l.gx ?? l.x, z: l.gz ?? l.z, name: l.name }, 1); }));
     bar.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { const t = TOWNS.find((q) => q.id === b.dataset.t); pick({ x: t.x, z: t.z, name: t.name }); }));
     const hb = bar.querySelector('[data-home]'); if (hb) hb.onclick = () => pick({ x: hs.x, z: hs.z, name: '🏠 My home' }, 1);
     const gb = bar.querySelector('[data-go]'); if (gb) gb.onclick = () => { start(marker); close(); }; const sb = bar.querySelector('[data-stop]'); if (sb) sb.onclick = () => { stop(); chips(); draw(); }; }
   function setMarker(m) { marker = m; info.hidden = false; info.textContent = '📍 ' + (m.name || 'Pin') + ' · ' + fmt(Math.hypot(m.x - P.x, m.z - P.z)) + ' away'; chips(); }
-  function open() { ov.hidden = false; document.body.classList.add('km-open'); fit(); V.x = P.x; V.z = P.z; V.s = 0.7; info.hidden = !marker; chips(); draw(); window.__km = Object.assign(window.__km || {}, { open: true }); }
+  function open() { ov.hidden = false; document.body.classList.add('km-open'); V.x = P.x; V.z = P.z; V.s = 0.7; info.hidden = !marker; chips(); fit(); clampView(); draw(); window.__km = Object.assign(window.__km || {}, { open: true }); }
   function close() { ov.hidden = true; document.body.classList.remove('km-open'); window.__km = Object.assign(window.__km || {}, { open: false }); }
-  ov.querySelector('[data-x]').onclick = close; ov.querySelector('[data-me]').onclick = () => { V.x = P.x; V.z = P.z; draw(); };
-  const zoom = (k, sx, sy) => { const r = cv.getBoundingClientRect(); sx = sx ?? r.width / 2; sy = sy ?? r.height / 2; const [wx, wz] = toW(sx, sy, r); V.s = Math.max(0.08, Math.min(6, V.s * k)); V.x = wx - (sx - r.width / 2) / V.s; V.z = wz - (sy - r.height / 2) / V.s; draw(); };
+  ov.querySelector('[data-x]').onclick = close; ov.querySelector('[data-me]').onclick = () => { V.x = P.x; V.z = P.z; clampView(); draw(); };
+  const zoom = (k, sx, sy) => { fit(); sx = sx ?? SZ.w / 2; sy = sy ?? SZ.h / 2; const [wx, wz] = toW(sx, sy); V.s = Math.max(0.08, Math.min(6, V.s * k)); V.x = wx - (sx - SZ.w / 2) / V.s; V.z = wz - (sy - SZ.h / 2) / V.s; clampView(); drawSoon(); };
   ov.querySelector('[data-zi]').onclick = () => zoom(1.5); ov.querySelector('[data-zo]').onclick = () => zoom(1 / 1.5);
   cv.addEventListener('wheel', (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
   const pts = new Map(); let moved = 0, pinch = null;
-  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = pts.size > 1 ? 99 : 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: V.s }; } });
+  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragging = 1; moved = pts.size > 1 ? 99 : 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: V.s }; } });
   cv.addEventListener('pointermove', (e) => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-    if (pts.size === 1) { V.x -= dx / V.s; V.z -= dy / V.s; moved += Math.abs(dx) + Math.abs(dy); draw(); } else if (pinch) { const [a, b] = [...pts.values()]; const r = cv.getBoundingClientRect(); zoom((pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d) / V.s, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); } });
-  const up = (e) => { const had = pts.has(e.pointerId); pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (had && moved < 8 && !pts.size && e.type === 'pointerup') { const r = cv.getBoundingClientRect(); const [x, z] = toW(e.clientX - r.left, e.clientY - r.top, r); if (x > BOUNDS.x0 && x < BOUNDS.x1 && z > BOUNDS.z0 && z < BOUNDS.z1) { setMarker({ x, z, name: 'Dropped pin' }); start(marker); chips(); draw(); } } };
-  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); const onRs = () => { if (!ov.hidden) { fit(); draw(); } }; addEventListener('resize', onRs);
+    if (pts.size === 1) { V.x -= dx / V.s; V.z -= dy / V.s; clampView(); moved += Math.abs(dx) + Math.abs(dy); drawSoon(); } else if (pinch) { const [a, b] = [...pts.values()]; const r = cv.getBoundingClientRect(); zoom((pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d) / V.s, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); } });
+  const up = (e) => { const had = pts.has(e.pointerId); pts.delete(e.pointerId); if (!pts.size) dragging = 0; if (pts.size < 2) pinch = null; if (had && moved < 8 && !pts.size && e.type === 'pointerup') { const r = cv.getBoundingClientRect(); const [x, z] = toW(e.clientX - r.left, e.clientY - r.top); if (x > BOUNDS.x0 && x < BOUNDS.x1 && z > BOUNDS.z0 && z < BOUNDS.z1) { setMarker({ x, z, name: 'Dropped pin' }); start(marker); chips(); draw(); } } };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const onRs = () => { if (!ov.hidden) { fit(); clampView(); draw(); } }; addEventListener('resize', onRs); addEventListener('orientationchange', onRs);
+  const vv = window.visualViewport; if (vv) { vv.addEventListener('resize', onRs); vv.addEventListener('scroll', onRs); }
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onRs) : null; if (ro) ro.observe(box);
   // ------------------------------------------------ navigation: glowing ribbon on the road + beacon at the pin
   const ribM = new THREE.MeshBasicMaterial({ color: '#22d3ee', transparent: true, opacity: 0.7, depthWrite: false }); let rib = null; const beacon = new THREE.Group();
   { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 30, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })); c.position.y = 15; const pin = new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 10), new THREE.MeshBasicMaterial({ color: '#f43f5e' })); pin.position.y = 4; beacon.add(c, pin); beacon.visible = false; scene.add(beacon); }
@@ -107,7 +126,7 @@ body.km-open .p3-view{z-index:100000}body.km-open .ks-hud{z-index:20}body.km-ope
   hint.querySelector('button').onclick = () => { stop(); marker = null; };
   function chime() { try { const A = new (window.AudioContext || window.webkitAudioContext)(); const t = A.currentTime; [523, 659, 784, 1047].forEach((f, i) => { const o = A.createOscillator(), g = A.createGain(); o.frequency.value = f; o.connect(g); g.connect(A.destination); g.gain.setValueAtTime(0.0001, t + i * 0.12); g.gain.exponentialRampToValueAtTime(0.12, t + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.12 + 0.4); o.start(t + i * 0.12); o.stop(t + i * 0.12 + 0.45); }); setTimeout(() => A.close(), 1500); } catch { /* */ } }
   let tk = 0;
-  function update(dt) { if (!ov.hidden && (tk += dt) > 0.25) { tk = 0; draw(); } if (!nav) return; ribM.opacity = 0.28 + Math.sin(performance.now() / 260) * 0.1; chevrons(); beacon.rotation.y += dt; if ((nav.t += dt) < 0.25) return; nav.t = 0;
+  function update(dt) { if (!ov.hidden && !dragging && (tk += dt) > 0.25) { tk = 0; draw(); } if (!nav) return; ribM.opacity = 0.28 + Math.sin(performance.now() / 260) * 0.1; chevrons(); beacon.rotation.y += dt; if ((nav.t += dt) < 0.25) return; nav.t = 0;
     const Q2 = nav.pts; let best = 1e9, bi = 0, bt = 0; for (let i = 0; i < Q2.length - 1; i++) { const a = Q2[i], b = Q2[i + 1]; const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((P.x - a.x) * dx + (P.z - a.z) * dz) / L2)); const d = Math.hypot(P.x - a.x - dx * t, P.z - a.z - dz * t); if (d < best) { best = d; bi = i; bt = t; } }
     let along = 0; for (let i = 0; i < bi; i++) along += Math.hypot(Q2[i + 1].x - Q2[i].x, Q2[i + 1].z - Q2[i].z); along += bt * Math.hypot(Q2[bi + 1].x - Q2[bi].x, Q2[bi + 1].z - Q2[bi].z); const left = Math.max(0, nav.len - along); nav.along = along;
     if (Math.hypot(nav.to.x - P.x, nav.to.z - P.z) < 10 || left < 6) { stop(); marker = null; chime(); say('🎉 Arrived!'); window.__km.arrived = (window.__km.arrived || 0) + 1; return; }
@@ -119,6 +138,6 @@ body.km-open .p3-view{z-index:100000}body.km-open .ks-hud{z-index:20}body.km-ope
     const ic = hint.querySelector('i'); ic.textContent = icon; ic.style.transform = `rotate(${rot.toFixed(0)}deg)`; hint.querySelector('span').innerHTML = `${txt} <small>· ${fmt(left)} left</small>`; window.__km = Object.assign(window.__km || {}, { hint: txt, left: Math.round(left), off: Math.round(best) }); }
   W.openMap = open; W.heading = heading; W.navOn = () => !!nav; W.navTo = (x, z, name) => { marker = { x, z, name }; start(marker); };
   W.mapRoute = (g, mx, mz) => { if (!nav) return; g.strokeStyle = '#22d3ee'; g.lineWidth = 3; g.beginPath(); nav.pts.forEach((p, i) => (i ? g.lineTo(mx(p.x), mz(p.z)) : g.moveTo(mx(p.x), mz(p.z)))); g.stroke(); g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(mx(nav.to.x), mz(nav.to.z), 4, 0, 7); g.fill(); };
-  window.__kmApi = { open, close, start: (x, z) => start({ x, z, name: 'test' }), stop, marker: (x, z) => setMarker({ x, z, name: 'Dropped pin' }), view: (x, z, s) => { V.x = x; V.z = z; V.s = s; draw(); }, nav: () => nav && { len: nav.len, pts: nav.pts.length, man: nav.man.length, at: (d) => at(d), chev: chev.count } };
-  return { update, destroy() { stop(); document.body.classList.remove('km-open'); scene.remove(beacon); scene.remove(chev); ov.remove(); hint.remove(); css.remove(); removeEventListener('resize', onRs); } };
+  window.__kmApi = { open, close, start: (x, z) => start({ x, z, name: 'test' }), stop, marker: (x, z) => setMarker({ x, z, name: 'Dropped pin' }), view: (x, z, s) => { V.x = x; V.z = z; V.s = s; clampView(); draw(); }, cam: () => ({ x: V.x, z: V.z, s: V.s, w: SZ.w, h: SZ.h, bw: cv.width, bh: cv.height }), nav: () => nav && { len: nav.len, pts: nav.pts.length, man: nav.man.length, at: (d) => at(d), chev: chev.count } };
+  return { update, destroy() { stop(); if (raf) cancelAnimationFrame(raf); document.body.classList.remove('km-open'); scene.remove(beacon); scene.remove(chev); ov.remove(); hint.remove(); css.remove(); removeEventListener('resize', onRs); removeEventListener('orientationchange', onRs); if (vv) { vv.removeEventListener('resize', onRs); vv.removeEventListener('scroll', onRs); } if (ro) ro.disconnect(); } };
 }
