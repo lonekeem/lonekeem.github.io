@@ -1479,3 +1479,34 @@ body:has(#title:not(.hidden)) #hud, body:has(#start:not(.hidden)) #hud, body:has
 #pvCharNames .pvCnNote { text-align: center; padding: 8px 10px; border-radius: 16px; background: #fff7e0; border: 3px dashed #ffd27a; font: 900 14px ui-rounded, system-ui, sans-serif; color: #7a4a12; }
 #pvCharNames .pvCnNote small { font-weight: 800; font-size: 12px; color: #9a6a30; }
 #psNames.pvCnHidePresets { display: none !important; }
+
+/* ===== Kid-safe multiplayer Friends list ===== */
+.mpFrBox { text-align: left; margin: 6px 0 10px; padding: 8px 10px; background: #fff6fb; border: 3px solid #ffd1e6; border-radius: 18px; }
+.mpFrHead { font-weight: 800; font-size: 18px; color: #d6336c; text-align: center; margin-bottom: 6px; }
+.mpFrHead small { color: #a0527a; font-weight: 700; }
+.mpFrEmpty { text-align: center; color: #8a6a7a; font-weight: 700; padding: 6px 2px; }
+.mpFrList { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; }
+.mpFrRow { display: flex; align-items: center; gap: 8px; background: #fff; border: 2px solid #ffe0ee; border-radius: 14px; padding: 5px 8px; min-height: 48px; }
+.mpFrRow.online { border-color: #9be3b0; background: #f4fff7; }
+.mpFrPic { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #ffe9f3; flex: 0 0 auto; }
+.mpFrPicFallback { display: inline-flex; align-items: center; justify-content: center; font-size: 22px; }
+.mpFrName { flex: 1 1 auto; font-weight: 800; font-size: 16px; color: #4a2c3a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mpFrPill { flex: 0 0 auto; font-size: 13px; font-weight: 800; border-radius: 999px; padding: 5px 9px; white-space: nowrap; }
+.mpFrPill.on { background: #d9f7e3; color: #1d7a3c; }
+.mpFrPill.off { background: #ececf0; color: #8a8a96; }
+.mpFrPill.here { background: #fff1c9; color: #9a6b00; }
+.mpFrPill.friend { background: #ffe3ef; color: #d6336c; font-size: 15px; }
+.mpFrPill.sent { background: #eef1ff; color: #4a5bb5; font-size: 15px; }
+.mpFrBtn { flex: 0 0 auto; border: 0; border-radius: 14px; font-weight: 900; font-size: 15px; padding: 9px 12px; min-height: 42px; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.14); touch-action: manipulation; }
+.mpFrBtn:active { transform: translateY(2px); box-shadow: none; }
+.mpFrBtn.add { background: #ffd84d; color: #5a3d00; }
+.mpFrBtn.join { background: #5fd38a; color: #0d4a24; }
+.mpFrBtn.rm { background: #f1f1f4; color: #777; font-size: 17px; padding: 8px 10px; }
+.mpFrHeart { display: inline-block; }
+#mpFriendToast { position: fixed; left: 50%; top: 10px; transform: translate(-50%, -140%); transition: transform .25s ease; z-index: 9999; background: #fff; border: 4px solid #ff9ec6; border-radius: 20px; padding: 10px 16px; box-shadow: 0 6px 18px rgba(0,0,0,.22); display: flex; align-items: center; gap: 12px; max-width: 92vw; pointer-events: none; opacity: 0; }
+#mpFriendToast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+#mpFriendToast .mfTxt { font-weight: 800; font-size: 17px; color: #4a2c3a; }
+#mpFriendToast .mfActs { display: flex; gap: 8px; }
+#mpFriendToast .mfActs button { border: 0; border-radius: 14px; font-weight: 900; font-size: 18px; padding: 10px 16px; min-height: 46px; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.15); }
+#mpFriendToast .mfYes { background: #5fd38a; color: #0d4a24; }
+#mpFriendToast .mfNo { background: #ffd6d6; color: #8a1f1f; }

@@ -136,11 +136,29 @@ export function createMultiplayer(hooks) {
   //          headBubble, canTalk, say, animalSound, spawnHeart, sfx, openCage, getHide, worldCoin, addActXp,
   //          findWheelItem, wheelLine, openWheel, chip, onStatus }
   const pid = 'p_' + Math.random().toString(36).slice(2, 10);
+  // Stable friend ID: saved in the game save (save.mpPlayerId), so friends recognise this player across sessions.
+  // (MP.pid above stays per-session and is used for rooms / hosting.)
+  const fid = (() => {
+    try {
+      if (hooks.getSave) {
+        const sv = hooks.getSave();
+        if (sv) {
+          if (typeof sv.mpPlayerId !== 'string' || !/^f_[a-z0-9]{6,24}$/.test(sv.mpPlayerId)) {
+            sv.mpPlayerId = 'f_' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
+            if (hooks.persist) hooks.persist();
+          }
+          return sv.mpPlayerId;
+        }
+      }
+    } catch (e) {}
+    return 'f_' + Math.random().toString(36).slice(2, 12);
+  })();
   const MP = {
     enabled: false,
     connected: false,
     status: 'offline', // offline | connecting | connected | reconnecting
     pid,
+    fid,
     roomId: 'pub-1',
     roomCode: null, // array of 4 indices into CODE_ICONS when in a picture-code room
     pubIdx: 1,
@@ -216,6 +234,7 @@ export function createMultiplayer(hooks) {
         event: 'track',
         payload: {
           pid: MP.pid,
+          fid: MP.fid,
           a: hooks.getActiveId(),
           n: hooks.getSafeName(),
           role: (() => { try { const x = hooks.getExtraState && hooks.getExtraState(); return x && x.pcr === 1 ? 'catcher' : 'pet'; } catch (e) { return 'pet'; } })(),
@@ -301,6 +320,8 @@ export function createMultiplayer(hooks) {
         yaw: data.yaw || 0, tyaw: data.yaw || 0,
         anim: data.an || 'idle',
         name: hooks.sanitizeName(data.n),
+        fid: cleanFid(data.fid),
+        role: data.pcr === 1 || data.role === 'catcher' ? 'catcher' : 'pet',
         clan: sanitizeClan(data.cl),
         cageIdx: Number.isInteger(data.cg) && data.cg >= 0 && data.cg < 24 ? data.cg : -1,
         scarf: null,
@@ -334,6 +355,8 @@ export function createMultiplayer(hooks) {
       r.tyaw = data.yaw ?? r.tyaw;
       r.anim = data.an || 'idle';
       r.name = hooks.sanitizeName(data.n);
+      if (cleanFid(data.fid)) r.fid = cleanFid(data.fid);
+      if (data.pcr === 1 || data.role === 'catcher') r.role = 'catcher'; else if (data.pcr === 0) r.role = 'pet';
       const prevCage = r.cageIdx;
       r.cageIdx = Number.isInteger(data.cg) && data.cg >= 0 && data.cg < 24 ? data.cg : -1;
       const prevClanId = r.clan && r.clan.id;
@@ -441,6 +464,7 @@ export function createMultiplayer(hooks) {
       return;
     }
     if (payload.pid === MP.pid) return;
+    if (ev === 'friend_req' || ev === 'friend_acc') { handleFriendEvent(ev, payload); return; }
     if (ev === 'state') {
       if (typeof payload.pid === 'string') MP.worldSeen[payload.pid] = performance.now();
       const prev = MP.remotes.get(payload.pid);
@@ -537,6 +561,7 @@ export function createMultiplayer(hooks) {
         }
       }
       syncLobbyTrack();
+      friendsUiSoon();
       if (hooks.onStatus) hooks.onStatus(MP.status);
     } else if (m.event === 'presence_diff') {
       const p = m.payload || {};
@@ -550,6 +575,7 @@ export function createMultiplayer(hooks) {
         }
         rebuildKnownClans();
       }
+      friendsUiSoon();
       if (hooks.onStatus) hooks.onStatus(MP.status);
     } else if (m.event === 'broadcast' && m.payload) {
       handleBroadcast(m.payload.event, m.payload.payload);
@@ -566,6 +592,23 @@ export function createMultiplayer(hooks) {
   }
   function lbRef() { return 'L' + (LB.ref++); }
 
+  function lobbyTrackPayload() {
+    let role = 'pet';
+    try { const x = hooks.getExtraState && hooks.getExtraState(); if (x && x.pcr === 1) role = 'catcher'; } catch (e) {}
+    let a = 'luna'; try { a = hooks.getActiveId() || 'luna'; } catch (e) {}
+    let n = 'Sunny'; try { n = hooks.getSafeName() || 'Sunny'; } catch (e) {}
+    return { pid: MP.pid, room: MP.roomId, fid: MP.fid, n, a, role };
+  }
+  // Re-track lobby presence when our name / animal / role changes (keeps friends' list accurate)
+  MP.refreshLobbyIdentity = function () {
+    if (!LB.joined || !LB.trackedRoom) return;
+    const pl = lobbyTrackPayload();
+    const key = JSON.stringify(pl);
+    if (LB._identKey === key) return;
+    LB._identKey = key;
+    lbSend({ topic: LOBBY_TOPIC, event: 'presence', payload: { type: 'presence', event: 'track', payload: pl }, ref: lbRef() });
+  };
+
   function lobbyCountsChanged() {
     const counts = {};
     let total = 0;
@@ -579,6 +622,7 @@ export function createMultiplayer(hooks) {
     }
     MP.lobby = { counts, total, ready: LB.joined };
     if (hooks.onLobby) hooks.onLobby(MP.lobby);
+    friendsUiSoon();
   }
 
   function syncLobbyTrack() {
@@ -587,7 +631,7 @@ export function createMultiplayer(hooks) {
     if (inPublic) {
       if (LB.trackedRoom === MP.roomId) return;
       LB.trackedRoom = MP.roomId;
-      lbSend({ topic: LOBBY_TOPIC, event: 'presence', payload: { type: 'presence', event: 'track', payload: { pid: MP.pid, room: MP.roomId } }, ref: lbRef() });
+      lbSend({ topic: LOBBY_TOPIC, event: 'presence', payload: { type: 'presence', event: 'track', payload: lobbyTrackPayload() }, ref: lbRef() });
     } else if (LB.trackedRoom) {
       LB.trackedRoom = null;
       lbSend({ topic: LOBBY_TOPIC, event: 'presence', payload: { type: 'presence', event: 'untrack', payload: {} }, ref: lbRef() });
@@ -779,6 +823,7 @@ export function createMultiplayer(hooks) {
     if (!cat || !cat.pos) return;
     const st = {
       pid: MP.pid,
+      fid: MP.fid,
       a: hooks.getActiveId(),
       n: hooks.getSafeName(),
       x: +cat.pos.x.toFixed(2),
@@ -1017,7 +1062,8 @@ export function createMultiplayer(hooks) {
           r.labelEl.className = 'mpLbl' + (isClan ? ' clan' : '') + (r.cageIdx >= 0 ? ' caged' : '');
           const badge = r.clan ? '<span class="mpBdg" style="background:' + r.clan.color + '">' + r.clan.ico + '</span>' : '';
           const lock = r.cageIdx >= 0 ? ' 🔒' : '';
-          const txt = badge + r.name + lock;
+          const heart = isFriendRemote(r) ? '<span class="mpFrHeart">💛</span> ' : '';
+          const txt = heart + badge + r.name + lock;
           if (r.labelEl._txt !== txt) { r.labelEl.innerHTML = txt; r.labelEl._txt = txt; }
         }
       }
@@ -1032,6 +1078,7 @@ export function createMultiplayer(hooks) {
       out.push({
         x: r.pos.x,
         z: r.pos.z,
+        friend: isFriendRemote(r),
         clan: isClan,
         color: isClan ? MP.clan.color : '#5fc4ff',
         caged: r.cageIdx >= 0,
@@ -1052,6 +1099,289 @@ export function createMultiplayer(hooks) {
   MP.codeToRoomId = function (arr) {
     return 'code-' + arr.map(i => i % CODE_ICONS.length).join('-');
   };
+
+
+  // ===================== Kid-safe Friends list (zero typing, zero personal info) =====================
+  // Friends live in save.friends: [{ id, name, animal, role, addedAt }]. Guests keep them in localStorage;
+  // signed-in accounts get them cloud-saved automatically because accounts.js syncs the whole game save.
+  function cleanFid(v) { return (typeof v === 'string' && /^f_[a-z0-9]{6,24}$/.test(v)) ? v : null; }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  const ANIMAL_PICS = { luna: 1, lexie: 1, lavender: 1, kitten: 1, puppy: 1 };
+  function animalPic(a) { return (typeof a === 'string' && ANIMAL_PICS[a]) ? '<img class="mpFrPic" src="assets/pics/' + a + '.webp" alt="" draggable="false">' : '<span class="mpFrPic mpFrPicFallback">🐾</span>'; }
+  function cleanAnimal(a) { return (typeof a === 'string' && /^[a-z_]{2,20}$/.test(a)) ? a : 'luna'; }
+  function cleanRole(r) { return r === 'catcher' ? 'catcher' : 'pet'; }
+  function safeName(n) { try { return hooks.sanitizeName(n); } catch (e) { return 'Sunny'; } }
+  function myName() { try { return hooks.getSafeName() || 'Sunny'; } catch (e) { return 'Sunny'; } }
+  function myAnimal() { try { return cleanAnimal(hooks.getActiveId()); } catch (e) { return 'luna'; } }
+  function myRole() { try { const x = hooks.getExtraState && hooks.getExtraState(); return x && x.pcr === 1 ? 'catcher' : 'pet'; } catch (e) { return 'pet'; } }
+
+  function friendsArr() {
+    let sv = null; try { sv = hooks.getSave && hooks.getSave(); } catch (e) {}
+    if (!sv) { MP._memFriends = MP._memFriends || []; return MP._memFriends; }
+    if (!Array.isArray(sv.friends)) sv.friends = [];
+    const seen = new Set();
+    sv.friends = sv.friends.filter(f => {
+      if (!f || !cleanFid(f.id) || f.id === MP.fid || seen.has(f.id)) return false;
+      seen.add(f.id); return true;
+    }).slice(0, 60);
+    return sv.friends;
+  }
+  function saveFriends() { try { if (hooks.persist) hooks.persist(); } catch (e) {} }
+  function isFriendId(id) { return !!id && friendsArr().some(f => f.id === id); }
+  function presenceMeta(pid) {
+    const v = MP.presence && MP.presence[pid];
+    const metas = v && Array.isArray(v.metas) ? v.metas : [];
+    return metas.length ? metas[metas.length - 1] : null;
+  }
+  function isFriendRemote(r) {
+    if (!r) return false;
+    let id = r.fid;
+    if (!id) { const pm = presenceMeta(r.pid); id = pm && cleanFid(pm.fid); }
+    return isFriendId(id);
+  }
+  function addFriend(info) {
+    const id = cleanFid(info && info.id);
+    if (!id || id === MP.fid) return false;
+    const arr = friendsArr();
+    const ex = arr.find(f => f.id === id);
+    if (ex) { if (info.name) ex.name = safeName(info.name); if (info.animal) ex.animal = cleanAnimal(info.animal); return false; }
+    arr.push({ id, name: safeName(info.name), animal: cleanAnimal(info.animal), role: cleanRole(info.role), addedAt: Date.now() });
+    saveFriends();
+    return true;
+  }
+  function removeFriend(id) {
+    const arr = friendsArr();
+    const i = arr.findIndex(f => f.id === id);
+    if (i < 0) return false;
+    arr.splice(i, 1);
+    saveFriends();
+    return true;
+  }
+
+  const FR = { sent: new Map(), incoming: [], toastEl: null, toastTimer: null, uiTimer: null, built: false };
+
+  // Players in this room (not me) with their stable friend id
+  function roomPeers() {
+    const out = [];
+    const ids = new Set();
+    for (const k of Object.keys(MP.presence || {})) ids.add(k);
+    for (const k of MP.remotes.keys()) ids.add(k);
+    ids.delete(MP.pid);
+    for (const pid of ids) {
+      const r = MP.remotes.get(pid);
+      const m = presenceMeta(pid) || {};
+      const id = cleanFid(m.fid) || (r && r.fid) || null;
+      if (!id || id === MP.fid) continue;
+      out.push({
+        pid, id,
+        name: safeName(m.n != null ? m.n : (r ? r.name : '')),
+        animal: cleanAnimal(m.a || (r && r.id)),
+        role: cleanRole(m.role === 'catcher' || (r && r.role === 'catcher') ? 'catcher' : 'pet'),
+      });
+    }
+    out.sort((a, b) => a.name.localeCompare(b.name));
+    return out;
+  }
+
+  // Online friends from lobby presence: fid -> { room, name, animal, role } (public rooms only)
+  function onlineFriends() {
+    const map = new Map();
+    const st = LB.state || {};
+    for (const k of Object.keys(st)) {
+      const metas = (st[k] && st[k].metas) || [];
+      const m = metas[metas.length - 1];
+      if (!m) continue;
+      const id = cleanFid(m.fid);
+      if (!id || id === MP.fid) continue;
+      const room = (typeof m.room === 'string' && /^pub-\d{1,3}$/.test(m.room)) ? m.room : null;
+      if (!room) continue;
+      map.set(id, { room, name: m.n, animal: m.a, role: m.role });
+    }
+    // friends in my own room are online even if lobby presence lags
+    if (MP.enabled && MP.connected) {
+      for (const p of roomPeers()) if (isFriendId(p.id) && !map.has(p.id)) {
+        map.set(p.id, { room: (!MP.roomCode && /^pub-\d{1,3}$/.test(MP.roomId)) ? MP.roomId : null, name: p.name, animal: p.animal, role: p.role });
+      }
+    }
+    return map;
+  }
+
+  function friendToast(html, ms, cls) {
+    let el = FR.toastEl;
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'mpFriendToast';
+      document.body.appendChild(el);
+      FR.toastEl = el;
+    }
+    el.className = 'show' + (cls ? ' ' + cls : '');
+    el.innerHTML = html;
+    if (FR.toastTimer) clearTimeout(FR.toastTimer);
+    FR.toastTimer = setTimeout(() => { el.classList.remove('show'); FR.toastTimer = null; showNextIncoming(); }, ms || 4000);
+    return el;
+  }
+
+  function showNextIncoming() {
+    if (FR.toastTimer && FR.toastEl && FR.toastEl.classList.contains('req')) return; // a request card is showing
+    while (FR.incoming.length) {
+      const q = FR.incoming.shift();
+      if (isFriendId(q.fromId)) continue;
+      const el = friendToast(
+        '<div class="mfTxt">💛 <b>' + esc(q.fromName) + '</b> wants to be friends!</div>' +
+        '<div class="mfActs"><button type="button" class="mfYes" aria-label="yes friends">✅ Yes</button><button type="button" class="mfNo" aria-label="no thanks">❌ No</button></div>',
+        20000, 'req');
+      el.querySelector('.mfYes').onclick = () => {
+        addFriend({ id: q.fromId, name: q.fromName, animal: q.fromAnimal, role: q.fromRole });
+        broadcast('friend_acc', { pid: MP.pid, type: 'friend_acc', fromId: MP.fid, fromName: myName(), fromAnimal: myAnimal(), fromRole: myRole(), toId: q.fromId });
+        if (FR.toastTimer) clearTimeout(FR.toastTimer);
+        friendToast('<div class="mfTxt">💛 You and <b>' + esc(q.fromName) + '</b> are now friends!</div>', 4000);
+        renderFriendsUi();
+      };
+      el.querySelector('.mfNo').onclick = () => {
+        if (FR.toastTimer) clearTimeout(FR.toastTimer);
+        el.classList.remove('show'); FR.toastTimer = null;
+        showNextIncoming();
+      };
+      return;
+    }
+  }
+
+  function handleFriendEvent(ev, p) {
+    const fromId = cleanFid(p.fromId), toId = cleanFid(p.toId);
+    if (!fromId || toId !== MP.fid || fromId === MP.fid) return;
+    const fromName = safeName(p.fromName);
+    if (ev === 'friend_req') {
+      if (isFriendId(fromId)) {
+        // already friends: confirm back so their list catches up too
+        broadcast('friend_acc', { pid: MP.pid, type: 'friend_acc', fromId: MP.fid, fromName: myName(), fromAnimal: myAnimal(), fromRole: myRole(), toId: fromId });
+        return;
+      }
+      if (FR.incoming.some(q => q.fromId === fromId)) return;
+      FR.incoming.push({ fromId, fromName, fromAnimal: cleanAnimal(p.fromAnimal), fromRole: cleanRole(p.fromRole) });
+      showNextIncoming();
+    } else if (ev === 'friend_acc') {
+      const wasPending = FR.sent.has(fromId);
+      FR.sent.delete(fromId);
+      const added = addFriend({ id: fromId, name: fromName, animal: p.fromAnimal, role: p.fromRole });
+      if (added || wasPending) friendToast('<div class="mfTxt">💛 You and <b>' + esc(fromName) + '</b> are now friends!</div>', 4500);
+      FR.incoming = FR.incoming.filter(q => q.fromId !== fromId);
+      renderFriendsUi();
+    }
+  }
+
+  MP.sendFriendRequest = function (peer) {
+    if (!peer || !cleanFid(peer.id) || !MP.enabled || !MP.connected) return false;
+    if (isFriendId(peer.id)) return false;
+    FR.sent.set(peer.id, Date.now());
+    broadcast('friend_req', { pid: MP.pid, type: 'friend_req', fromId: MP.fid, fromName: myName(), fromAnimal: myAnimal(), fromRole: myRole(), toId: peer.id });
+    friendToast('<div class="mfTxt">📨 Friend request sent to <b>' + esc(peer.name) + '</b>!</div>', 3000);
+    renderFriendsUi();
+    return true;
+  };
+  MP.removeFriend = function (id) { const ok = removeFriend(id); renderFriendsUi(); return ok; };
+  MP.isFriend = isFriendId;
+  MP.friendsList = function () { return friendsArr().map(f => Object.assign({}, f)); };
+  MP.roomPeers = roomPeers;
+  MP.onlineFriends = onlineFriends;
+  MP._friendDebug = { handle: handleFriendEvent, FR };
+
+  function friendsUiSoon() {
+    if (FR.uiTimer) return;
+    FR.uiTimer = setTimeout(() => { FR.uiTimer = null; renderFriendsUi(); }, 150);
+  }
+  MP.refreshFriendsUi = friendsUiSoon;
+
+  function ensureFriendsBoxes() {
+    if (FR.built) return;
+    const lobby = document.getElementById('mpLobby');
+    const rooms = document.getElementById('mpRoomsModal');
+    if (lobby && !document.getElementById('mpLobbyFriends')) {
+      const d = document.createElement('div'); d.id = 'mpLobbyFriends'; d.className = 'mpFrBox';
+      const anchor = lobby.querySelector('#btnMpFriendToggle');
+      if (anchor) anchor.parentNode.insertBefore(d, anchor); else lobby.querySelector('.card').appendChild(d);
+    }
+    if (rooms && !document.getElementById('mpRoomsFriends')) {
+      const card = rooms.querySelector('.card');
+      const pl = document.createElement('div'); pl.id = 'mpRoomsPlayers'; pl.className = 'mpFrBox';
+      const f = document.createElement('div'); f.id = 'mpRoomsFriends'; f.className = 'mpFrBox';
+      const anchor = rooms.querySelector('#btnMpRoomsFriend');
+      if (anchor) { anchor.parentNode.insertBefore(pl, anchor); anchor.parentNode.insertBefore(f, anchor); }
+      else if (card) { card.appendChild(pl); card.appendChild(f); }
+    }
+    FR.built = true;
+  }
+
+  function friendsSectionHtml() {
+    const list = friendsArr();
+    const on = onlineFriends();
+    const here = MP.enabled && MP.connected && !MP.roomCode ? MP.roomId : null;
+    let h = '<div class="mpFrHead">💛 Friends' + (list.length ? ' <small>(' + list.length + ')</small>' : '') + '</div>';
+    if (!list.length) return h + '<div class="mpFrEmpty">No friends yet! 🐾<br><small>Play Together in a world and tap ➕ Add Friend.</small></div>';
+    const rows = list.map(f => {
+      const o = on.get(f.id);
+      const online = !!o;
+      const nm = esc(o && o.name ? safeName(o.name) : f.name);
+      const an = (o && o.animal) || f.animal;
+      let status, join = '';
+      if (online) {
+        const wn = o.room ? (MP.publicWorldName(o.room) || '') : '';
+        status = '<span class="mpFrPill on">🟢 Online' + (wn ? ' · ' + esc(wn) : '') + '</span>';
+        if (o.room && o.room !== here) join = '<button type="button" class="mpFrBtn join" data-fr-join="' + esc(o.room) + '" aria-label="join ' + nm + '">🚀 Join</button>';
+        else if (o.room && o.room === here) join = '<span class="mpFrPill here">📍 Here</span>';
+      } else {
+        status = '<span class="mpFrPill off">⚪ Offline</span>';
+      }
+      return { online, html: '<div class="mpFrRow' + (online ? ' online' : '') + '">' + animalPic(an) +
+        '<span class="mpFrName">' + nm + '</span>' + status + join +
+        '<button type="button" class="mpFrBtn rm" data-fr-rm="' + esc(f.id) + '" aria-label="remove friend ' + nm + '">🗑️</button></div>' };
+    });
+    rows.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
+    return h + '<div class="mpFrList">' + rows.map(r => r.html).join('') + '</div>';
+  }
+
+  function playersSectionHtml() {
+    let h = '<div class="mpFrHead">👥 Players Here</div>';
+    if (!MP.enabled || !MP.connected) return h + '<div class="mpFrEmpty"><small>Connecting… 📡</small></div>';
+    const peers = roomPeers();
+    if (!peers.length) return h + '<div class="mpFrEmpty"><small>No other players here yet. Invite a friend! 🐾</small></div>';
+    return h + '<div class="mpFrList">' + peers.map(p => {
+      let btn;
+      if (isFriendId(p.id)) btn = '<span class="mpFrPill friend">💛 Friend</span>';
+      else if (FR.sent.has(p.id) && Date.now() - FR.sent.get(p.id) < 60000) btn = '<span class="mpFrPill sent">⏳ Sent</span>';
+      else btn = '<button type="button" class="mpFrBtn add" data-fr-add="' + esc(p.id) + '" aria-label="add friend ' + esc(p.name) + '">➕ Add Friend</button>';
+      return '<div class="mpFrRow">' + animalPic(p.animal) + '<span class="mpFrName">' + esc(p.name) + (p.role === 'catcher' ? ' 🚓' : '') + '</span>' + btn + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function wireFriendsBox(el, inGame) {
+    el.querySelectorAll('[data-fr-add]').forEach(b => { b.onclick = () => {
+      const p = roomPeers().find(x => x.id === b.dataset.frAdd);
+      if (p) MP.sendFriendRequest(p);
+    }; });
+    el.querySelectorAll('[data-fr-rm]').forEach(b => { b.onclick = () => { MP.removeFriend(b.dataset.frRm); }; });
+    el.querySelectorAll('[data-fr-join]').forEach(b => { b.onclick = () => {
+      const room = b.dataset.frJoin;
+      if (!/^pub-\d{1,3}$/.test(room)) return;
+      if (hooks.joinFriendRoom) hooks.joinFriendRoom(room, inGame);
+    }; });
+  }
+
+  function renderFriendsUi() {
+    try {
+      ensureFriendsBoxes();
+      if (MP.refreshLobbyIdentity) MP.refreshLobbyIdentity();
+      const vis = id => { const l = document.getElementById(id); return !!l && !l.classList.contains('hidden'); };
+      const lf = document.getElementById('mpLobbyFriends');
+      if (lf && vis('mpLobby')) { const h = friendsSectionHtml(); if (lf._h !== h) { lf.innerHTML = h; lf._h = h; wireFriendsBox(lf, false); } }
+      if (vis('mpRoomsModal')) {
+        const rp = document.getElementById('mpRoomsPlayers');
+        if (rp) { const h = playersSectionHtml(); if (rp._h !== h) { rp.innerHTML = h; rp._h = h; wireFriendsBox(rp, true); } }
+        const rf = document.getElementById('mpRoomsFriends');
+        if (rf) { const h = friendsSectionHtml(); if (rf._h !== h) { rf.innerHTML = h; rf._h = h; wireFriendsBox(rf, true); } }
+      }
+    } catch (e) { console.warn('friends ui', e); }
+  }
+  MP.renderFriendsUi = renderFriendsUi;
 
   return MP;
 }

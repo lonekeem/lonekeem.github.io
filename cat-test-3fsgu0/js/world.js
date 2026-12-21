@@ -1448,6 +1448,7 @@ export function createWorld(ctx) {
           g.fillStyle = '#5fc4ff'; g.strokeStyle = '#ffffff'; g.lineWidth = 1.8;
           g.beginPath(); g.arc(px, pz, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
         }
+        if (d.friend && !d.caged) { g.font = '13px serif'; g.fillText('💛', px + 7, pz - 7); g.font = '16px serif'; }
       }
     }
     g.restore();
