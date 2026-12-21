@@ -46,8 +46,8 @@ function spotifyApi() {
 export function mountMusicEmbed(box, e, { source } = {}) {
   const src = source || (e.service === 'apple' ? 'apple-music' : 'spotify');
   const credit = e.service === 'apple'
-    ? `<p class="mx-credit">Plays with Apple Music · <a href="${esc(e.url)}" target="_blank" rel="noopener">Open in Apple Music ↗</a> · full songs for subscribers, previews for everyone</p>`
-    : `<p class="mx-credit">Plays with Spotify · <a href="${esc(e.url)}" target="_blank" rel="noopener">Open in Spotify ↗</a> · previews unless you’re logged in to Spotify</p>`;
+    ? `<p class="mx-credit">Plays with Apple Music · <a data-ext-link href="${esc(e.url)}" target="_blank" rel="noopener">Open in Apple Music ↗</a> · full songs for subscribers, previews for everyone</p>`
+    : `<p class="mx-credit">Plays with Spotify · <a data-ext-link href="${esc(e.url)}" target="_blank" rel="noopener">Open in Spotify ↗</a> · previews unless you’re logged in to Spotify</p>`;
   let playing = false, ctrl = null, dead = false;
   if (e.service === 'apple') {
     box.innerHTML = `<div class="mx-embed apple"><iframe src="${esc(e.src)}" height="${e.height}" title="Apple Music player" allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-agent allow-top-navigation-by-user-activation" loading="lazy"></iframe></div>${credit}`;

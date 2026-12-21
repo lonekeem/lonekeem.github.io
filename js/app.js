@@ -387,7 +387,7 @@ function mediaHtml(p) {
     }
     const tt = tikTokId(p.linkUrl);
     if (tt) return `<div class="post-media"><div class="embed tall"><iframe src="https://www.tiktok.com/embed/v2/${esc(tt)}" title="TikTok video" loading="lazy" allowfullscreen allow="encrypted-media"></iframe></div></div>`;
-    return `<a class="link-card" href="${esc(p.linkUrl)}" target="_blank" rel="noopener nofollow ugc">${esc(p.linkUrl)}</a>`;
+    return `<a class="link-card" data-ext-link href="${esc(p.linkUrl)}" target="_blank" rel="noopener nofollow ugc">${esc(p.linkUrl)}</a>`;
   }
   // Apple Music / Spotify link in the text: tap to load the official player (opening it counts as a play).
   const mx = findMusicLink(p.text);
@@ -1164,7 +1164,7 @@ async function pageProfile(username, tab, token) {
       </div>
       <div id="ppal"></div>
       ${u.bio ? `<p class="bio">${bioHtml(u.bio)}</p>` : mine && !safety.limited() ? `<a class="btn btn-sm btn-ghost add-bio" href="#/settings/account" id="add-bio">✍️ Add a bio</a>` : ''}
-      ${safeWebsite(u.website) ? `<a class="pweb" href="${esc(u.website)}" target="_blank" rel="nofollow noopener noreferrer ugc">🔗 ${esc(prettyUrl(u.website))}</a>` : ''}
+      ${safeWebsite(u.website) && !safety.limited() ? `<a class="pweb" data-ext-link href="${esc(u.website)}" target="_blank" rel="nofollow noopener noreferrer ugc">🔗 ${esc(prettyUrl(u.website))}</a>` : safeWebsite(u.website) ? `<span class="pweb">🔗 ${esc(prettyUrl(u.website))}</span>` : ''}
       <div id="pstories"></div>
       <div id="pgames"></div>
       <div class="profile-actions">

@@ -169,7 +169,7 @@ export async function stickerPicker(db, uid, onPick) {
 export function mediaHtml(c) {
   const m = c && c.media; if (!m) return '';
   if (m.kind === 'gif' && GIF_URL_RE.test(m.url)) return `<div class="rc-media rc-m-gif"><img src="${esc(m.url)}" alt="GIF" loading="lazy" width="${Number(m.w) || 200}" height="${Number(m.h) || 200}"><span class="rc-gif-tag">GIPHY</span></div>`;
-  if (m.kind === 'photo' && /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\//.test(m.url)) return `<a class="rc-media rc-m-photo" href="${esc(m.url)}" target="_blank" rel="noopener"><img src="${esc(m.url)}" alt="Photo comment" loading="lazy" ${m.w ? `width="${Number(m.w)}" height="${Number(m.h)}"` : ''}></a>`;
+  if (m.kind === 'photo' && /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\//.test(m.url)) { const img = `<img src="${esc(m.url)}" alt="Photo comment" loading="lazy" ${m.w ? `width="${Number(m.w)}" height="${Number(m.h)}"` : ''}>`; return document.body.classList.contains('kid-nolinks') ? `<div class="rc-media rc-m-photo">${img}</div>` : `<a class="rc-media rc-m-photo" data-ext-link href="${esc(m.url)}" target="_blank" rel="noopener">${img}</a>`; }
   if (m.kind === 'sticker' && POSE_IDS.includes(m.pose)) return `<div class="rc-media rc-m-sticker"><canvas class="rc-sticker" width="120" height="120" data-uid="${esc(c.authorId)}" data-pet="${esc(m.petId)}" data-pose="${esc(m.pose)}" aria-label="Pal sticker: ${esc(m.pose)}"></canvas></div>`;
   return '';
 }

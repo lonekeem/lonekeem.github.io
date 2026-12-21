@@ -808,7 +808,7 @@ export function createLive(ctx) {
         ${chatOn ? '<div class="lv-chat" aria-live="polite" aria-label="Live chat"></div>' : ''}
         ${canChat ? `<div class="lv-row"><form class="lv-form"><label class="sr-only" for="lv-say">Say something</label><button type="button" class="lv-emoji" aria-label="Emoji">😊</button><input id="lv-say" maxlength="150" placeholder="Say something…" autocomplete="off"><button class="lv-send" aria-label="Send">${ICONS.send}</button></form>
           <button class="lv-starbtn" id="lv-starbtn" aria-label="Send a star (or tap the video)">${STAR}<span class="lv-starbadge" id="lv-starsn" aria-label="Total stars">0</span></button></div>`
-          : !chatOn ? `<a class="btn btn-sm btn-ghost lv-ytchat" href="${ytUrl}" target="_blank" rel="noopener">Chat on YouTube</a>`
+          : !chatOn ? `<a class="btn btn-sm btn-ghost lv-ytchat" data-ext-link href="${ytUrl}" target="_blank" rel="noopener">Chat on YouTube</a>`
           : `<p class="lv-hostnote small"><a href="#/login?next=${encodeURIComponent('#/live/' + id)}">Log in</a> to chat and send stars.</p>`}
       </div></div>`;
     const root = $('#lv');
@@ -855,7 +855,7 @@ export function createLive(ctx) {
               const msg = e.data === 101 || e.data === 150 ? 'This stream can’t be played here. It may not exist, be private, or have embedding turned off on YouTube.'
                 : e.data === 100 ? 'This stream is private, removed, or hasn’t been published yet.'
                 : 'This stream can’t be played right now.';
-              note(`<b>${msg}</b> <a href="${ytUrl}" target="_blank" rel="noopener">Watch on YouTube</a>`);
+              note(`<b>${msg}</b> <a data-ext-link href="${ytUrl}" target="_blank" rel="noopener">Watch on YouTube</a>`);
             }
           }
         });
