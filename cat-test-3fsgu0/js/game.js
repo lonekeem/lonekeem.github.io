@@ -4,12 +4,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/jsm/utils/SkeletonUtils.js';
-import { createWorld } from './world.js?v=20261218gr1';
+import { createWorld } from './world.js?v=20261220fr';
 import { createCatcherNav } from './nav.js?v=20261218nd';
 import { createLights } from './lights.js?v=20261218nd';
 import { TH, inTreehouse, inTreehouseKeepOut, inSafeCorner } from './treehouse.js?v=20261218nd';
 import { initRewards, rwEvent, rwGrassEaten, rwTick, rwExtendCloset } from './rewards.js?v=20261218nd';
-import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261218nd';
+import { createMultiplayer, CODE_ICONS, CLAN_BADGES, CLAN_NAMES, CLAN_QUESTS } from './mp.js?v=20261220fr';
 import { initActionPack } from './action_pack.js?v=20261218nd';
 import { createNpcLife } from './npc_life.js?v=20261218gl';
 import { initPolice } from './police.js?v=20261218mp';
@@ -8376,6 +8376,9 @@ let clanPickBadge = CLAN_BADGES[0].id, clanPickNameIdx = 0;
 
 const MP = createMultiplayer({
   scene,
+  getSave: () => save,
+  persist: () => persist(),
+  joinFriendRoom: (roomId, inGame) => { if (!/^pub-\d{1,3}$/.test(roomId || '')) return; try { sfx.pop(); } catch (e) {} if (inGame) switchMpRoom(roomId, null); else enterMpPicker(roomId, null); },
   camera,
   getCat: () => cat,
   getActiveId: () => activeId,
@@ -8506,6 +8509,7 @@ function renderMpRoomsUi() {
     rl.innerHTML = mpWorldRowsHtml(list, cur);
     rl.querySelectorAll('[data-room]').forEach(b => { b.onclick = () => { if (b.disabled) return; try { sfx.pop(); } catch (e) {} switchMpRoom(b.dataset.room, null); }; });
   }
+  try { if (MP.renderFriendsUi) MP.renderFriendsUi(); } catch (e) {}
   const here = $('mpRoomsHere');
   if (here && inGame) {
     const code = MP.codeString();
