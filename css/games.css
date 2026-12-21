@@ -4,6 +4,7 @@
 .gstar { width: 1em; height: 1em; fill: var(--gold, #ffc83d); filter: drop-shadow(0 0 4px rgba(138,43,226,.7)); vertical-align: -.12em; }
 .gm-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
 .gm-bar h1 { font-size: 1.3rem; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 400px) { .gm-bar h1 { font-size: 1.05rem; } }
 .g-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--border); background: rgba(138,43,226,.1); color: var(--text); text-decoration: none; cursor: pointer; font-size: 1.1rem; flex-shrink: 0; }
 .g-icon svg { width: 20px; height: 20px; }
 .g-icon[aria-pressed="true"] { color: var(--muted); }
@@ -361,6 +362,10 @@
 @media (max-width: 760px) {
   body.pool-mode .app-header, body.pool-mode .bottom-nav, body.pool-mode .site-footer { display: none !important; }
   body.pool-mode .app-main { padding: 6px 8px 10px; max-width: none; }
+  /* Star Pool hides the bottom bar, so drop the radio lane and leave room above New game / Leave. */
+  body.pool-mode { --bottom-h: 0px; }
+  body.pool-mode:has(#game-music:not([hidden]):not(.top-right)) .app-main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body.pool-mode:has(#game-music:not([hidden]):not(.top-right)) .gm-wrap { padding-bottom: 16px; }
   body.pool-mode .gm-bar h1 { font-size: 1.05rem; }
   .pl-spin { width: 64px; height: 64px; }
   .pl-side { flex-basis: 56px; }
@@ -373,6 +378,10 @@
 /* ---------- Chess */
 .ch-stage #g-board { width: 100%; }
 .ch-board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); width: min(100%, 460px, calc(100vh - 330px)); min-width: 280px; aspect-ratio: 1; margin: 0 auto; border-radius: 12px; overflow: hidden; border: 3px solid transparent; background: linear-gradient(#0b0614, #0b0614) padding-box, linear-gradient(135deg, #fff0b3, #f2a900, #8a2be2) border-box; box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 22px rgba(138,43,226,.25); }
+@media (max-width: 760px) {
+  body:has(#game-music:not([hidden]):not(.top-right):not(.radio-off)) .ch-board { width: min(100%, 460px, calc(100dvh - 410px)); min-width: min(260px, 100%); }
+  body:has(#game-music:not([hidden]):not(.top-right):not(.radio-off)) .lu-board { width: min(100%, 460px, calc(100dvh - 460px)); min-width: min(250px, 100%); }
+}
 .ch-sq { position: relative; border: 0; padding: 0; margin: 0; min-width: 0; aspect-ratio: 1; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
 .ch-sq.lt { background: #cbb6ea; } .ch-sq.dk { background: #5a2aa0; }
 .ch-sq.last.lt { background: #f3d98a; } .ch-sq.last.dk { background: #b98d2c; }

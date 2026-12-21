@@ -55,7 +55,7 @@ function preload(set) {
 }
 function ensureCss() {
   if (document.getElementById('cx-css')) return;
-  const l = document.createElement('link'); l.id = 'cx-css'; l.rel = 'stylesheet'; l.href = 'css/chess.css?v=2';
+  const l = document.createElement('link'); l.id = 'cx-css'; l.rel = 'stylesheet'; l.href = 'css/chess.css?v=3';
   l.onerror = () => document.querySelectorAll('.cx-game').forEach((e) => { e.style.opacity = '1'; });
   document.head.appendChild(l);
 }

@@ -170,7 +170,7 @@ function paint() {
 export async function mountGameMusic(o = {}) {
   opts = { ...opts, ...o, corner: o.corner || '' }; // corner is per screen: Pal Park / Zombie's top-right must not stick to later game pages
   await load(); await loadTheme();
-  if (!document.getElementById('gm-css')) { const l = document.createElement('link'); l.id = 'gm-css'; l.rel = 'stylesheet'; l.href = BASE + 'css/gamemusic.css'; document.head.appendChild(l); }
+  if (!document.getElementById('gm-css')) { const l = document.createElement('link'); l.id = 'gm-css'; l.rel = 'stylesheet'; l.href = BASE + 'css/gamemusic.css?v=2'; document.head.appendChild(l); }
   if (!root) {
     root = document.createElement('div'); root.className = 'gm'; root.id = 'game-music';
     root.innerHTML = `<button type="button" class="gm-fab" aria-expanded="false" aria-controls="gm-panel"><span aria-hidden="true">🎵</span></button>
