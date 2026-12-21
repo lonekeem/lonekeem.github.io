@@ -23,7 +23,11 @@
 .pal-sw { display: flex; flex-wrap: wrap; gap: 6px; } .pal-sw button { width: 28px; height: 28px; border-radius: 50%; background: var(--c); border: 2px solid rgba(255,255,255,.6); cursor: pointer; }
 .pal-intro .pal-eggbox, .pal-glow-stage { display: grid; place-items: center; } .pal-intro canvas { cursor: pointer; }
 .pal-new { display: inline-block; background: linear-gradient(90deg, #ffd34d, #ff9fd6); color: #2a1458; font-weight: 700; font-size: .75rem; border-radius: 999px; padding: 3px 10px; }
-.pal-box-head { display: flex; align-items: baseline; gap: 10px; justify-content: space-between; }
+.pal-box-head { display: flex; align-items: center; gap: 8px 10px; justify-content: space-between; flex-wrap: wrap; }
+.pal-box-head h1 { margin: 0; white-space: nowrap; }
+.pal-box-head .btn { white-space: nowrap; flex: none; }
+.pal-box-head .muted { min-width: 0; }
+.pg-lobby .pal-box-head h1 { flex: 1 1 auto; }
 .pal-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; } @media (min-width: 640px) { .pal-grid { grid-template-columns: repeat(3, 1fr); } }
 .pal-card { display: grid; justify-items: center; gap: 2px; padding: 10px; border-radius: 18px; border: 1px solid rgba(170,120,255,.3); background: rgba(138,43,226,.07); color: inherit; font: inherit; text-align: center; }
 .pal-card.active { box-shadow: 0 0 0 2px #ffd34d; } .pal-card small { color: var(--muted); font-size: .75rem; } .pal-card.egg { cursor: pointer; border-style: dashed; } .pal-card.locked { opacity: .55; min-height: 140px; align-content: center; } .pal-lock { font-size: 1.6rem; }

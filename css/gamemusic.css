@@ -95,6 +95,13 @@
   body:has(.theme-fab:not([hidden])) .gm-radio { width: min(262px, calc(100vw - 130px)); }
 }
 
+/* Phone: keep hub cards and game pages from sitting under the Kemy Radio lane. */
+@media (max-width: 760px) {
+  body:has(#game-music:not([hidden]):not(.top-right):not(.radio-off)) .app-main {
+    padding-bottom: calc(var(--bottom-h, 64px) + 68px + env(safe-area-inset-bottom));
+  }
+}
+
 /* Phone landscape: the bottom nav is hidden on game screens, so the lane drops to the bottom edge and clears the notch. */
 @media (orientation: landscape) and (max-height: 500px) {
   body:has(.gm-wrap) { --bottom-h: 0px; }

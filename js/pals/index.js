@@ -56,7 +56,7 @@ function particles() {
 }
 export function createPals(ctx) {
   const { S, db, esc, toast, openModal, closeModal, friendlyError, requireAuth } = ctx; const notify = ctx.notify || (() => {});
-  if (!document.getElementById('pals-css')) { const l = document.createElement('link'); l.id = 'pals-css'; l.rel = 'stylesheet'; l.href = 'css/pals.css?v=5'; document.head.appendChild(l); }
+  if (!document.getElementById('pals-css')) { const l = document.createElement('link'); l.id = 'pals-css'; l.rel = 'stylesheet'; l.href = 'css/pals.css?v=6'; document.head.appendChild(l); }
   let mine = null; // { uid, list, store }
   const pop = popups({ S, db });
   const shop = createShopUI(ctx);

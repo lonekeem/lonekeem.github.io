@@ -171,6 +171,7 @@ export function playGame(host, game, seed, { pal, oppPal, opp, onTick, sound }) 
 // ---------------------------------------------------------------- UI: lobby, CPU, online matches, leaderboard
 export function createPalGames(ctx) {
   const { S, db, main, esc, toast, friendlyError, requireAuth, openModal, closeModal } = ctx;
+  if (!document.getElementById('pals-css')) { const l = document.createElement('link'); l.id = 'pals-css'; l.rel = 'stylesheet'; l.href = 'css/pals.css?v=6'; document.head.appendChild(l); }
   wireCopyCode(toast);
   let AC = null; const sound = (k) => { try { AC = AC || new AudioContext(); const o = AC.createOscillator(), g = AC.createGain(); const f = { pop: 880, big: 1320, jump: 520, bonk: 160 }[k] || 600; o.type = k === 'bonk' ? 'square' : 'triangle'; o.frequency.setValueAtTime(f, AC.currentTime); o.frequency.exponentialRampToValueAtTime(f * (k === 'bonk' ? 0.6 : 1.6), AC.currentTime + 0.1); g.gain.setValueAtTime(0.08, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + 0.14); o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + 0.15); } catch {} };
   const me = () => S.user && S.user.uid;
@@ -178,7 +179,7 @@ export function createPalGames(ctx) {
   async function myPal() { if (!S.user) return snap(null); try { return snap(await getActivePal(db, S.user.uid)); } catch { return snap(null); } }
   async function lobby(params) {
     const sel = GAME[params.g] ? params.g : 'race';
-    main.innerHTML = `<section class="card pad pal-box pg-lobby"><div class="pal-box-head"><h1>🎮 Pal Games</h1><a class="btn btn-sm" href="#/park">🌳 Pal Park</a><a class="btn btn-sm btn-ghost" href="#/games">All games</a></div>
+    main.innerHTML = `<section class="card pad pal-box pg-lobby"><div class="pal-box-head pg-top"><h1>🎮 Pal Games</h1><a class="btn btn-sm" href="#/park">🌳 Pal Park</a><a class="btn btn-sm btn-ghost" href="#/games">All games</a></div>
       <p class="muted small">Your Pal competes in 30-second real-time mini-games. Play a friend, get a quick match, or practise against the computer. Wins give your Pal XP and Star Coins.</p>
       <div class="pg-cards">${PAL_GAMES.map((g) => `<button class="pg-card ${g.id === sel ? 'on' : ''}" data-g="${g.id}"><span class="pg-ic">${g.icon}</span><b>${esc(g.name)}</b><small>${esc(g.blurb)}</small></button>`).join('')}</div>
       <div class="g-modes" role="tablist" aria-label="How to play"><button type="button" data-m="cpu" aria-pressed="${lastMode() === 'cpu'}">Play vs Computer</button><button type="button" data-m="quick" aria-pressed="${lastMode() === 'online'}">Play Online (real players)</button><button type="button" data-m="friend" aria-pressed="${lastMode() === 'friend'}">Play a Friend</button></div>
@@ -229,7 +230,7 @@ export function createPalGames(ctx) {
     } catch (e) { toast(friendlyError(e)); }
   }
   function difficulty(game) {
-    main.innerHTML = `<section class="card pad pal-box pg-lobby"><div class="pal-box-head"><h1>${esc(GAME[game].name)}</h1><button class="btn btn-sm btn-ghost" id="pg-back" type="button">Back</button></div>
+    main.innerHTML = `<section class="card pad pal-box pg-lobby"><div class="pal-box-head pg-top"><h1>${esc(GAME[game].name)}</h1><button class="btn btn-sm btn-ghost" id="pg-back" type="button">Back</button></div>
       <h2 class="pal-sub">Choose a bot</h2>
       <div class="g-pals" id="g-diff">${PALS.map((p) => `<button type="button" class="g-pal" data-lvl="${p.id}">${faceSvg(p.name, 64)}<b>${esc(p.name)}</b><i class="bot-tag">Bot</i><span>${esc(p.title)}</span><small>${esc(p.line)}</small></button>`).join('')}</div>
       <p class="muted small">Bot games give fewer Star Coins, and they stay off the online scoreboard.</p></section>`;
