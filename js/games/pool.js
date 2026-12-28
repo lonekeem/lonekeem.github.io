@@ -94,7 +94,9 @@ export function createPool(ctx) {
       const em = document.querySelector('.g-emotes'), act = document.querySelector('#g-actions');
       const tail = short ? 0 : (em ? em.offsetHeight : 0) + (act ? act.offsetHeight : 0) + 8;
       const top = board ? Math.max(0, board.getBoundingClientRect().top) : 100;
-      const dock = !short && window.innerWidth <= 760 ? 168 : 0;
+      // Pool hides the bottom bar on a phone, so only the radio pill needs a gap. 168 also reserved the bar and shrank the table to a postage stamp.
+      const radio = document.querySelector('#game-music:not([hidden]):not(.top-right):not(.radio-off)');
+      const dock = !short && window.innerWidth <= 760 ? (radio ? 84 : 8) : 0;
       const room = Math.max(90, window.innerHeight - top - below - tail - dock - 8);
       const availH = short ? room : Math.max(dock ? 150 : 220, room);
       V.rot = short || (availW > availH * 1.25 && availW > 680);
