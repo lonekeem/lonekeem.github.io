@@ -568,6 +568,10 @@
 @keyframes pkFly{50%{transform:translate(-14px,-6px) scale(.9)}}
 @media (prefers-reduced-motion:reduce){.pk-bf{animation:none}}
 @media (max-width:380px){.pk-hero .pk-art{width:40%}.pk-hero .zf-txt small{font-size:.76rem}}
+/* Phone: the Pal Park / Arcade / All games row on a game page pushes Play, the die, and Drive under Kemy Radio. Back and the Play tab still reach them. */
+@media (max-width: 760px) {
+  .gm-wrap .g-top-pick { display: none !important; }
+}
 /* Phone landscape: keep boards and shoot buttons on screen. The site bar would eat the short height. */
 @media (orientation: landscape) and (max-height: 500px) {
   body:has(.gm-wrap) .app-header, body:has(.gm-wrap) .bottom-nav, body:has(.gm-wrap) .site-footer { display: none !important; }

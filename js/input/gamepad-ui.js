@@ -98,7 +98,7 @@ const CSS = `.kg-b{display:inline-flex;align-items:center;justify-content:center
 .kg-list li{display:flex;align-items:center;gap:10px;min-height:32px}
 .kg-keys{display:inline-flex;gap:4px;flex-wrap:wrap;min-width:96px}
 .kg-ctx h3{font-size:15px;margin:12px 0 6px}
-.kg-toast{position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(64px + env(safe-area-inset-top));z-index:99999;max-width:min(330px,80vw);max-height:60vh;overflow:auto;padding:10px 12px;font-size:13px;border-radius:18px;background:rgba(32,18,64,.94);color:#fff8e8;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:opacity .5s;pointer-events:auto}
+.kg-toast{position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(64px + env(safe-area-inset-top));z-index:99999;width:min(320px,calc(100vw - 28px));max-width:min(330px,calc(100vw - 28px));max-height:60vh;overflow:auto;padding:10px 12px;font-size:13px;border-radius:18px;background:rgba(32,18,64,.94);color:#fff8e8;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:opacity .5s;pointer-events:auto;box-sizing:border-box}
 .kg-toast.out{opacity:0}
 .kg-toast .kg-list li{min-height:26px;gap:8px}.kg-toast .kg-keys{min-width:78px}
 .kg-toast .kg-x{position:static;float:right;display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:2px 6px;margin:-4px -4px 4px 8px;border-radius:12px;background:rgba(255,255,255,.12);font-size:16px}

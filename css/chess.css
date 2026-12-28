@@ -207,6 +207,15 @@
 .cx-style h2 { margin-bottom: 10px; } .cx-style h3 { margin: 12px 0 6px; font-size: .95rem; }
 .cx-style .btns { margin-top: 12px; }
 
+@media (max-width: 760px) {
+  .cxl-hero { gap: 8px; padding: 6px 8px; margin-bottom: 6px; }
+  .cxl-hero-art { height: 78px; }
+  .cxl-title b { font-size: 1.35rem; }
+  .cxl-card { padding: 6px 6px 6px; }
+  .cxl-card .cxl-ic { width: 36px; height: 36px; font-size: 1.3rem; }
+  .cxl-opts, .cxl-box { margin-top: 6px; padding: 6px 8px; }
+  .cxl-row { padding: 1px 0; }
+}
 @media (max-width: 380px) { .cxl-hero { grid-template-columns: 120px 1fr; } .cxl-hero-art { transform: scale(.82); transform-origin: left bottom; } .cx-card { grid-template-columns: 56px minmax(0,1fr) auto; gap: 7px; } .cx-clock { font-size: 1rem; padding: 6px 8px; } }
 @media (orientation: landscape) and (max-height: 500px) { .cx-frame { --cxw: min(100%, calc(100dvh - 40px)); } .cx-slot { min-height: 0; } }
 @media (prefers-reduced-motion: reduce) { .cx-pc { transition: none; } .cx-pc.mv .cx-pi, .cx-dance, .cx-sway, .cx-sleep, .cx-confetti i, .cx-pill.mine, .cx-sq.chk::before { animation: none !important; } }
